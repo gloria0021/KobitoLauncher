@@ -17,7 +17,10 @@ data class WidgetProviderGroup(val packageName: String, val appLabel: String, va
  */
 class LauncherWidgetHost(private val context: Context) {
     private val manager = AppWidgetManager.getInstance(context)
-    val host = AppWidgetHost(context, HOST_ID)
+    val host: AppWidgetHost = object : AppWidgetHost(context, HOST_ID) {
+        override fun onCreateView(context: Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo?): AppWidgetHostView =
+            LauncherAppWidgetHostView(context)
+    }
 
     fun allocateId(): Int = host.allocateAppWidgetId()
 
@@ -29,9 +32,9 @@ class LauncherWidgetHost(private val context: Context) {
 
     fun info(id: Int): AppWidgetProviderInfo? = manager.getAppWidgetInfo(id)
 
-    fun createView(id: Int): AppWidgetHostView? {
+    fun createView(viewContext: Context, id: Int): LauncherAppWidgetHostView? {
         val info = info(id) ?: return null
-        return host.createView(context.applicationContext, id, info)
+        return host.createView(viewContext, id, info) as? LauncherAppWidgetHostView
     }
 
     fun providerGroups(): List<WidgetProviderGroup> {
@@ -50,5 +53,44 @@ class LauncherWidgetHost(private val context: Context) {
 
     companion object {
         const val HOST_ID = 1024
+    }
+}
+
+/**
+ * 長押しを拾うホストビュー。ウィジェットの中のボタンより先に長押しを見て、成立したら子への入力を取り消す
+ * （ドラッグとメニューはランチャーが扱う）。
+ */
+class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
+    var onLongPress: ((x: Float, y: Float) -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var longPressed = false
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private val trigger = Runnable {
+        longPressed = true
+        onLongPress?.invoke(downX, downY)
+        // 子に取り消しを送る
+        val cancel = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        super.dispatchTouchEvent(cancel)
+        cancel.recycle()
+    }
+
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = ev.x; downY = ev.y; longPressed = false
+                postDelayed(trigger, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            android.view.MotionEvent.ACTION_MOVE -> if (kotlin.math.hypot(ev.x - downX, ev.y - downY) > slop) removeCallbacks(trigger)
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> removeCallbacks(trigger)
+        }
+        return longPressed
+    }
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+            removeCallbacks(trigger)
+        }
+        return longPressed || super.onTouchEvent(event)
     }
 }

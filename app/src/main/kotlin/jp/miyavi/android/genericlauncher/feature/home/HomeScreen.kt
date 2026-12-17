@@ -1,0 +1,911 @@
+package jp.miyavi.android.genericlauncher.feature.home
+
+import android.app.WallpaperManager
+import android.appwidget.AppWidgetProviderInfo
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.chrisbanes.haze.rememberHazeState
+import jp.miyavi.android.genericlauncher.R
+import jp.miyavi.android.genericlauncher.core.apps.AppEntry
+import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
+import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
+import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
+import jp.miyavi.android.genericlauncher.core.designsystem.GlassEnvironment
+import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
+import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
+import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
+import jp.miyavi.android.genericlauncher.core.designsystem.LocalLauncherHaptics
+import jp.miyavi.android.genericlauncher.core.designsystem.SWIPE_DOWN_DP
+import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
+import jp.miyavi.android.genericlauncher.core.designsystem.backdropBlur
+import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.composeShape
+import jp.miyavi.android.genericlauncher.core.designsystem.glassSource
+import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.rememberAnimationsRemoved
+import jp.miyavi.android.genericlauncher.core.designsystem.toSpec
+import jp.miyavi.android.genericlauncher.core.gestures.LauncherGestureService
+import jp.miyavi.android.genericlauncher.core.icons.IconSpec
+import jp.miyavi.android.genericlauncher.core.model.AppItem
+import jp.miyavi.android.genericlauncher.core.model.AppKey
+import jp.miyavi.android.genericlauncher.core.model.Cell
+import jp.miyavi.android.genericlauncher.core.model.FolderItem
+import jp.miyavi.android.genericlauncher.core.model.HomeItem
+import jp.miyavi.android.genericlauncher.core.model.HomeLayout
+import jp.miyavi.android.genericlauncher.core.model.ItemAppearance
+import jp.miyavi.android.genericlauncher.core.model.LeafItem
+import jp.miyavi.android.genericlauncher.core.model.ShortcutItem
+import jp.miyavi.android.genericlauncher.core.model.Span
+import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
+import jp.miyavi.android.genericlauncher.core.model.WidgetItem
+import jp.miyavi.android.genericlauncher.feature.drawer.AppDrawerSheet
+import jp.miyavi.android.genericlauncher.feature.drawer.DrawerController
+import jp.miyavi.android.genericlauncher.feature.folders.FolderSheet
+import jp.miyavi.android.genericlauncher.feature.widgets.WidgetFrame
+import jp.miyavi.android.genericlauncher.feature.widgets.WidgetPicker
+import jp.miyavi.android.genericlauncher.feature.widgets.minSpanFor
+import jp.miyavi.android.genericlauncher.launcherApp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** ホームから頼む、Activity でしかできない操作。 */
+interface LauncherActions {
+    fun launchApp(entry: AppEntry, bounds: Rect)
+    fun startShortcut(packageName: String, id: String, bounds: Rect): Boolean
+    fun openAppInfo(entry: AppEntry, bounds: Rect)
+    fun uninstall(packageName: String)
+    fun openWallpaperPicker()
+    fun openSettings()
+    fun addWidget(info: AppWidgetProviderInfo, cellWidthPx: Float, cellHeightPx: Float, page: Int)
+    /** Google アプリがあれば検索を渡す関数、無ければ null（FR-036）。 */
+    val webSearch: ((String) -> Unit)?
+    fun requestDefaultHome()
+}
+
+/** 長押しのメニューの中身。 */
+private sealed interface MenuRequest {
+    val anchor: Rect
+    data class Item(val item: HomeItem, val entry: AppEntry?, val origin: DragOrigin, override val anchor: Rect) : MenuRequest
+    data class Home(override val anchor: Rect) : MenuRequest
+    data class Widget(val item: WidgetItem, override val anchor: Rect) : MenuRequest
+}
+
+private data class OpenFolder(val id: Long, val origin: Rect, val open: Boolean)
+
+@Composable
+fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: Flow<Unit>, isDefaultHome: Boolean) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val stateRef = rememberUpdatedState(state)
+    var optimistic by remember { mutableStateOf<HomeLayout?>(null) }
+    LaunchedEffect(state.layout) { optimistic = null }
+    val layout = optimistic ?: state.layout
+    val layoutRef = rememberUpdatedState(layout)
+    val settings = state.settings
+    val haptics = LocalLauncherHaptics.current
+    val hapticsRef = rememberUpdatedState(haptics)
+    val scope = rememberCoroutineScope()
+    val removed = rememberAnimationsRemoved()
+    val motion = MaterialTheme.motionScheme
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val view = LocalView.current
+    val slop = LocalViewConfiguration.current.touchSlop
+    val hazeState = rememberHazeState()
+    val geometry = remember { HomeGeometry() }
+    geometry.cols = settings.columns
+    geometry.rows = settings.rows
+    geometry.dockSize = settings.dockSize
+    val iconSpec = rememberIconSpec(settings.iconShape, settings.themedIcons)
+    val flingPx = with(density) { FLING_VELOCITY_DP.dp.toPx() }
+
+    val pageCount = remember { mutableIntStateOf(1) }
+    val pager = rememberPagerState { pageCount.intValue }
+    val drawer = remember { DrawerController(scope, { hapticsRef.value }, { removed }) }
+    var menu by remember { mutableStateOf<MenuRequest?>(null) }
+    var folder by remember { mutableStateOf<OpenFolder?>(null) }
+    var resizing by remember { mutableStateOf<Long?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
+
+    val menuVisible = rememberMenuVisibility(menu) { menu = null }
+    fun dismissMenu() { menuVisible.targetState = false }
+
+    val drag = remember {
+        DragController(
+            scope = scope,
+            geometry = geometry,
+            pager = pager,
+            haptics = { hapticsRef.value },
+            layout = { layoutRef.value },
+            locked = { stateRef.value.settings.layoutLocked },
+            spatial = { motion.defaultSpatialSpec() },
+            fastScale = { motion.fastSpatialSpec() },
+            animationsRemoved = { removed },
+            commit = { item, origin, target ->
+                val s = stateRef.value.settings
+                val next = DropRules.apply(layoutRef.value, item, origin, target, s.columns, s.rows)
+                if (next == null) false else {
+                    optimistic = GridPlacement.trimEmptyPages(next)
+                    viewModel.updateLayout { DropRules.apply(it, item, origin, target, s.columns, s.rows) ?: it }
+                    viewModel.pinShortcutIfNeeded(item)
+                    true
+                }
+            },
+            onLeaveFolder = {
+                geometry.folder = null
+                folder = folder?.copy(open = false)
+            },
+        )
+    }
+    pageCount.intValue = layout.pages.size + if (drag.extraPage) 1 else 0
+
+    // ホームボタン: 開いているものを閉じ、何も無ければ 1 ページ目へ
+    LaunchedEffect(homePressed) {
+        homePressed.collect {
+            when {
+                menu != null -> dismissMenu()
+                folder != null -> folder = folder?.copy(open = false)
+                resizing != null -> resizing = null
+                drawer.isOpenOrOpening -> drawer.close()
+                else -> if (removed) pager.scrollToPage(0) else pager.animateScrollToPage(0)
+            }
+        }
+    }
+    // システムの壁紙の位置も同じ値で合わせる（アプリの起動・戻りの間に見えるため。research R2）
+    LaunchedEffect(pager, view) {
+        val wm = WallpaperManager.getInstance(context)
+        snapshotFlow { pagerFraction(pager) to pager.pageCount }.collect { (fraction, count) ->
+            val token = view.windowToken ?: return@collect
+            wm.setWallpaperOffsetSteps(if (count > 1) 1f / (count - 1) else 1f, 1f)
+            wm.setWallpaperOffsets(token, fraction, 0.5f)
+        }
+    }
+
+    BackHandler(enabled = menu != null || folder != null || resizing != null) {
+        when {
+            menu != null -> dismissMenu()
+            folder != null -> folder = folder?.copy(open = false)
+            else -> resizing = null
+        }
+    }
+    // アプリ一覧は予測型「戻る」に合わせて少し下がり、離すと閉じる
+    val drawerOpen by remember { derivedStateOf { drawer.progress.targetValue > 0f } }
+    PredictiveBackHandler(enabled = drawerOpen && menu == null && folder == null) { events ->
+        try {
+            events.collect { e -> drawer.snapTo(1f - e.progress * 0.15f) }
+            drawer.close()
+        } catch (e: CancellationException) {
+            drawer.open()
+            throw e
+        }
+    }
+
+    val glass = GlassEnvironment(hazeState, real = state.glassReal, commonKind = settings.glassKind, commonStrength = settings.glassStrength)
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val dim = if (settings.dimOnlyInDark && !dark) 0f else settings.wallpaperDim / 100f
+
+    fun startItemDrag(item: HomeItem, entry: AppEntry?, origin: DragOrigin, bounds: Rect, pointer: Offset, withMenu: Boolean = true) {
+        haptics.grab()
+        drag.start(item, origin, bounds, pointer) {
+            dismissMenu()
+            if (origin == DragOrigin.Drawer) drawer.close()
+        }
+        if (withMenu) menu = MenuRequest.Item(item, entry, origin, bounds)
+    }
+
+    fun launchLeaf(item: HomeItem, bounds: Rect) {
+        when (item) {
+            is AppItem -> state.app(item.app)?.let { actions.launchApp(it, bounds) }
+            is ShortcutItem -> {
+                if (!actions.startShortcut(item.packageName, item.shortcutId, bounds)) {
+                    Toast.makeText(context, R.string.shortcut_disabled, Toast.LENGTH_SHORT).show()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    CompositionLocalProvider(LocalGlass provides glass) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .onSizeChanged { drawer.heightPx = it.height.toFloat().coerceAtLeast(1f) }
+                // ドラッグ中の指: 子より先に見て、ページをまたいでも追い続ける
+                .pointerInput(drag) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (!drag.isActive || drag.settling) continue
+                            val change = event.changes.firstOrNull() ?: continue
+                            if (change.pressed) {
+                                drag.move(change.position, slop)
+                                if (!drag.pending) change.consume()
+                            } else {
+                                drag.end()
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+                // 上へのスワイプでアプリ一覧、下へのスワイプで通知（FR-004・FR-064）
+                .pointerInput(drawer, flingPx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null) return@awaitEachGesture
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        var opening = false
+                        var notified = false
+                        var pulledDown = 0f
+                        val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                            change.consume()
+                            opening = over < 0
+                            if (opening) drawer.dragBy(-over) else pulledDown += over
+                        } ?: return@awaitEachGesture
+                        tracker.addPosition(start.uptimeMillis, start.position)
+                        verticalDrag(start.id) { change ->
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val dy = change.positionChange().y
+                            if (opening) drawer.dragBy(-dy) else {
+                                pulledDown += dy
+                                if (!notified && pulledDown > SWIPE_DOWN_DP.dp.toPx() && stateRef.value.settings.gestureNotifications) {
+                                    notified = true
+                                    LauncherGestureService.openNotifications()
+                                }
+                            }
+                            change.consume()
+                        }
+                        if (opening) drawer.settle(-tracker.calculateVelocity().y, flingPx)
+                    }
+                },
+        ) {
+            // 1 層目: 壁紙（描けるときだけ。描けなければシステムの壁紙が透ける）
+            state.wallpaperImage?.let { image ->
+                WallpaperLayer(image, pager, dim, Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f))
+            }
+
+            // ホーム（アプリ一覧を開くほど薄くなる）
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 1f - drawer.progress.value }
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                if (!isDefaultHome) DefaultHomeBanner(actions::requestDefaultHome)
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    HorizontalPager(
+                        state = pager,
+                        modifier = Modifier.fillMaxSize().glassSource(hazeState, HAZE_KEY_PAGE, 1f),
+                        key = { index -> layout.pages.getOrNull(index)?.id ?: (-1L - index) },
+                        userScrollEnabled = !drag.isActive || drag.pending,
+                    ) { index ->
+                        val pageItems = layout.pages.getOrNull(index)?.items.orEmpty()
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = Dimens.screenHorizontal - Spacing.xs)
+                                .pointerInput(index, pageItems) {
+                                    detectTapGestures(
+                                        onDoubleTap = { p ->
+                                            val root = geometry.workspace.topLeft + p
+                                            val cell = geometry.cellUnder(root)
+                                            val occupied = cell != null && pageItems.any { GridPlacement.canPlace(listOf(it), cell, Span(), geometry.cols, geometry.rows).not() }
+                                            if (!occupied && stateRef.value.settings.gestureDoubleTapLock) LauncherGestureService.lockScreen()
+                                        },
+                                        onLongPress = { p ->
+                                            val root = geometry.workspace.topLeft + p
+                                            val cell = geometry.cellUnder(root)
+                                            val occupied = cell != null && pageItems.any { GridPlacement.canPlace(listOf(it), cell, Span(), geometry.cols, geometry.rows).not() }
+                                            if (!occupied) {
+                                                haptics.grab()
+                                                menu = MenuRequest.Home(Rect(root, Size(1f, 1f)))
+                                            }
+                                        },
+                                    )
+                                },
+                        ) {
+                            HomeGrid(
+                                items = pageItems,
+                                cols = settings.columns,
+                                rows = settings.rows,
+                                displaced = drag.displacedFor(index),
+                                modifier = Modifier.fillMaxSize(),
+                            ) { item, cellW, cellH ->
+                                HomeItemView(
+                                    item = item,
+                                    state = state,
+                                    appearance = settings.home,
+                                    shadowLabel = true,
+                                    spec = iconSpec,
+                                    cellW = cellW,
+                                    cellH = cellH,
+                                    hidden = drag.item?.id == item.id && drag.origin !is DragOrigin.Drawer && drag.origin !is DragOrigin.Menu,
+                                    mergeTarget = drag.mergeTargetId() == item.id,
+                                    onTap = { bounds ->
+                                        when (item) {
+                                            is FolderItem -> folder = OpenFolder(item.id, bounds, open = true)
+                                            else -> launchLeaf(item, bounds)
+                                        }
+                                    },
+                                    onLongPress = { bounds, pointer ->
+                                        val entry = (item as? AppItem)?.let { state.app(it.app) }
+                                        startItemDrag(item, entry, DragOrigin.Page(index, item.cell), bounds, pointer, withMenu = item !is FolderItem)
+                                    },
+                                    onWidgetLongPress = { bounds, pointer ->
+                                        haptics.grab()
+                                        drag.start(item, DragOrigin.Page(index, item.cell), bounds, pointer) { dismissMenu() }
+                                        menu = MenuRequest.Widget(item as WidgetItem, bounds)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    // 格子の位置（ページ送りで動かない枠）
+                    Spacer(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = Dimens.screenHorizontal - Spacing.xs)
+                            .onGloballyPositioned { geometry.workspace = it.boundsInRoot() },
+                    )
+                }
+                PageIndicator(pager, Modifier.align(Alignment.CenterHorizontally).padding(vertical = Spacing.s))
+                Dock(
+                    state = state,
+                    layout = layout,
+                    spec = iconSpec,
+                    drag = drag,
+                    onGeometry = { geometry.dock = it },
+                    onTap = { item, bounds ->
+                        if (item is FolderItem) folder = OpenFolder(item.id, bounds, open = true) else launchLeaf(item, bounds)
+                    },
+                    onLongPress = { index, item, bounds, pointer ->
+                        val entry = (item as? AppItem)?.let { state.app(it.app) }
+                        startItemDrag(item, entry, DragOrigin.Dock(index), bounds, pointer, withMenu = item !is FolderItem)
+                    },
+                )
+                Spacer(Modifier.height(Dimens.searchPillToDock))
+                SearchPill(onClick = { drawer.open(focus = true) }, modifier = Modifier.padding(horizontal = Dimens.screenHorizontal))
+                Spacer(Modifier.height(Spacing.s))
+            }
+
+            // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
+            val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
+            if (drawerVisible) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = drawer.progress.value }.backdropBlur(settings.drawerSurface.strength.coerceAtLeast(4)))
+            }
+            // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .offset { IntOffset(0, ((1f - drawer.progress.value) * drawer.heightPx).roundToInt()) }
+                    .drawWithContent { if (drawer.progress.value > 0f) drawContent() },
+            ) {
+                AppDrawerSheet(
+                    state = state,
+                    drawer = drawer,
+                    iconSpec = iconSpec,
+                    flingPx = flingPx,
+                    onLaunch = { entry, bounds -> actions.launchApp(entry, bounds) },
+                    onLongPress = { entry, bounds, pointer ->
+                        val item = viewModel.newLeafFromApp(entry, layoutRef.value.nextId)
+                        startItemDrag(item, entry, DragOrigin.Drawer, bounds, pointer)
+                    },
+                    onWebSearch = actions.webSearch,
+                )
+            }
+
+            // フォルダ
+            folder?.let { open ->
+                val f = layout.allItems().firstOrNull { it.id == open.id } as? FolderItem
+                if (f == null) {
+                    LaunchedEffect(open.id) { folder = null; geometry.folder = null }
+                } else {
+                    FolderSheet(
+                        folder = f,
+                        origin = open.origin,
+                        open = open.open,
+                        state = state,
+                        spec = iconSpec,
+                        hiddenLeafId = drag.item?.id?.takeIf { drag.origin is DragOrigin.Folder },
+                        onClosed = { folder = null; geometry.folder = null },
+                        onDismiss = { folder = open.copy(open = false); geometry.folder = null },
+                        onRename = { viewModel.renameFolder(f.id, it) },
+                        onLaunch = { leaf, bounds -> launchLeaf(leaf, bounds) },
+                        onLongPress = { leaf, bounds, pointer ->
+                            val entry = (leaf as? AppItem)?.let { state.app(it.app) }
+                            startItemDrag(leaf, entry, DragOrigin.Folder(f.id), bounds, pointer)
+                        },
+                        onGeometry = { geometry.folder = it },
+                    )
+                }
+            }
+
+            // ウィジェットの大きさを変える枠
+            resizing?.let { id ->
+                val page = layout.pages.getOrNull(pager.currentPage)
+                val item = page?.items?.firstOrNull { it.id == id } as? WidgetItem
+                if (item == null) {
+                    LaunchedEffect(id) { resizing = null }
+                } else {
+                    ResizeFrame(
+                        item = item,
+                        geometry = geometry,
+                        pageItems = page.items,
+                        minSpan = run {
+                            val info = context.launcherApp.widgets.info(item.appWidgetId)
+                            val (w, h) = minSpanFor(info, geometry.cellSize.width, geometry.cellSize.height)
+                            Span(w, h)
+                        },
+                        onCommit = { cell, span -> viewModel.resizeWidget(item.id, cell, span) },
+                        onExit = { resizing = null },
+                    )
+                }
+            }
+
+            // メニュー
+            menu?.let { request ->
+                MenuOverlay(
+                    request = request,
+                    visible = menuVisible,
+                    state = state,
+                    iconSpec = iconSpec,
+                    actions = actions,
+                    onDismiss = ::dismissMenu,
+                    onRemove = { item ->
+                        viewModel.unpinIfShortcut(item)
+                        if (item is WidgetItem) context.launcherApp.widgets.deleteId(item.appWidgetId)
+                        viewModel.removeItem(item.id)
+                        dismissMenu()
+                    },
+                    onHide = { key -> viewModel.hide(key); dismissMenu() },
+                    onLockToggle = { viewModel.setLocked(!settings.layoutLocked); dismissMenu() },
+                    onWidgets = { dismissMenu(); showPicker = true },
+                    onGlassPlate = { item, on -> viewModel.setWidgetGlass(item.id, on) },
+                    onResize = { item -> dismissMenu(); resizing = item.id },
+                    onShortcutDrag = { info, bounds, pointer ->
+                        val item = ShortcutItem(layoutRef.value.nextId, info.`package`, info.id, 0L)
+                        haptics.grab()
+                        drag.start(item, DragOrigin.Menu, bounds, pointer) { dismissMenu(); drawer.close() }
+                    },
+                )
+            }
+
+            // ドラッグ中の項目（いちばん上の層）
+            drag.item?.let { item ->
+                DraggedItem(item, state, iconSpec, drag)
+            }
+        }
+    }
+
+    if (showPicker) {
+        WidgetPicker(
+            onPick = { info ->
+                showPicker = false
+                actions.addWidget(info, geometry.cellSize.width, geometry.cellSize.height, pager.currentPage)
+            },
+            onDismiss = { showPicker = false },
+        )
+    }
+}
+
+/** 1 つの要素の描画（ホームとドックで共通）。 */
+@Composable
+private fun HomeItemView(
+    item: HomeItem,
+    state: HomeUiState,
+    appearance: ItemAppearance,
+    shadowLabel: Boolean,
+    spec: IconSpec,
+    cellW: Dp,
+    cellH: Dp,
+    hidden: Boolean,
+    mergeTarget: Boolean,
+    onTap: (Rect) -> Unit,
+    onLongPress: (Rect, Offset) -> Unit,
+    onWidgetLongPress: (Rect, Offset) -> Unit = { _, _ -> },
+) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    var pressed by remember { mutableStateOf(false) }
+    if (item is WidgetItem) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }) {
+            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, onLongPress = onWidgetLongPress)
+        }
+        return
+    }
+    val style = labelStyle(appearance, shadow = shadowLabel)
+    val labelH = labelHeightFor(style)
+    val iconSize = iconSizeFor(appearance, cellW, cellH, labelH)
+    val labelColor = if (shadowLabel) jp.miyavi.android.genericlauncher.core.designsystem.OnWallpaper else MaterialTheme.colorScheme.onSurface
+    var image: androidx.compose.ui.graphics.ImageBitmap? = null
+    var label = ""
+    var badge = 0
+    var dimmed = false
+    var cover: (@Composable () -> Unit)? = null
+    when (item) {
+        is AppItem -> {
+            val entry = state.app(item.app)
+            image = rememberAppIcon(entry, spec)
+            label = entry?.label.orEmpty()
+            badge = state.badgeFor(item.app.packageName)
+        }
+        is ShortcutItem -> {
+            val v = rememberShortcutVisual(item, spec, state.shortcutsVersion)
+            image = v?.image
+            label = v?.label.orEmpty()
+            dimmed = v?.enabled == false
+        }
+        is FolderItem -> {
+            label = item.name
+            badge = FolderRules.badgeTotal(item) { state.badgeFor(it) }
+            cover = { FolderCover(item, state, spec, iconSize) }
+        }
+        else -> Unit
+    }
+    ItemTile(
+        image = image,
+        label = label,
+        iconSize = iconSize,
+        style = style,
+        showLabel = appearance.showLabel,
+        labelColor = labelColor,
+        shape = state.settings.iconShape,
+        badge = badge,
+        badgeStyle = state.settings.badgeStyle,
+        dimmed = dimmed,
+        mergeTarget = mergeTarget,
+        pressed = pressed,
+        cover = cover,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = if (hidden) 0f else 1f }
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .pointerInput(item.id) {
+                detectTapGestures(
+                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                    onTap = { onTap(bounds) },
+                    onLongPress = { p -> pressed = false; onLongPress(bounds, bounds.topLeft + p) },
+                )
+            },
+    )
+}
+
+/** ドック（FR-003・FR-038・FR-039）。背景は種類（なし／ぼかし／ガラス）・強さ・角丸・不透明度の個別の設定。 */
+@Composable
+private fun Dock(
+    state: HomeUiState,
+    layout: HomeLayout,
+    spec: IconSpec,
+    drag: DragController,
+    onGeometry: (Rect) -> Unit,
+    onTap: (HomeItem, Rect) -> Unit,
+    onLongPress: (Int, HomeItem, Rect, Offset) -> Unit,
+) {
+    val s = state.settings
+    val shape = RoundedCornerShape(s.dockSurface.cornerDp.dp)
+    val appearance = s.dock
+    val style = labelStyle(appearance, shadow = s.dockSurface.kind == SurfaceKind.None)
+    val labelH = labelHeightFor(style)
+    val iconSize = Dimens.iconBase * (appearance.iconScale / 100f)
+    val height = iconSize + Dimens.dockVerticalPadding * 2 + if (appearance.showLabel) labelH + Dimens.iconLabelGap else 0.dp
+    Row(
+        Modifier
+            .padding(horizontal = Dimens.screenHorizontal)
+            .fillMaxWidth()
+            .height(height)
+            .glassSurface(s.dockSurface.toSpec(), shape)
+            .onGloballyPositioned { onGeometry(it.boundsInRoot()) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val slots = layout.dock.take(s.dockSize) + List((s.dockSize - layout.dock.size).coerceAtLeast(0)) { null }
+        slots.forEachIndexed { index, item ->
+            Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (item != null) {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        HomeItemView(
+                            item = item,
+                            state = state,
+                            appearance = appearance,
+                            shadowLabel = s.dockSurface.kind == SurfaceKind.None,
+                            spec = spec,
+                            cellW = maxWidth,
+                            cellH = maxHeight,
+                            hidden = drag.item?.id == item.id && drag.origin is DragOrigin.Dock,
+                            mergeTarget = drag.mergeTargetId() == item.id,
+                            onTap = { onTap(item, it) },
+                            onLongPress = { b, p -> onLongPress(index, item, b, p) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 検索のピル（FR-035）。G のロゴは置かない（AGENTS.md 2.1）。 */
+@Composable
+private fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(Dimens.searchPillHeight)
+            .glassSurface(commonSpec(CommonOpacity.searchPill), shape)
+            .pointerInput(Unit) { detectTapGestures { onClick() } }
+            .padding(horizontal = Spacing.l),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Icon(painterResource(R.drawable.ic_huge_search), contentDescription = stringResource(R.string.search_cd))
+            Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DefaultHomeBanner(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .padding(horizontal = Dimens.screenHorizontal, vertical = Spacing.s)
+            .fillMaxWidth()
+            .glassSurface(commonSpec(CommonOpacity.menu), shape)
+            .padding(start = Spacing.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Text(stringResource(R.string.default_home_title), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClick) { Text(stringResource(R.string.default_home_action)) }
+        }
+    }
+}
+
+/** ドラッグ中の項目。位置と大きさは graphicsLayer / offset のラムダで読む（AGENTS.md 2.8）。 */
+@Composable
+private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag: DragController) {
+    val density = LocalDensity.current
+    val w = with(density) { drag.visualSize.width.toDp() }
+    val h = with(density) { drag.visualSize.height.toDp() }
+    Box(
+        Modifier
+            .offset { IntOffset(drag.offset.value.x.roundToInt(), drag.offset.value.y.roundToInt()) }
+            .size(w, h)
+            .graphicsLayer { scaleX = drag.scale.value; scaleY = drag.scale.value },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (item is WidgetItem) {
+            Box(Modifier.fillMaxSize().padding(Spacing.xs).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f), RoundedCornerShape(24.dp)))
+        } else {
+            HomeItemView(
+                item = item,
+                state = state,
+                appearance = state.settings.home,
+                shadowLabel = true,
+                spec = spec,
+                cellW = w,
+                cellH = h,
+                hidden = false,
+                mergeTarget = false,
+                onTap = {},
+                onLongPress = { _, _ -> },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MenuOverlay(
+    request: MenuRequest,
+    visible: androidx.compose.animation.core.MutableTransitionState<Boolean>,
+    state: HomeUiState,
+    iconSpec: IconSpec,
+    actions: LauncherActions,
+    onDismiss: () -> Unit,
+    onRemove: (HomeItem) -> Unit,
+    onHide: (AppKey) -> Unit,
+    onLockToggle: () -> Unit,
+    onWidgets: () -> Unit,
+    onGlassPlate: (WidgetItem, Boolean) -> Unit,
+    onResize: (WidgetItem) -> Unit,
+    onShortcutDrag: (android.content.pm.ShortcutInfo, Rect, Offset) -> Unit,
+) {
+    val context = LocalContext.current
+    val locked = state.settings.layoutLocked
+    when (request) {
+        is MenuRequest.Item -> {
+            val entry = request.entry
+            val shortcuts by produceState(emptyList<android.content.pm.ShortcutInfo>(), entry) {
+                if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
+            }
+            val list = buildList {
+                val fromHome = request.origin is DragOrigin.Page || request.origin is DragOrigin.Dock
+                if (fromHome && LayoutLock.allows(locked, LayoutLock.Action.Remove)) add(MenuAction(R.drawable.ic_huge_close, stringResource(R.string.menu_remove)) { onRemove(request.item) })
+                if (entry != null) {
+                    add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
+                    add(MenuAction(R.drawable.ic_huge_view_off, stringResource(R.string.menu_hide)) {
+                        onHide(AppKey(entry.component.packageName, entry.component.className))
+                    })
+                    val system = entry.info.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 &&
+                        entry.info.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0
+                    if (!system) add(MenuAction(R.drawable.ic_huge_delete, stringResource(R.string.menu_uninstall)) { onDismiss(); actions.uninstall(entry.component.packageName) })
+                }
+            }
+            GlassMenu(
+                anchor = request.anchor,
+                visible = visible,
+                onDismiss = onDismiss,
+                actions = list,
+                shortcuts = shortcuts,
+                shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.genericlauncher.core.model.IconShape.Circle, themed = false),
+                onShortcut = { info, bounds -> onDismiss(); actions.startShortcut(info.`package`, info.id, bounds) },
+                onShortcutLongPress = onShortcutDrag,
+            )
+        }
+        is MenuRequest.Home -> {
+            val list = buildList {
+                if (LayoutLock.allows(locked, LayoutLock.Action.Add)) add(MenuAction(R.drawable.ic_huge_widgets, stringResource(R.string.menu_widgets), onClick = onWidgets))
+                add(MenuAction(R.drawable.ic_huge_paint, stringResource(R.string.menu_wallpaper)) { onDismiss(); actions.openWallpaperPicker() })
+                add(MenuAction(if (locked) R.drawable.ic_huge_unlock else R.drawable.ic_huge_lock, stringResource(if (locked) R.string.menu_unlock else R.string.menu_lock), onClick = onLockToggle))
+                add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
+            }
+            GlassMenu(anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = list)
+        }
+        is MenuRequest.Widget -> {
+            val list = buildList {
+                if (LayoutLock.allows(locked, LayoutLock.Action.Resize)) add(MenuAction(R.drawable.ic_huge_resize, stringResource(R.string.menu_resize)) { onResize(request.item) })
+                add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_glass_plate), toggle = request.item.glassPlate) { onGlassPlate(request.item, !request.item.glassPlate) })
+                if (LayoutLock.allows(locked, LayoutLock.Action.Remove)) add(MenuAction(R.drawable.ic_huge_delete, stringResource(R.string.menu_remove_widget)) { onRemove(request.item) })
+            }
+            GlassMenu(anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = list)
+        }
+    }
+}
+
+/**
+ * ウィジェットの大きさを変える枠（FR-021）。取っ手を引くとセルの単位で変わり、変わるたびに目盛りの触感。
+ * 離したときに 1 回だけ確定する。
+ */
+@Composable
+private fun ResizeFrame(
+    item: WidgetItem,
+    geometry: HomeGeometry,
+    pageItems: List<HomeItem>,
+    minSpan: Span,
+    onCommit: (Cell, Span) -> Unit,
+    onExit: () -> Unit,
+) {
+    val haptics = LocalLauncherHaptics.current
+    var cell by remember(item.id, item.cell) { mutableStateOf(item.cell) }
+    var span by remember(item.id, item.span) { mutableStateOf(item.span) }
+    val density = LocalDensity.current
+    val cw = geometry.cellSize.width
+    val ch = geometry.cellSize.height
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onExit() } }) {
+        val tl = geometry.cellTopLeft(cell)
+        Box(
+            Modifier
+                .offset { IntOffset(tl.x.roundToInt(), tl.y.roundToInt()) }
+                .size(with(density) { (cw * span.w).toDp() }, with(density) { (ch * span.h).toDp() })
+                .padding(Spacing.xxs)
+                .background(colors.primary.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
+                .then(Modifier.padding(0.dp)),
+        ) {
+            listOf(Alignment.CenterStart, Alignment.CenterEnd, Alignment.TopCenter, Alignment.BottomCenter).forEach { edge ->
+                Box(
+                    Modifier
+                        .align(edge)
+                        .size(Dimens.minTouchTarget)
+                        .pointerInput(edge, item.id) {
+                            var acc = Offset.Zero
+                            var startCell = cell
+                            var startSpan = span
+                            detectDragGestures(
+                                onDragStart = { acc = Offset.Zero; startCell = cell; startSpan = span },
+                                onDrag = { change, delta ->
+                                    change.consume()
+                                    acc += delta
+                                    val dx = (acc.x / cw).roundToInt()
+                                    val dy = (acc.y / ch).roundToInt()
+                                    var nc = startCell
+                                    var ns = startSpan
+                                    when (edge) {
+                                        Alignment.CenterEnd -> ns = ns.copy(w = (startSpan.w + dx).coerceIn(minSpan.w, geometry.cols - startCell.x))
+                                        Alignment.CenterStart -> {
+                                            val w = (startSpan.w - dx).coerceIn(minSpan.w, startCell.x + startSpan.w)
+                                            nc = nc.copy(x = startCell.x + startSpan.w - w); ns = ns.copy(w = w)
+                                        }
+                                        Alignment.BottomCenter -> ns = ns.copy(h = (startSpan.h + dy).coerceIn(minSpan.h, geometry.rows - startCell.y))
+                                        else -> {
+                                            val h = (startSpan.h - dy).coerceIn(minSpan.h, startCell.y + startSpan.h)
+                                            nc = nc.copy(y = startCell.y + startSpan.h - h); ns = ns.copy(h = h)
+                                        }
+                                    }
+                                    if ((ns != span || nc != cell) && GridPlacement.canPlace(pageItems, nc, ns, geometry.cols, geometry.rows, ignoreId = item.id)) {
+                                        cell = nc; span = ns
+                                        haptics.detent()
+                                    }
+                                },
+                                onDragEnd = { onCommit(cell, span) },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(Dimens.resizeHandle).background(colors.primary, CircleShape))
+                }
+            }
+        }
+    }
+}

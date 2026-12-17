@@ -1,0 +1,198 @@
+package jp.miyavi.android.genericlauncher.feature.home
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import jp.miyavi.android.genericlauncher.core.apps.AppEntry
+import jp.miyavi.android.genericlauncher.core.badges.BadgeRepository
+import jp.miyavi.android.genericlauncher.core.model.AppItem
+import jp.miyavi.android.genericlauncher.core.model.AppKey
+import jp.miyavi.android.genericlauncher.core.model.Cell
+import jp.miyavi.android.genericlauncher.core.model.FolderItem
+import jp.miyavi.android.genericlauncher.core.model.HomeItem
+import jp.miyavi.android.genericlauncher.core.model.HomeLayout
+import jp.miyavi.android.genericlauncher.core.model.LauncherSettings
+import jp.miyavi.android.genericlauncher.core.model.LeafItem
+import jp.miyavi.android.genericlauncher.core.model.ShortcutItem
+import jp.miyavi.android.genericlauncher.core.model.Span
+import jp.miyavi.android.genericlauncher.core.model.WidgetItem
+import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperSource
+import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperState
+import jp.miyavi.android.genericlauncher.launcherApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** ホームの UI 状態（不変。AGENTS.md 1）。 */
+@Immutable
+data class HomeUiState(
+    val layout: HomeLayout = HomeLayout(),
+    val settings: LauncherSettings = LauncherSettings(),
+    /** パッケージ名/クラス名 → アプリ。 */
+    val appsByComponent: Map<String, AppEntry> = emptyMap(),
+    /** アプリ一覧（非表示を除く、50 音順）。 */
+    val drawerApps: List<AppEntry> = emptyList(),
+    /** 検索の対象（非表示を含む、50 音順）。 */
+    val allApps: List<AppEntry> = emptyList(),
+    val hidden: Set<String> = emptySet(),
+    val badges: Map<String, Int> = emptyMap(),
+    val wallpaper: WallpaperState = WallpaperState.Unknown,
+    /** 調整（ぼかし）済みの壁紙。 */
+    val wallpaperImage: ImageBitmap? = null,
+    val powerSave: Boolean = false,
+    val shortcutsVersion: Int = 0,
+    val appsLoaded: Boolean = false,
+) {
+    /** 本物のガラスを使えるか（FR-016）。 */
+    val glassReal: Boolean get() = wallpaperImage != null && !powerSave
+
+    fun app(key: AppKey): AppEntry? = appsByComponent[componentKey(key.packageName, key.className)]
+    fun badgeFor(packageName: String): Int = badges[packageName] ?: 0
+}
+
+fun componentKey(pkg: String, cls: String) = "$pkg/$cls"
+fun AppEntry.componentKey() = componentKey(component.packageName, component.className)
+
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application.launcherApp
+    private val store = app.store
+
+    private val blurredWallpaper = combine(
+        app.wallpaper.state,
+        store.settings.map { it.wallpaperBlur }.distinctUntilChanged(),
+    ) { state, blur ->
+        (state as? WallpaperState.Ready)?.let { WallpaperSource.blurred(it.bitmap, blur) }
+    }.flowOn(Dispatchers.Default)
+
+    private val appsFlow = combine(app.apps.apps, store.hidden) { apps, hidden ->
+        val hiddenKeys = hidden.map { componentKey(it.packageName, it.className) }.toSet()
+        val list = apps.orEmpty()
+        Triple(list, hiddenKeys, apps != null)
+    }
+
+    private val base = combine(store.layout, store.settings, appsFlow, BadgeRepository.counts, app.shortcuts.version) { layout, settings, apps, badges, sv ->
+        val (list, hidden, loaded) = apps
+        HomeUiState(
+            layout = layout,
+            settings = settings,
+            appsByComponent = list.associateBy { it.componentKey() },
+            drawerApps = list.filterNot { it.componentKey() in hidden },
+            allApps = list,
+            hidden = hidden,
+            badges = badges,
+            shortcutsVersion = sv,
+            appsLoaded = loaded,
+        )
+    }
+
+    val state: StateFlow<HomeUiState> = combine(base, app.wallpaper.state, blurredWallpaper, app.powerSave.powerSave) { s, wp, img, ps ->
+        s.copy(wallpaper = wp, wallpaperImage = img, powerSave = ps)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
+
+    private val settings get() = state.value.settings
+
+    // ---- 配置の変更（離したときに 1 回だけ。AGENTS.md 2.8） ----
+
+    fun updateLayout(transform: (HomeLayout) -> HomeLayout) {
+        viewModelScope.launch { store.updateLayout { GridPlacement.trimEmptyPages(transform(it)) } }
+    }
+
+    fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
+        viewModelScope.launch { store.updateSettings(transform) }
+    }
+
+    fun newLeafFromApp(entry: AppEntry, id: Long): AppItem =
+        AppItem(id, AppKey(entry.component.packageName, entry.component.className, app.apps.myUserSerial))
+
+    fun removeItem(id: Long) = updateLayout { GridPlacement.removeItem(it, id) }
+
+    fun hide(key: AppKey) {
+        viewModelScope.launch {
+            store.updateHidden { it + key.copy(user = app.apps.myUserSerial) }
+            // ホーム・ドックに置いてあれば、そこからも消す（FR-024）。フォルダの中からも消す
+            store.updateLayout { layout ->
+                fun HomeItem.matches() = this is AppItem && app.packageName == key.packageName && app.className == key.className
+                GridPlacement.trimEmptyPages(
+                    layout.copy(
+                        pages = layout.pages.map { p ->
+                            p.copy(items = p.items.mapNotNull { item ->
+                                when {
+                                    item.matches() -> null
+                                    item is FolderItem -> FolderRules.normalize(item.copy(contents = item.contents.filterNot { it.matches() }))
+                                    else -> item
+                                }
+                            })
+                        },
+                        dock = layout.dock.map { item ->
+                            when {
+                                item == null -> null
+                                item.matches() -> null
+                                item is FolderItem -> FolderRules.normalize(item.copy(contents = item.contents.filterNot { it.matches() }))
+                                else -> item
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun unhide(key: AppKey) {
+        viewModelScope.launch { store.updateHidden { set -> set.filterNot { it.packageName == key.packageName && it.className == key.className }.toSet() } }
+    }
+
+    fun setLocked(locked: Boolean) = updateSettings { it.copy(layoutLocked = locked) }
+
+    fun setWidgetGlass(id: Long, on: Boolean) = updateLayout { layout ->
+        layout.copy(pages = layout.pages.map { p -> p.copy(items = p.items.map { if (it.id == id && it is WidgetItem) it.copy(glassPlate = on) else it }) })
+    }
+
+    fun resizeWidget(id: Long, cell: Cell, span: Span) = updateLayout { layout ->
+        layout.copy(pages = layout.pages.map { p ->
+            val item = p.items.firstOrNull { it.id == id } as? WidgetItem ?: return@map p
+            if (!GridPlacement.canPlace(p.items, cell, span, settings.columns, settings.rows, ignoreId = id)) return@map p
+            p.copy(items = p.items.map { if (it.id == id) item.copy(cell = cell, span = span) else it })
+        })
+    }
+
+    fun addWidget(appWidgetId: Int, provider: ComponentName, span: Span, preferredPage: Int) = updateLayout { layout ->
+        val s = settings
+        val item = WidgetItem(layout.nextId, appWidgetId, provider.flattenToString(), Cell(0, 0), Span(span.w.coerceIn(1, s.columns), span.h.coerceIn(1, s.rows)))
+        GridPlacement.addToHome(layout.copy(nextId = layout.nextId + 1), item, preferredPage, s.columns, s.rows)
+    }
+
+    fun renameFolder(id: Long, name: String) = updateLayout { layout ->
+        val folder = GridPlacement.findItem(layout, id) as? FolderItem ?: return@updateLayout layout
+        FolderRules.replace(layout, id, folder.copy(name = name.take(MAX_FOLDER_NAME)))
+    }
+
+    fun reorderInFolder(id: Long, from: Int, to: Int) = updateLayout { layout ->
+        val folder = GridPlacement.findItem(layout, id) as? FolderItem ?: return@updateLayout layout
+        FolderRules.replace(layout, id, FolderRules.reorder(folder, from, to))
+    }
+
+    /** ショートカットをホームに置いたときはピン留めを保つ。 */
+    fun pinShortcutIfNeeded(item: HomeItem) {
+        if (item is ShortcutItem) app.shortcuts.pin(item.packageName, item.shortcutId)
+        if (item is FolderItem) item.contents.filterIsInstance<ShortcutItem>().forEach { app.shortcuts.pin(it.packageName, it.shortcutId) }
+    }
+
+    fun unpinIfShortcut(item: HomeItem?) {
+        if (item is ShortcutItem) app.shortcuts.unpin(item.packageName, item.shortcutId)
+    }
+
+    fun isLeaf(item: HomeItem?) = item is LeafItem
+
+    companion object {
+        const val MAX_FOLDER_NAME = 40
+    }
+}

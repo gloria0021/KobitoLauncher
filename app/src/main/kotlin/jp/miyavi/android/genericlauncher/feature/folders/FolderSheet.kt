@@ -1,0 +1,233 @@
+package jp.miyavi.android.genericlauncher.feature.folders
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import jp.miyavi.android.genericlauncher.R
+import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
+import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
+import jp.miyavi.android.genericlauncher.core.designsystem.backdropBlur
+import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.rememberAnimationsRemoved
+import jp.miyavi.android.genericlauncher.core.icons.IconSpec
+import jp.miyavi.android.genericlauncher.core.model.AppItem
+import jp.miyavi.android.genericlauncher.core.model.FolderItem
+import jp.miyavi.android.genericlauncher.core.model.LeafItem
+import jp.miyavi.android.genericlauncher.core.model.ShortcutItem
+import jp.miyavi.android.genericlauncher.feature.home.FolderGeometry
+import jp.miyavi.android.genericlauncher.feature.home.HomeUiState
+import jp.miyavi.android.genericlauncher.feature.home.ItemTile
+import jp.miyavi.android.genericlauncher.feature.home.labelHeightFor
+import jp.miyavi.android.genericlauncher.feature.home.labelStyle
+import jp.miyavi.android.genericlauncher.feature.home.rememberAppIcon
+import jp.miyavi.android.genericlauncher.feature.home.rememberShortcutVisual
+import kotlin.math.roundToInt
+
+/**
+ * ガラスのフォルダ（US9、research R18）。フォルダの位置から広がって開き、閉じるとその位置へ縮む。
+ * 面の大きさと位置は layout の中で補間し（毎フレームの再構成をしない）、後ろは開く割合でぼかす。
+ */
+@Composable
+fun FolderSheet(
+    folder: FolderItem,
+    origin: Rect,
+    open: Boolean,
+    state: HomeUiState,
+    spec: IconSpec,
+    hiddenLeafId: Long?,
+    onClosed: () -> Unit,
+    onDismiss: () -> Unit,
+    onRename: (String) -> Unit,
+    onLaunch: (LeafItem, Rect) -> Unit,
+    onLongPress: (LeafItem, Rect, Offset) -> Unit,
+    onGeometry: (FolderGeometry?) -> Unit,
+) {
+    val motion = MaterialTheme.motionScheme
+    val removed = rememberAnimationsRemoved()
+    val progress = remember(folder.id) { Animatable(0f) }
+    LaunchedEffect(open) {
+        val target = if (open) 1f else 0f
+        if (removed) progress.snapTo(target) else progress.animateTo(target, motion.defaultSpatialSpec())
+        if (!open) onClosed()
+    }
+    var name by remember(folder.id) { mutableStateOf(folder.name) }
+    val shape = MaterialTheme.shapes.extraLarge as? RoundedCornerShape ?: RoundedCornerShape(28.dp)
+    val cols = if (folder.contents.size > 9) 4 else 3
+    val style = labelStyle(state.settings.home, shadow = false)
+    val labelH = labelHeightFor(style)
+    val iconSize = 56.dp * (state.settings.home.iconScale / 100f).coerceAtMost(1.1f)
+    val cellH = iconSize + labelH + 20.dp
+    val density = LocalDensity.current
+
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value }
+                .backdropBlur(6)
+                .pointerInput(Unit) { detectTapGestures { onRename(name); onDismiss() } },
+        )
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val panelW = (maxWidth - 48.dp).coerceAtMost(360.dp)
+            val rows = (folder.contents.size + cols - 1) / cols
+            val panelH = (56.dp + cellH * rows.coerceAtMost(4) + Spacing.l * 2).coerceAtMost(maxHeight - 96.dp)
+            val fullW = with(density) { panelW.toPx() }
+            val fullH = with(density) { panelH.toPx() }
+            val screenW = with(density) { maxWidth.toPx() }
+            val screenH = with(density) { maxHeight.toPx() }
+            Column(
+                Modifier
+                    .layout { measurable, _ ->
+                        // フォルダの位置（origin）から、画面の中央の大きさ（full）へ
+                        val p = progress.value
+                        val w = lerp(origin.width.coerceAtLeast(1f), fullW, p)
+                        val h = lerp(origin.height.coerceAtLeast(1f), fullH, p)
+                        val x = lerp(origin.left, (screenW - fullW) / 2f, p)
+                        val y = lerp(origin.top, (screenH - fullH) / 2f, p)
+                        val placeable = measurable.measure(Constraints.fixed(w.roundToInt(), h.roundToInt()))
+                        layout(placeable.width, placeable.height) {
+                            placeable.place((x - (screenW - placeable.width) / 2f).roundToInt(), (y - (screenH - placeable.height) / 2f).roundToInt())
+                        }
+                    }
+                    .glassSurface(commonSpec(CommonOpacity.folder), shape)
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    Column(Modifier.graphicsLayer { alpha = ((progress.value - 0.4f) / 0.6f).coerceIn(0f, 1f) }.padding(Spacing.l)) {
+                        Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+                            BasicTextField(
+                                value = name,
+                                onValueChange = { name = it.take(40) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { onRename(name) }),
+                                modifier = Modifier.fillMaxWidth(),
+                                decorationBox = { inner ->
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (name.isEmpty()) Text(stringResource(R.string.folder_unnamed), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                                        inner()
+                                    }
+                                },
+                            )
+                        }
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .onGloballyPositioned {
+                                    val b = it.boundsInRoot()
+                                    if (open && progress.value > 0.99f) {
+                                        onGeometry(FolderGeometry(folder.id, b, cols, Size(b.width / cols, with(density) { cellH.toPx() }), folder.contents.size))
+                                    }
+                                },
+                        ) {
+                            folder.contents.chunked(cols).forEach { row ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    row.forEach { leaf ->
+                                        Box(Modifier.weight(1f).height(cellH), contentAlignment = Alignment.Center) {
+                                            FolderTile(leaf, state, spec, iconSize, cellH, leaf.id == hiddenLeafId, onLaunch, onLongPress)
+                                        }
+                                    }
+                                    repeat(cols - row.size) { Box(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderTile(
+    leaf: LeafItem,
+    state: HomeUiState,
+    spec: IconSpec,
+    iconSize: androidx.compose.ui.unit.Dp,
+    cellH: androidx.compose.ui.unit.Dp,
+    hidden: Boolean,
+    onLaunch: (LeafItem, Rect) -> Unit,
+    onLongPress: (LeafItem, Rect, Offset) -> Unit,
+) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    var pressed by remember { mutableStateOf(false) }
+    val (image, label, badge) = when (leaf) {
+        is AppItem -> {
+            val entry = state.app(leaf.app)
+            Triple(rememberAppIcon(entry, spec), entry?.label.orEmpty(), state.badgeFor(leaf.app.packageName))
+        }
+        is ShortcutItem -> {
+            val v = rememberShortcutVisual(leaf, spec, state.shortcutsVersion)
+            Triple(v?.image, v?.label.orEmpty(), 0)
+        }
+    }
+    ItemTile(
+        image = image,
+        label = label,
+        iconSize = iconSize,
+        style = labelStyle(state.settings.home, shadow = false),
+        showLabel = true,
+        labelColor = MaterialTheme.colorScheme.onSurface,
+        shape = state.settings.iconShape,
+        badge = badge,
+        badgeStyle = state.settings.badgeStyle,
+        pressed = pressed,
+        modifier = Modifier
+            .size(width = iconSize + 32.dp, height = cellH)
+            .graphicsLayer { alpha = if (hidden) 0f else 1f }
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .pointerInput(leaf.id) {
+                detectTapGestures(
+                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                    onTap = { onLaunch(leaf, bounds) },
+                    onLongPress = { p -> pressed = false; onLongPress(leaf, bounds, bounds.topLeft + p) },
+                )
+            },
+    )
+}

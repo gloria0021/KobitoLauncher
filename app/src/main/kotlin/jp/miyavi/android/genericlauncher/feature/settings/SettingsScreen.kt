@@ -1,0 +1,492 @@
+package jp.miyavi.android.genericlauncher.feature.settings
+
+import android.app.NotificationManager
+import android.app.role.RoleManager
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import dev.chrisbanes.haze.rememberHazeState
+import jp.miyavi.android.genericlauncher.R
+import jp.miyavi.android.genericlauncher.core.badges.BadgeListenerService
+import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
+import jp.miyavi.android.genericlauncher.core.designsystem.GlassEnvironment
+import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
+import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
+import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
+import jp.miyavi.android.genericlauncher.core.designsystem.composeShape
+import jp.miyavi.android.genericlauncher.core.designsystem.glassSource
+import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.rememberDetentFeedback
+import jp.miyavi.android.genericlauncher.core.designsystem.toSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.withToggleHaptics
+import jp.miyavi.android.genericlauncher.core.gestures.LauncherGestureService
+import jp.miyavi.android.genericlauncher.core.model.AppKey
+import jp.miyavi.android.genericlauncher.core.model.BadgeStyle
+import jp.miyavi.android.genericlauncher.core.model.GlassKind
+import jp.miyavi.android.genericlauncher.core.model.IconShape
+import jp.miyavi.android.genericlauncher.core.model.LauncherSettings
+import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
+import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
+import jp.miyavi.android.genericlauncher.core.store.BackupCodec
+import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperState
+import jp.miyavi.android.genericlauncher.feature.home.GridPlacement
+import jp.miyavi.android.genericlauncher.launcherApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.launcherApp
+    val stored by app.store.settings.collectAsStateWithLifecycle(LauncherSettings())
+    val hidden by app.store.hidden.collectAsStateWithLifecycle(emptySet())
+    val apps by app.apps.apps.collectAsStateWithLifecycle()
+    val wallpaper by app.wallpaper.state.collectAsStateWithLifecycle()
+    val powerSave by app.powerSave.powerSave.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+
+    // 動かしている間の値（見本はこれで描き、指を離したら保存する。FR-039）
+    var draft by remember { mutableStateOf<LauncherSettings?>(null) }
+    LaunchedEffect(stored) { if (draft == stored) draft = null }
+    val s = draft ?: stored
+    fun preview(next: LauncherSettings) { draft = next }
+    fun commit(next: LauncherSettings = s) {
+        draft = next
+        scope.launch { app.store.updateSettings { next } }
+    }
+
+    // 許可の状態は画面に戻るたびに見直す
+    var filesGranted by remember { mutableStateOf(Environment.isExternalStorageManager()) }
+    var notifGranted by remember { mutableStateOf(false) }
+    var gestureGranted by remember { mutableStateOf(false) }
+    var defaultHome by remember { mutableStateOf(true) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            filesGranted = Environment.isExternalStorageManager()
+            notifGranted = context.getSystemService(NotificationManager::class.java)
+                .isNotificationListenerAccessGranted(ComponentName(context, BadgeListenerService::class.java))
+            gestureGranted = LauncherGestureService.isEnabled
+            defaultHome = context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+        }
+    }
+
+    var message by remember { mutableStateOf<String?>(null) }
+    var importText by remember { mutableStateOf<String?>(null) }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val (layout, hiddenSet, settings) = app.store.snapshot()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(BackupCodec.encode(layout, hiddenSet, settings, System.currentTimeMillis()).toByteArray()) }
+                }.isSuccess
+            }
+            message = context.getString(if (ok) R.string.backup_exported else R.string.backup_invalid)
+        }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            importText = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull() }
+            if (importText == null) message = context.getString(R.string.backup_invalid)
+        }
+    }
+
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.settings_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_huge_arrow_left), contentDescription = stringResource(R.string.back_cd)) }
+                },
+                scrollBehavior = scroll,
+            )
+        },
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+            if (!defaultHome) {
+                section(R.string.section_default_home)
+                item {
+                    ActionRow(stringResource(R.string.default_home_title), stringResource(R.string.default_home_action)) {
+                        val roles = context.getSystemService(RoleManager::class.java)
+                        context.startActivity(roles.createRequestRoleIntent(RoleManager.ROLE_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+
+            section(R.string.section_look)
+            item {
+                Choice(
+                    stringResource(R.string.glass_kind),
+                    listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
+                    s.glassKind,
+                ) { commit(s.copy(glassKind = it)) }
+            }
+            item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit() }) }
+            item {
+                Choice(
+                    stringResource(R.string.icon_shape),
+                    listOf(IconShape.Circle to R.string.icon_shape_circle, IconShape.Square to R.string.icon_shape_square),
+                    s.iconShape,
+                ) { commit(s.copy(iconShape = it)) }
+            }
+            item { SwitchRow(stringResource(R.string.themed_icons), stringResource(R.string.themed_icons_summary), s.themedIcons) { commit(s.copy(themedIcons = it)) } }
+
+            section(R.string.section_home)
+            item { StepSlider(stringResource(R.string.grid_columns), s.columns, LauncherSettings.COLUMNS, 1, { preview(s.copy(columns = it)) }, { commit() }) }
+            item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
+            item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
+            item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
+            item { SwitchRow(stringResource(R.string.show_label), null, s.home.showLabel) { commit(s.copy(home = s.home.copy(showLabel = it))) } }
+
+            section(R.string.section_dock)
+            item { SurfacePreview(wallpaper, powerSave, s, s.dockSurface, isDock = true) }
+            surfaceControls(s.dockSurface, allowNone = true, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) })
+            item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
+            item { StepSlider(stringResource(R.string.icon_scale), s.dock.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(dock = s.dock.copy(iconScale = it))) }, { commit() }, suffix = "%") }
+            item { StepSlider(stringResource(R.string.label_scale), s.dock.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(dock = s.dock.copy(labelScale = it))) }, { commit() }, suffix = "%") }
+            item { SwitchRow(stringResource(R.string.show_label), null, s.dock.showLabel) { commit(s.copy(dock = s.dock.copy(showLabel = it))) } }
+
+            section(R.string.section_drawer)
+            item { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface, isDock = false) }
+            surfaceControls(s.drawerSurface, allowNone = false, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) })
+
+            section(R.string.section_wallpaper)
+            item {
+                val status = when {
+                    !filesGranted -> null
+                    (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.LiveWallpaper -> stringResource(R.string.wallpaper_live)
+                    (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.ReadFailed -> stringResource(R.string.wallpaper_failed)
+                    else -> stringResource(R.string.wallpaper_permission_granted)
+                }
+                PermissionRow(stringResource(R.string.wallpaper_permission_title), stringResource(R.string.wallpaper_permission_summary), filesGranted, status) {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+            val canAdjust = wallpaper is WallpaperState.Ready
+            item { StepSlider(stringResource(R.string.wallpaper_dim), s.wallpaperDim, LauncherSettings.WALLPAPER_DIM, 5, { preview(s.copy(wallpaperDim = it)) }, { commit() }, enabled = canAdjust, suffix = "%") }
+            item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = canAdjust) }
+            item { SwitchRow(stringResource(R.string.wallpaper_dim_dark_only), null, s.dimOnlyInDark, enabled = canAdjust) { commit(s.copy(dimOnlyInDark = it)) } }
+            if (!canAdjust) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
+
+            section(R.string.section_badges)
+            item {
+                PermissionRow(stringResource(R.string.section_badges), stringResource(R.string.badge_permission_summary), notifGranted, null) {
+                    context.startActivity(
+                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, BadgeListenerService::class.java).flattenToString())
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+            item {
+                Choice(
+                    stringResource(R.string.badge_style),
+                    listOf(BadgeStyle.Count to R.string.badge_count, BadgeStyle.Dot to R.string.badge_dot, BadgeStyle.None to R.string.badge_none),
+                    s.badgeStyle,
+                ) { commit(s.copy(badgeStyle = it)) }
+            }
+
+            section(R.string.section_gestures)
+            item { SwitchRow(stringResource(R.string.gesture_notifications), null, s.gestureNotifications) { commit(s.copy(gestureNotifications = it)) } }
+            item { SwitchRow(stringResource(R.string.gesture_double_tap), null, s.gestureDoubleTapLock) { commit(s.copy(gestureDoubleTapLock = it)) } }
+            if (s.gestureNotifications || s.gestureDoubleTapLock) {
+                item {
+                    PermissionRow(stringResource(R.string.gesture_service_label), stringResource(R.string.gesture_permission_summary), gestureGranted, null) {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+
+            section(R.string.section_haptics)
+            val h = s.haptics
+            item { SwitchRow(stringResource(R.string.haptic_grab), null, h.grab) { commit(s.copy(haptics = h.copy(grab = it))) } }
+            item { SwitchRow(stringResource(R.string.haptic_drop), null, h.drop) { commit(s.copy(haptics = h.copy(drop = it))) } }
+            item { SwitchRow(stringResource(R.string.haptic_threshold), null, h.threshold) { commit(s.copy(haptics = h.copy(threshold = it))) } }
+            item { SwitchRow(stringResource(R.string.haptic_detent), null, h.detent) { commit(s.copy(haptics = h.copy(detent = it))) } }
+            item { SwitchRow(stringResource(R.string.haptic_toggle), null, h.toggle) { commit(s.copy(haptics = h.copy(toggle = it))) } }
+
+            section(R.string.section_hidden)
+            item { Note(stringResource(R.string.hidden_summary)) }
+            val hiddenEntries = hidden.toList().map { key -> key to apps?.firstOrNull { it.key.packageName == key.packageName && it.key.className == key.className } }
+            if (hiddenEntries.isEmpty()) item { Note(stringResource(R.string.hidden_empty)) }
+            items(hiddenEntries, key = { "${it.first.packageName}/${it.first.className}" }) { (key, entry) ->
+                ActionRow(entry?.label ?: key.packageName, stringResource(R.string.unhide)) {
+                    scope.launch { app.store.updateHidden { set -> set.filterNot { it.packageName == key.packageName && it.className == key.className }.toSet() } }
+                }
+            }
+
+            section(R.string.section_layout)
+            item { SwitchRow(stringResource(R.string.layout_lock), stringResource(R.string.layout_lock_summary), s.layoutLocked) { commit(s.copy(layoutLocked = it)) } }
+            item { ActionRow(stringResource(R.string.backup_export), null) { exporter.launch("genericlauncher-backup.json") } }
+            item { ActionRow(stringResource(R.string.backup_import), null) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }
+            item { Spacer(Modifier.height(Spacing.xxl)) }
+        }
+    }
+
+    importText?.let { text ->
+        AlertDialog(
+            onDismissRequest = { importText = null },
+            text = { Text(stringResource(R.string.backup_import_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    importText = null
+                    scope.launch {
+                        val installed = apps.orEmpty()
+                        val result = BackupCodec.decode(text, app.apps.myUserSerial) { pkg, cls ->
+                            installed.any { it.component.packageName == pkg && (cls == null || it.component.className == cls) }
+                        }
+                        message = when (result) {
+                            is BackupCodec.Result.Ok -> {
+                                app.store.replaceAll(result.layout, result.hidden, result.settings)
+                                context.getString(R.string.backup_import_done, result.skipped, result.widgets)
+                            }
+                            BackupCodec.Result.Invalid -> context.getString(R.string.backup_invalid)
+                        }
+                    }
+                }) { Text(stringResource(R.string.ok)) }
+            },
+            dismissButton = { TextButton(onClick = { importText = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    message?.let { m ->
+        AlertDialog(onDismissRequest = { message = null }, text = { Text(m) }, confirmButton = { TextButton(onClick = { message = null }) { Text(stringResource(R.string.ok)) } })
+    }
+}
+
+private fun LazyListScope.section(title: Int) {
+    item(key = "section:$title") {
+        Text(
+            stringResource(title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = Spacing.l, end = Spacing.l, top = Spacing.xl, bottom = Spacing.xs).semantics { heading() },
+        )
+    }
+}
+
+private fun LazyListScope.surfaceControls(style: SurfaceStyle, allowNone: Boolean, onPreview: (SurfaceStyle) -> Unit, onCommit: (SurfaceStyle) -> Unit) {
+    item {
+        val options = buildList {
+            if (allowNone) add(SurfaceKind.None to R.string.glass_kind_none)
+            add(SurfaceKind.Blur to R.string.glass_kind_blur)
+            add(SurfaceKind.Glass to R.string.glass_kind_glass)
+        }
+        Choice(stringResource(R.string.glass_kind), options, style.kind) { onCommit(style.copy(kind = it)) }
+    }
+    if (style.kind != SurfaceKind.None) {
+        item { StepSlider(stringResource(R.string.glass_strength), style.strength, LauncherSettings.STRENGTH, 1, { onPreview(style.copy(strength = it)) }, { onCommit(style) }) }
+        item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
+        item { StepSlider(stringResource(R.string.opacity), style.opacity, LauncherSettings.OPACITY, 5, { onPreview(style.copy(opacity = it)) }, { onCommit(style) }, suffix = "%") }
+    }
+}
+
+/** 今の壁紙の上に載せた、その面の見本（FR-039）。 */
+@Composable
+private fun SurfacePreview(wallpaper: WallpaperState, powerSave: Boolean, settings: LauncherSettings, style: SurfaceStyle, isDock: Boolean) {
+    val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
+    val haze = rememberHazeState()
+    val shape = RoundedCornerShape(24.dp)
+    CompositionLocalProvider(LocalGlass provides GlassEnvironment(haze, real = image != null && !powerSave, commonKind = settings.glassKind, commonStrength = settings.glassStrength)) {
+        Box(
+            Modifier
+                .padding(horizontal = Spacing.l, vertical = Spacing.s)
+                .fillMaxWidth()
+                .height(160.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            if (image != null) {
+                Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().glassSource(haze, HAZE_KEY_WALLPAPER, 0f))
+            }
+            val corner = style.cornerDp.dp
+            val surfaceShape = if (isDock) RoundedCornerShape(corner) else RoundedCornerShape(topStart = corner, topEnd = corner)
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = if (isDock) Spacing.l else 0.dp, vertical = if (isDock) Spacing.l else 0.dp)
+                    .fillMaxWidth()
+                    .height(if (isDock) 72.dp else 110.dp)
+                    .glassSurface(style.toSpec(), surfaceShape),
+            ) {
+                Row(Modifier.fillMaxSize().padding(horizontal = Spacing.l), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    repeat(4) {
+                        Box(Modifier.size(Dimens.iconBase * 0.8f).clip(settings.iconShape.composeShape()).background(MaterialTheme.colorScheme.primaryContainer))
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.preview),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** 段のあるスライダー。段が変わるたびに目盛りの触感、離したら保存（AGENTS.md 2.11）。 */
+@Composable
+private fun StepSlider(
+    label: String,
+    value: Int,
+    range: IntRange,
+    step: Int,
+    onChange: (Int) -> Unit,
+    onFinished: () -> Unit,
+    enabled: Boolean = true,
+    suffix: String = "",
+) {
+    val detent = rememberDetentFeedback(value)
+    val steps = ((range.last - range.first) / step - 1).coerceAtLeast(0)
+    Column(Modifier.padding(horizontal = Spacing.l, vertical = Spacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("$value$suffix", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { v ->
+                val snapped = (range.first + ((v - range.first) / step).let { Math.round(it) } * step).coerceIn(range)
+                detent.onValue(snapped)
+                if (snapped != value) onChange(snapped)
+            },
+            onValueChangeFinished = onFinished,
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = steps,
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val toggle = withToggleHaptics(onChange)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Dimens.minTouchTarget).padding(horizontal = Spacing.l, vertical = Spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = toggle, enabled = enabled)
+    }
+}
+
+@Composable
+private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) {
+    val toggle = withToggleHaptics { }
+    Column(Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = Spacing.xs))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, (value, text) ->
+                SegmentedButton(
+                    selected = value == selected,
+                    onClick = { if (value != selected) { toggle(true); onSelect(value) } },
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                ) { Text(stringResource(text)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(title: String, summary: String, granted: Boolean, status: String?, onOpen: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.s)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (granted) {
+            Text(status ?: stringResource(R.string.wallpaper_permission_granted), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Spacing.xs))
+        } else {
+            FilledTonalButton(onClick = onOpen, modifier = Modifier.padding(top = Spacing.s)) { Text(stringResource(R.string.open_permission)) }
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(label: String, action: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Dimens.minTouchTarget).padding(horizontal = Spacing.l, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        TextButton(onClick = onClick) { Text(action ?: label) }
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.l, vertical = Spacing.xs))
+}

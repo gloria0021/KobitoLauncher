@@ -6,6 +6,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 /**
@@ -27,3 +28,9 @@ fun LauncherTheme(content: @Composable () -> Unit) {
         content = content,
     )
 }
+
+/**
+ * 壁紙の上に直接載る名前の色（ホーム・背景なしのドック）。壁紙はテーマの面ではないので、Pixel のホームと同じ白に
+ * 弱い影（LabelShadow）を付けて読ませる。テーマの定義なのでここでだけ色を書く。
+ */
+val OnWallpaper = Color(0xFFFFFFFF)

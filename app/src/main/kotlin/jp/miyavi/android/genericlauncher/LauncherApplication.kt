@@ -14,6 +14,8 @@ import jp.miyavi.android.genericlauncher.feature.home.GridPlacement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** 依存の組み立て（ホームと設定で共有する）。 */
@@ -29,6 +31,23 @@ class LauncherApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 格子とドックの数が変わったら、入らなくなった要素を消さずに移す（FR-040）
+        scope.launch {
+            store.settings.map { Triple(it.columns, it.rows, it.dockSize) }.distinctUntilChanged().collect { (cols, rows, dock) ->
+                val metrics = resources.displayMetrics
+                val cellW = metrics.widthPixels / cols.toFloat()
+                val cellH = metrics.heightPixels * 0.7f / rows
+                store.updateLayout { layout ->
+                    GridPlacement.trimEmptyPages(
+                        GridPlacement.reflow(layout, cols, rows, dock) { w ->
+                            val (mw, mh) = jp.miyavi.android.genericlauncher.feature.widgets.minSpanFor(widgets.info(w.appWidgetId), cellW, cellH)
+                            jp.miyavi.android.genericlauncher.core.model.Span(mw, mh)
+                        },
+                    )
+                }
+            }
+        }
+        // アイコンの形・テーマが変わったら古い絵は使わない（キャッシュのキーに含むので、ここではファイルの掃除だけ）
         // アンインストールされたアプリを、ホーム・ドック・フォルダ・非表示から取り除く（FR-007・023・027・051）
         scope.launch {
             apps.removedPackages.collect { pkg ->

@@ -88,3 +88,11 @@ fun rememberDetentFeedback(initial: Int): DetentFeedback {
 }
 
 private const val FREQUENT_TICK_INTERVAL_MS = 30L
+
+/** スイッチの切り替えに触感を添える（オン・オフで感触が違う）。 */
+@Composable
+fun withToggleHaptics(onChange: (Boolean) -> Unit): (Boolean) -> Unit {
+    val haptics = LocalLauncherHaptics.current
+    val latest = rememberUpdatedState(onChange)
+    return remember(haptics) { { on -> haptics.toggle(on); latest.value(on) } }
+}
