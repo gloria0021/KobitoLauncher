@@ -3,6 +3,15 @@ package jp.miyavi.android.genericlauncher.feature.drawer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
+import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.searchBarColor
+import jp.miyavi.android.genericlauncher.core.designsystem.OnWallpaper
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -267,7 +276,8 @@ fun AppDrawerSheet(
             .glassSurface(surface.toDrawerSpec(), shape)
             .statusBarsPadding(),
     ) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        // 面に色を塗らないので、中身は壁紙の上の文字（白＋影）として描く（マスター指摘 2026-12-18: 黒文字で見えない）
+        CompositionLocalProvider(LocalContentColor provides OnWallpaper) {
             // 持ち手と検索欄: ここを引いても開閉できる
             Column(
                 Modifier.fillMaxWidth().pointerInput(drawer, flingPx) {
@@ -284,7 +294,7 @@ fun AppDrawerSheet(
                     )
                 },
             ) {
-                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
+                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally), color = OnWallpaper.copy(alpha = 0.7f))
                 SearchField(
                     query = query,
                     onQuery = { query = it },
@@ -315,13 +325,9 @@ fun AppDrawerSheet(
                     if (query.isNotBlank()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "web") {
                             if (onWebSearch != null) {
-                                Text(
-                                    stringResource(R.string.search_google, query),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.fillMaxWidth().clickable { onWebSearch(query) }.padding(Spacing.l),
-                                )
+                                WebSearchRow(query) { onWebSearch(query) }
                             } else if (results.isEmpty()) {
-                                Text(stringResource(R.string.search_none), modifier = Modifier.padding(Spacing.l), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.search_none), modifier = Modifier.padding(Spacing.l), style = labelStyle(settings.home, shadow = true).copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize, textAlign = androidx.compose.ui.text.style.TextAlign.Start), color = OnWallpaper)
                             }
                         }
                     }
@@ -355,7 +361,7 @@ private fun DrawerTile(
         iconSize = iconSize,
         style = style,
         showLabel = true,
-        labelColor = MaterialTheme.colorScheme.onSurface,
+        labelColor = OnWallpaper,
         shape = state.settings.iconShape,
         badge = state.badgeFor(entry.component.packageName),
         badgeStyle = state.settings.badgeStyle,
@@ -387,7 +393,9 @@ internal fun SearchField(
     var focused by remember { mutableStateOf(false) }
     val lifted = remember(colors.primary) { hueShift(colors.primary, 40f) }
     val shape = CircleShape
-    val border = if (focused) BorderStroke(1.5.dp, Brush.linearGradient(listOf(colors.primary, lifted))) else null
+    // 入力中だけ同系色のグラデーションの縁（AGENTS.md 2.2）。出るときは弾まない色の動き
+    val glow by animateFloatAsState(if (focused) 1f else 0f, if (focused) MaterialTheme.motionScheme.defaultEffectsSpec() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "searchGlow")
+    val brush = remember(colors.primary, lifted) { Brush.linearGradient(listOf(colors.primary, lifted, colors.primary)) }
     BasicTextField(
         value = query,
         onValueChange = onQuery,
@@ -405,21 +413,41 @@ internal fun SearchField(
             Row(
                 Modifier
                     .fillMaxSize()
-                    .background(colors.surfaceContainerHighest.copy(alpha = 0.7f), shape)
-                    .then(if (border != null) Modifier.border(border, shape) else Modifier)
-                    .padding(horizontal = Spacing.l),
+                    .searchBarSurface(shape)
+                    .drawWithContent {
+                        drawContent()
+                        if (glow > 0f) {
+                            val stroke = 2.dp.toPx()
+                            drawRoundRect(brush, topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2), size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                        }
+                    }
+                    .padding(start = Spacing.l, end = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
-                Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.onSurfaceVariant)
+                Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.primary)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    if (query.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                     inner()
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQuery("") }) {
+                        Icon(painterResource(R.drawable.ic_huge_close), contentDescription = stringResource(R.string.search_clear), tint = colors.onSurfaceVariant)
+                    }
+                } else {
+                    Spacer(Modifier.width(Spacing.m))
                 }
             }
         },
     )
 }
+
+/** 検索欄の面（テーマの面の色。下にぼかし）。ホームのピル・アプリ一覧・ウィジェットの検索で共通。 */
+@Composable
+fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape): Modifier =
+    this
+        .glassSurface(commonSpec(CommonOpacity.searchPill), CircleShape)
+        .background(searchBarColor(), shape)
 
 /** 色相を [degrees] だけ回して少し明るくした相方（Zen の EnergyShift.lift と同じ考え方）。 */
 private fun hueShift(color: Color, degrees: Float): Color {
@@ -471,7 +499,7 @@ private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Mo
                 .align(Alignment.Center)
                 .width(4.dp)
                 .fillMaxHeight(0.6f)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f), CircleShape),
+                .background(OnWallpaper.copy(alpha = 0.35f), CircleShape),
         )
         if (active >= 0) {
             val y = (active + 0.5f) / letters.size
@@ -485,5 +513,26 @@ private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Mo
                 Text(letters[active].first, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
+    }
+}
+
+/** 「Google アプリで検索」の行（検索欄と同じ面の色のピル）。 */
+@Composable
+private fun WebSearchRow(query: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .padding(horizontal = Spacing.m, vertical = Spacing.m)
+            .fillMaxWidth()
+            .heightIn(min = Dimens.minTouchTarget)
+            .clip(CircleShape)
+            .searchBarSurface()
+            .clickable(onClick = onClick)
+            .padding(horizontal = Spacing.l, vertical = Spacing.m),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        Icon(painterResource(R.drawable.ic_huge_globe), contentDescription = null, tint = colors.primary)
+        Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

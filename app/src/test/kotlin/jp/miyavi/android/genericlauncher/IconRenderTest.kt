@@ -30,6 +30,20 @@ class IconRenderTest {
     }
 
     @Test
+    fun themedIconWithoutMonochromeUsesThemeColors() {
+        val bg = Color.rgb(0xE3, 0xE4, 0xD6)
+        val fg = Color.rgb(0x46, 0x48, 0x3D)
+        val spec = IconSpec(IconShape.Square, themed = true, sizePx = 100, themedBackground = bg, themedForeground = fg)
+        // 白い面（明るい）→ 面の色、黒（暗い）→ 線の色
+        val white = IconCache.render(AdaptiveIconDrawable(ColorDrawable(Color.WHITE), ColorDrawable(Color.TRANSPARENT)), spec)
+        val black = IconCache.render(AdaptiveIconDrawable(ColorDrawable(Color.BLACK), ColorDrawable(Color.TRANSPARENT)), spec)
+        fun near(a: Int, b: Int) = listOf(16, 8, 0).all { kotlin.math.abs(((a shr it) and 0xFF) - ((b shr it) and 0xFF)) <= 3 }
+        assertTrue(near(white.getPixel(50, 50), bg))
+        assertTrue(near(black.getPixel(50, 50), fg))
+        assertEquals(0, Color.alpha(white.getPixel(1, 1)))
+    }
+
+    @Test
     fun legacyIconIsClippedByShape() {
         val bmp = IconCache.render(ColorDrawable(Color.RED), spec(IconShape.Square))
         assertEquals(0, Color.alpha(bmp.getPixel(1, 1)))

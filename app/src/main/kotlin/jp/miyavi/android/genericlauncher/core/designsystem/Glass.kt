@@ -226,3 +226,17 @@ fun Modifier.backdropBlur(strength: Int): Modifier = composed {
         hazeBlur(input = inputOf(state, GlassSource.All), style = style)
     }
 }
+
+/** 検索欄の面の不透明度（共通の不透明度が既定のとき）。 */
+private const val SEARCH_BAR_ALPHA = 0.92f
+
+/**
+ * 検索欄（ホームのピル・アプリ一覧・ウィジェットの検索）の面の色。Pixel のホームと同じく、テーマの面の色
+ * （surfaceContainerHigh）で塗る（マスター指定 2026-12-18）。下にはぼかしを敷き、共通の不透明度で一緒に薄くなる。
+ */
+@Composable
+fun searchBarColor(): Color {
+    val env = LocalGlass.current
+    val alpha = (SEARCH_BAR_ALPHA * env.commonOpacity / LauncherSettings.DEFAULT_GLASS_OPACITY).coerceIn(0f, 1f)
+    return MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
+}

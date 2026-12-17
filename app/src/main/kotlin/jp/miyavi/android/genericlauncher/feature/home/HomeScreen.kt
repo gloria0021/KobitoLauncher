@@ -111,6 +111,7 @@ import jp.miyavi.android.genericlauncher.feature.drawer.DrawerController
 import jp.miyavi.android.genericlauncher.feature.folders.FolderSheet
 import jp.miyavi.android.genericlauncher.feature.widgets.WidgetFrame
 import jp.miyavi.android.genericlauncher.feature.widgets.WidgetPickerSheet
+import jp.miyavi.android.genericlauncher.feature.drawer.searchBarSurface
 import jp.miyavi.android.genericlauncher.feature.widgets.minSpanFor
 import jp.miyavi.android.genericlauncher.launcherApp
 import kotlinx.coroutines.CancellationException
@@ -750,16 +751,15 @@ private fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .height(Dimens.searchPillHeight)
-            .glassSurface(commonSpec(CommonOpacity.searchPill), shape)
+            .searchBarSurface(shape)
             .pointerInput(Unit) { detectTapGestures { onClick() } }
             .padding(horizontal = Spacing.l),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            Icon(painterResource(R.drawable.ic_huge_search), contentDescription = stringResource(R.string.search_cd))
-            Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        // Pixel のホームと同じくテーマの面の色で塗り、検索の印だけテーマの色（G のロゴは置かない）
+        Icon(painterResource(R.drawable.ic_huge_search), contentDescription = stringResource(R.string.search_cd), tint = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

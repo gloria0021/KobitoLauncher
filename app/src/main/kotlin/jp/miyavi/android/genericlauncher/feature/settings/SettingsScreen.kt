@@ -10,6 +10,10 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import jp.miyavi.android.genericlauncher.feature.drawer.searchBarSurface
+import jp.miyavi.android.genericlauncher.feature.home.labelStyle
+import jp.miyavi.android.genericlauncher.core.designsystem.OnWallpaper
+import jp.miyavi.android.genericlauncher.core.model.AppItem
 import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_CORNER
 import jp.miyavi.android.genericlauncher.feature.home.rememberIconSpec
 import jp.miyavi.android.genericlauncher.feature.home.rememberAppIcon
@@ -221,6 +225,14 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 
     val iconSpec = rememberIconSpec(s.iconShape, s.themedIcons)
+    // アイコンの見本に出すアプリ（ホームの 1 ページ目から 8 つ。足りなければアプリ一覧の頭から）
+    val layout by app.store.layout.collectAsStateWithLifecycle(null)
+    val previewApps = remember(layout, apps) {
+        val all = apps.orEmpty()
+        val onHome = layout?.pages?.firstOrNull()?.items.orEmpty().filterIsInstance<AppItem>()
+            .mapNotNull { item -> all.firstOrNull { it.component.packageName == item.app.packageName && it.component.className == item.app.className } }
+        (onHome + all).distinctBy { it.component }.take(ICON_PREVIEW_COUNT)
+    }
 
     // 階層（最初の画面は項目の一覧、押すとその項目のページ。非表示のアプリはアプリ一覧の下の 3 階層目。マスター指定 2026-12-18）
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -333,6 +345,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit(); askBlur() }) }
                     item { StepSlider(stringResource(R.string.opacity), s.glassOpacity, LauncherSettings.OPACITY, 5, { preview(s.copy(glassOpacity = it)) }, { commit(); askBlur() }, suffix = "%") }
                     item { Note(stringResource(R.string.glass_opacity_note)) }
+                    item { IconPreview(wallpaper, s, iconSpec, previewApps) }
                     item {
                         Choice(
                             stringResource(R.string.icon_shape),
@@ -955,12 +968,12 @@ private fun CommonPreview(wallpaper: WallpaperState, powerSave: Boolean, setting
                     .padding(Spacing.m)
                     .fillMaxWidth()
                     .height(44.dp)
-                    .glassSurface(commonSpec(CommonOpacity.searchPill), CircleShape)
+                    .searchBarSurface()
                     .padding(horizontal = Spacing.m),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {
-                Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
@@ -970,5 +983,44 @@ private fun CommonPreview(wallpaper: WallpaperState, powerSave: Boolean, setting
                 modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
+    }
+}
+
+private const val ICON_PREVIEW_COUNT = 8
+
+/** アイコンの見本（今の壁紙の上に、実際のアプリのアイコンを今の形・テーマアイコンで並べる）。 */
+@Composable
+private fun IconPreview(wallpaper: WallpaperState, settings: LauncherSettings, spec: IconSpec, entries: List<AppEntry>) {
+    val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
+    val shape = RoundedCornerShape(24.dp)
+    val label = labelStyle(settings.home, shadow = true)
+    Box(
+        Modifier
+            .padding(horizontal = Spacing.l, vertical = Spacing.s)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    ) {
+        if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        Column(Modifier.fillMaxWidth().padding(vertical = Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            entries.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    row.forEach { entry ->
+                        val icon = rememberAppIcon(entry, spec)
+                        Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(52.dp)) { icon?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
+                            Text(entry.label, style = label, color = OnWallpaper, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Spacing.xs))
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.width(72.dp)) }
+                }
+            }
+        }
+        Text(
+            stringResource(R.string.preview),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }

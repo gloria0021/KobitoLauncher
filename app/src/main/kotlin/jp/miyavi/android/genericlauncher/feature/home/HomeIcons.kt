@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,8 +64,11 @@ private val ICON_RENDER_SIZE = Dimens.iconBase * 1.3f
 @Composable
 fun rememberIconSpec(shape: IconShape, themed: Boolean): IconSpec {
     val px = with(LocalDensity.current) { ICON_RENDER_SIZE.roundToPx() }
-    val bg = MaterialTheme.colorScheme.primaryContainer.toArgb()
-    val fg = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
+    // テーマアイコンの色は Pixel のホームに合わせる（ライト: 淡い面に灰色の線、ダーク: 暗い面にテーマの淡い色の線）
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val bg = colors.surfaceContainerHighest.toArgb()
+    val fg = (if (dark) colors.primary else colors.onSurfaceVariant).toArgb()
     return remember(shape, themed, px, bg, fg) { IconSpec(shape, themed, px, bg, fg) }
 }
 

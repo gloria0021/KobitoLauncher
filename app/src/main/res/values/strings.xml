@@ -34,6 +34,7 @@
     <string name="default_home_action">設定する</string>
 
     <string name="widget_picker_title">ウィジェット</string>
+    <string name="search_clear">入力を消す</string>
     <string name="widget_search_hint">ウィジェットやアプリを検索</string>
     <string name="widget_search_empty">「%s」に合うウィジェットはありません</string>
     <string name="widget_count">%d 個</string>
@@ -82,7 +83,7 @@
     <string name="icon_shape_circle">サークル</string>
     <string name="icon_shape_square">スクエア</string>
     <string name="themed_icons">テーマアイコン</string>
-    <string name="themed_icons_summary">単色のアイコンを持つアプリをテーマの色で描く</string>
+    <string name="themed_icons_summary">すべてのアイコンをテーマの色でミニマルに描く（Pixel と同じ）</string>
     <string name="grid_columns">横の数</string>
     <string name="grid_rows">縦の数</string>
     <string name="dock_size">アイコンの数</string>

@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.PorterDuff
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.ColorMatrix
 import android.graphics.Paint
 import android.graphics.BitmapShader
 import android.graphics.Shader
@@ -68,7 +71,7 @@ class IconCache(context: Context) {
     companion object {
         private const val MEMORY_BYTES = 24 * 1024 * 1024
         /** 描き方を変えたら上げて、キャッシュのフォルダの古い絵を使わないようにする。 */
-        private const val RENDER_VERSION = 2
+        private const val RENDER_VERSION = 3
         /** 形を持たない古いアイコンの台。アプリのアイコンの見た目の一部なので、テーマの色ではなく白（今の Pixel Launcher と同じ）。 */
         private const val LEGACY_PLATE = 0xFFFFFFFF.toInt()
 
@@ -85,12 +88,14 @@ class IconCache(context: Context) {
                 } else {
                     drawable.background?.let { drawLayer(canvas, it, s) }
                     drawable.foreground?.let { drawLayer(canvas, it, s) }
+                    if (spec.themed) toDuotone(content, spec)
                 }
             } else {
                 canvas.drawColor(LEGACY_PLATE)
                 val inset = (s * (1f - LEGACY_ICON_SCALE) / 2f).toInt()
                 drawable.setBounds(inset, inset, s - inset, s - inset)
                 drawable.draw(canvas)
+                if (spec.themed) toDuotone(content, spec)
             }
             // 縁をなめらかにするため、切り抜きは clipPath ではなく、絵をシェーダーにして形を塗る。
             // （ALPHA_8 のマスクを DST_IN で重ねるやり方は切り抜かれなかった。IconRenderTest）
@@ -102,6 +107,30 @@ class IconCache(context: Context) {
             content.recycle()
             return out
         }
+
+        /**
+         * 単色のアイコンを持たないアプリもテーマの色にそろえる（Pixel と同じく全部のアイコンをミニマルに。マスター指定 2026-12-18）。
+         * 明るさだけを取り出し、暗い所を線の色、明るい所を面の色にした 2 色（デュオトーン）で描き直す。
+         */
+        internal fun toDuotone(bitmap: Bitmap, spec: IconSpec) {
+            val fg = spec.themedForeground
+            val bg = spec.themedBackground
+            fun row(shift: Int): FloatArray {
+                val f = ((fg shr shift) and 0xFF).toFloat()
+                val d = (((bg shr shift) and 0xFF) - f) / 255f
+                return floatArrayOf(d * LUMA_R, d * LUMA_G, d * LUMA_B, 0f, f)
+            }
+            val matrix = ColorMatrix(row(16) + row(8) + row(0) + floatArrayOf(0f, 0f, 0f, 1f, 0f))
+            val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+            canvas.drawBitmap(copy, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(matrix) })
+            copy.recycle()
+        }
+
+        private const val LUMA_R = 0.2126f
+        private const val LUMA_G = 0.7152f
+        private const val LUMA_B = 0.0722f
 
         /** アダプティブアイコンの層は、見える範囲の 1.5 倍で描く（各辺 25% はみ出す）。 */
         private fun drawLayer(canvas: Canvas, layer: Drawable, s: Int) {
