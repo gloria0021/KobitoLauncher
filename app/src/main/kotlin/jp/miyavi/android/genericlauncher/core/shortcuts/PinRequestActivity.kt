@@ -12,6 +12,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.lifecycleScope
 import jp.miyavi.android.genericlauncher.R
 import jp.miyavi.android.genericlauncher.core.designsystem.LauncherTheme
+import jp.miyavi.android.genericlauncher.core.model.LauncherSettings
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import jp.miyavi.android.genericlauncher.core.model.ShortcutItem
 import jp.miyavi.android.genericlauncher.core.model.Span
 import jp.miyavi.android.genericlauncher.core.model.WidgetItem
@@ -38,7 +41,9 @@ class PinRequestActivity : ComponentActivity() {
             else -> request.getAppWidgetProviderInfo(this)?.loadLabel(packageManager)
         }.orEmpty()
         setContent {
-            LauncherTheme {
+            val settings by launcherApp.store.settings.collectAsStateWithLifecycle(null)
+            val s = settings ?: return@setContent
+            LauncherTheme(s.colorTheme, s.customSeedArgb) {
                 AlertDialog(
                     onDismissRequest = { finish() },
                     title = { Text(stringResource(R.string.pin_title)) },

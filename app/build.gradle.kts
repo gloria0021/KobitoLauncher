@@ -62,6 +62,7 @@ dependencies {
     implementation(libs.haze.blur)
     implementation(libs.haze.glass)
     implementation(libs.haze.glass.material3)
+    implementation(libs.material.kolor)
 
     implementation(libs.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)

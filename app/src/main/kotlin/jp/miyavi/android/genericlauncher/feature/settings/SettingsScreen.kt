@@ -10,6 +10,17 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import jp.miyavi.android.genericlauncher.core.model.ColorTheme
+import jp.miyavi.android.genericlauncher.core.designsystem.DefaultCustomSeed
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,6 +158,17 @@ fun SettingsScreen(onBack: () -> Unit) {
     fun askBlur() { blurPrompt.askIfNeeded() }
 
     var message by remember { mutableStateOf<String?>(null) }
+    var customColorDialog by remember { mutableStateOf(false) }
+    if (customColorDialog) {
+        CustomColorDialog(
+            initial = s.customSeedArgb ?: DefaultCustomSeed.toArgb(),
+            onDismiss = { customColorDialog = false },
+            onSave = { argb ->
+                customColorDialog = false
+                commit(s.copy(colorTheme = ColorTheme.Custom, customSeedArgb = argb))
+            },
+        )
+    }
     var importText by remember { mutableStateOf<String?>(null) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -193,6 +215,21 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             section(R.string.section_look)
+            item {
+                Choice(
+                    stringResource(R.string.color_theme),
+                    listOf(ColorTheme.Dynamic to R.string.color_theme_dynamic, ColorTheme.Standard to R.string.color_theme_standard, ColorTheme.Custom to R.string.color_theme_custom),
+                    s.colorTheme,
+                ) { theme ->
+                    // カスタムをまだ選んでいなければ、先に色を選んでもらう
+                    if (theme == ColorTheme.Custom && s.customSeedArgb == null) customColorDialog = true else commit(s.copy(colorTheme = theme))
+                }
+            }
+            if (s.colorTheme == ColorTheme.Custom) {
+                item {
+                    CustomColorRow(s.customSeedArgb ?: DefaultCustomSeed.toArgb()) { customColorDialog = true }
+                }
+            }
             // ガラスとぼかしは壁紙の絵が要る。効かないときは、その理由と直し方をここで出す
             item {
                 val status = when {
@@ -517,4 +554,77 @@ private fun ActionRow(label: String, action: String?, onClick: () -> Unit) {
 @Composable
 private fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.l, vertical = Spacing.xs))
+}
+
+/** カスタムの色の行（今の色の丸と色のコード。押すと選び直す）。 */
+@Composable
+private fun CustomColorRow(argb: Int, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Dimens.minTouchTarget)
+            .clickable(onClick = onClick)
+            .padding(horizontal = Spacing.l, vertical = Spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        Box(Modifier.size(32.dp).background(Color(argb), CircleShape))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.custom_color), style = MaterialTheme.typography.bodyLarge)
+            Text(colorHex(argb), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** カスタムの色を選ぶ（SumahoClaw と同じ。色のコードと、赤・緑・青のスライダー）。 */
+@Composable
+private fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var value by rememberSaveable { mutableStateOf(colorHex(initial)) }
+    val parsed = remember(value) { parseHex(value) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.custom_color)) },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { value = it },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.custom_color_hint)) },
+                        isError = parsed == null,
+                        supportingText = if (parsed == null) ({ Text(stringResource(R.string.custom_color_invalid)) }) else null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(Modifier.size(Dimens.minTouchTarget).background(parsed?.let(::Color) ?: Color.Transparent, CircleShape))
+                }
+                if (parsed != null) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = Spacing.s)) {
+                        listOf(R.string.color_red to 16, R.string.color_green to 8, R.string.color_blue to 0).forEach { (label, shift) ->
+                            val channel = (parsed shr shift) and 0xFF
+                            Text(stringResource(R.string.color_channel, stringResource(label), channel), style = MaterialTheme.typography.labelMedium)
+                            Slider(
+                                value = channel.toFloat(),
+                                valueRange = 0f..255f,
+                                onValueChange = { new ->
+                                    val changed = (parsed and (0xFF shl shift).inv()) or (new.roundToInt() shl shift)
+                                    value = colorHex(changed)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { parsed?.let(onSave) }, enabled = parsed != null) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+internal fun colorHex(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
+
+internal fun parseHex(text: String): Int? {
+    val hex = text.trim().removePrefix("#")
+    if (hex.length != 6) return null
+    return hex.toIntOrNull(16)?.let { it or (0xFF shl 24) }
 }

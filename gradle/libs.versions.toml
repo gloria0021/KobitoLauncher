@@ -12,6 +12,8 @@ datastore = "1.3.0"
 serialization = "1.13.0"
 coroutines = "1.11.0"
 haze = "2.1.0"
+# 種の色から M3 の配色を作る（テーマの「標準」「カスタム」。SumahoClaw と同じ版）
+materialKolor = "6.0.0"
 junit = "4.13.2"
 robolectric = "4.18"
 # 計測（research R13）
@@ -31,6 +33,7 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+material-kolor = { module = "com.materialkolor:material-kolor-material3", version.ref = "materialKolor" }
 haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
 haze-glass = { module = "dev.chrisbanes.haze:haze-glass", version.ref = "haze" }
 haze-glass-material3 = { module = "dev.chrisbanes.haze:haze-glass-material3", version.ref = "haze" }

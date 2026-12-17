@@ -191,7 +191,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     var showPicker by remember { mutableStateOf(false) }
 
     val menuVisible = rememberMenuVisibility(menu) { menu = null }
-    fun dismissMenu() { menuVisible.targetState = false }
+    // ドラッグを始めた時に作った「動かしたら閉じる」処理からも、今出ているメニューを閉じられるように最新の状態を読む
+    // （持ち上げた時点の状態をつかんでいて、後から出たメニューが閉じなかった。マスター指摘 2026-12-18）
+    val menuVisibleRef = rememberUpdatedState(menuVisible)
+    fun dismissMenu() { menuVisibleRef.value.targetState = false }
 
     val drag = remember {
         DragController(

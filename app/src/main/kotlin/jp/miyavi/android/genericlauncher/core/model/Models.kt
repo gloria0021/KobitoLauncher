@@ -121,8 +121,15 @@ data class HapticSettings(
     val toggle: Boolean = true,
 )
 
+/** ランチャーの色（マスター指定 2026-12-18）。透過効果の色味もここから作る。 */
+@Serializable
+enum class ColorTheme { Dynamic, Standard, Custom }
+
 @Serializable
 data class LauncherSettings(
+    val colorTheme: ColorTheme = ColorTheme.Dynamic,
+    /** カスタムの種の色（ARGB）。まだ選んでいなければ null。 */
+    val customSeedArgb: Int? = null,
     val glassKind: GlassKind = GlassKind.Glass,
     val glassStrength: Int = 6,
     val iconShape: IconShape = IconShape.Circle,

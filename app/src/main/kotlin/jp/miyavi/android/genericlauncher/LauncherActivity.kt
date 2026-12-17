@@ -65,7 +65,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         super.onCreate(savedInstanceState)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
-            LauncherTheme {
+            LauncherTheme(state.settings.colorTheme, state.settings.customSeedArgb) {
                 ProvideLauncherHaptics(state.settings.haptics) {
                     HomeScreen(viewModel, this, homePressed, isDefaultHome)
                 }
