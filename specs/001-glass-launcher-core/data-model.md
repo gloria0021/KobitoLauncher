@@ -27,9 +27,11 @@
 
 - **ShortcutItem**: `packageName`、`shortcutId`、`user`、`cell`。名前と絵は毎回 `LauncherApps` から取る（FR-048〜051）。ドックにも置ける
 
+- **FolderItem**: `id`、`name`（空でよい）、`apps`（AppItem・ShortcutItem の並び。2 つ以上）、`cell`。中が 1 つになったらその要素に置き換え、0 なら消す（FR-056〜060）。ドックにも置ける
+
 ### DockSlot
 
-- AppItem か ShortcutItem（位置はドックの番号）。名前の表示は設定に従う（FR-038）。
+- AppItem・ShortcutItem・FolderItem のどれか（位置はドックの番号）。名前の表示は設定に従う（FR-038）。
 
 ### HiddenApps（非表示の一覧）
 
@@ -47,6 +49,8 @@
 | `home` | ItemAppearance（下）＋ `columns` 4〜6・`rows` 6〜8 | アイコン 100%・名前 100%・名前あり・4 × 6 |
 | `dock` | ItemAppearance ＋ `size` 4〜6 | アイコン 100%・名前 100%・名前なし・4 |
 | `dockSurface` | SurfaceStyle（下。`kind` に `None` を許す） | ガラス・強さ 6・角丸 28dp・不透明度 20% |
+| `wallpaperDim` / `wallpaperBlur` / `dimOnlyInDark` | 0〜60% / 0〜10 / Boolean（FR-061〜063。壁紙を描けるときだけ効く） | 0 / 0 / false |
+| `gestureNotifications` / `gestureDoubleTapLock` | Boolean（FR-064〜067。ユーザー補助サービスの許可が要る） | false / false |
 | `layoutLocked` | Boolean（FR-052） | false |
 | `haptics` | 種類ごとの Boolean（つかむ・置く・境・目盛り・スイッチ。FR-046） | すべて true |
 | `drawerSurface` | SurfaceStyle（`None` は許さない） | ぼかし・強さ 8・角丸 28dp・不透明度 60% |
@@ -121,6 +125,7 @@
 - ドック: いっぱいなら置けない
 - 非表示: 非表示のアプリは一覧・ホーム・ドックに出ない。検索では前方一致の組だけに出る
 - 検索: R6 の順位と文字の揃え方
-- 件数: R8 の数え方と「99+」
+- 件数: R8 の数え方と「99+」。フォルダは中のアプリの合計
+- フォルダ: 重ねて作る・入れる・取り出す。1 つになったら戻す、0 なら消す。ロック中は作れない
 - ロック: ロック中は移動・追加・削除・大きさの変更を拒む（他のアプリからの「ホーム画面に追加」は除く）
 - バックアップ: 書き出して読み込むと同じ配置と設定に戻る。無いアプリは飛ばして数える。壊れたファイルは拒む

@@ -1,4 +1,4 @@
-# Implementation Plan: ガラスのホーム画面（ランチャーの中核）
+# Implementation Plan: ガラスのホーム画面
 
 **Branch**: `001-glass-launcher-core` | **Date**: 2026-12-17 | **Spec**: [spec.md](spec.md)
 
@@ -10,10 +10,11 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 
 - ホーム（ページ・格子・ドック・検索のピル）、アプリ一覧のシート、ウィジェット、非表示、通知の件数
 - アプリのショートカット（ホーム画面への追加・長押しのアプリ別の項目）、配置のロック、バックアップと復元
+- ガラスのフォルダ、ホームの壁紙の調整（暗さ・ぼかし）、ジェスチャー（下へのスワイプで通知・ダブルタップで画面ロック）
 - M3 Expressive のばねで指に付いて動く、120Hz で落ちない動きと、場面を決めた触感（憲章 1.1.0 の I）
 - ガラスとぼかしは Haze で作る。壁紙は全ファイルへのアクセスで読んで自分のウィンドウに描き、Haze の透かす元にする（案 A）。壁紙を描けないとき・省電力モードのときは、テーマ色の半透明の面に切り替える
 
-技術の判断は [research.md](research.md)（R1〜R17）。
+技術の判断は [research.md](research.md)（R1〜R20）。
 
 ## Technical Context
 
@@ -67,6 +68,7 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 |---|---|---|
 | 全ファイルへのアクセス（`MANAGE_EXTERNAL_STORAGE`） | 壁紙の読み取り（FR-011）。読むのは壁紙だけで、ほかのファイルには触れない | 代わりの面。ほかの機能はすべて使える（FR-018） |
 | 通知へのアクセス（通知リスナー） | 件数（FR-029）。件数だけを数え、中身は持たない | 件数を出さない。ほかの機能はすべて使える（FR-033） |
+| ユーザー補助サービス | ジェスチャー（FR-064）。2 つの操作をシステムに頼むだけで、画面の中身を読まない設定にする（R20） | ジェスチャーが効かない。ほかの機能はすべて使える（FR-067） |
 | ウィジェットを置く許可（`ACTION_APPWIDGET_BIND`） | ウィジェット（FR-020）。システムの標準の確認 | そのウィジェットを置かない |
 
 確認なしで与えられる権限: `SET_WALLPAPER_HINTS` は使わない。`REQUEST_DELETE_PACKAGES`（アンインストールの画面を開く。FR-006）、`EXPAND_STATUS_BAR` は使わない。
@@ -114,11 +116,13 @@ app/
     │   │   │   ├── search/                  # SearchMatcher（R6）
     │   │   │   ├── badges/                  # BadgeListenerService・BadgeCounter（R8）
     │   │   │   ├── widgets/                 # LauncherWidgetHost（R7）
+    │   │   │   ├── gestures/                # LauncherGestureService（R20）
     │   │   │   ├── shortcuts/               # ShortcutRepository・PinRequestActivity（R16）
     │   │   │   └── store/                   # LayoutStore・HiddenAppsStore・SettingsStore・BackupCodec（R10・R17）
     │   │   └── feature/
     │   │       ├── home/                    # Workspace・GridLayout・Dock・SearchPill・DragController・GridPlacement
     │   │       ├── drawer/                  # AppDrawerSheet・検索結果
+    │   │       ├── folders/                 # FolderIcon・FolderSheet（R18）
     │   │       ├── widgets/                 # WidgetPicker・WidgetFrame（台とリサイズ）
     │   │       └── settings/                # 設定の各画面・非表示の管理
     │   ├── res/drawable/ic_huge_*.xml       # Hugeicons Stroke Rounded（必要なものだけ）
@@ -130,6 +134,7 @@ app/
         ├── WallpaperStateTest.kt
         ├── BackupCodecTest.kt
         ├── LayoutLockTest.kt
+        ├── FolderRulesTest.kt
         └── screenshots/                     # Roborazzi
 benchmark/
 └── src/main/kotlin/…/HomeBenchmark.kt       # ホームへ戻る時間・フレームの遅れ
@@ -148,8 +153,11 @@ benchmark/
 7. **US4**: 非表示
 8. **US7**: ピン留めとアプリ別の項目
 9. **US8**: ロックとバックアップ
-10. **仕上げ**: 計測（SC-001・002）と Baseline Profile、見た目の比較、quickstart の表
+10. **US9**: フォルダ
+11. **US10**: 壁紙の調整
+12. **US11**: ジェスチャー
+13. **仕上げ**: 計測（SC-001・002）と Baseline Profile、見た目の比較、quickstart の表
 
 ## Complexity Tracking
 
-憲章からの逸脱は無い。許可を求める 2 つ（全ファイルへのアクセス・通知へのアクセス）は、憲章 IV の「機能に欠かせないものだけ、plan に理由を書く」に従い、上の表に書いた。
+憲章からの逸脱は無い。許可を求める 3 つ（全ファイルへのアクセス・通知へのアクセス・ユーザー補助サービス）は、憲章 IV の「機能に欠かせないものだけ、plan に理由を書く」に従い、上の表に書いた。
