@@ -3,6 +3,7 @@ package jp.miyavi.android.genericlauncher.core.store
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -26,6 +27,13 @@ class LauncherStore(context: Context) {
     val layout: Flow<HomeLayout> = store.data.map { decode(it[LAYOUT], HomeLayout()) }
     val settings: Flow<LauncherSettings> = store.data.map { decode(it[SETTINGS], LauncherSettings()).sanitized() }
     val hidden: Flow<Set<AppKey>> = store.data.map { decode<List<AppKey>>(it[HIDDEN], emptyList()).toSet() }
+
+    /** 初めて起動したときに「ぼかしを有効にする」を聞いたか（バックアップには含めない）。 */
+    val blurPrompted: Flow<Boolean> = store.data.map { it[BLUR_PROMPTED] == true }
+
+    suspend fun setBlurPrompted() {
+        store.edit { it[BLUR_PROMPTED] = true }
+    }
 
     suspend fun updateLayout(transform: (HomeLayout) -> HomeLayout) {
         store.edit { it[LAYOUT] = LauncherJson.encodeToString(transform(decode(it[LAYOUT], HomeLayout()))) }
@@ -70,6 +78,7 @@ class LauncherStore(context: Context) {
         val LAYOUT = stringPreferencesKey("layout")
         val SETTINGS = stringPreferencesKey("settings")
         val HIDDEN = stringPreferencesKey("hidden")
+        val BLUR_PROMPTED = booleanPreferencesKey("blur_prompted")
     }
 }
 

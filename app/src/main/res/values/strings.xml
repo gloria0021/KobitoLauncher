@@ -76,10 +76,13 @@
     <string name="scale_capped">セルに入る大きさで止めています</string>
     <string name="preview">見本</string>
 
-    <string name="glass_needs_wallpaper_title">ガラスとぼかしを使うには許可が要ります</string>
     <string name="glass_power_save">省電力モードのため、ガラスは半透明の面で表示しています</string>
-    <string name="wallpaper_permission_title">壁紙もガラスで透かす</string>
-    <string name="wallpaper_permission_summary">ランチャーが壁紙を読んで描くには「全ファイルへのアクセス」の許可が要ります。読むのは壁紙だけです。許可しなくても、ほかの機能はすべて使えます。</string>
+    <string name="wallpaper_permission_title">ぼかしを有効にする</string>
+    <string name="wallpaper_permission_summary">ガラスとぼかしは壁紙を読んで描きます。Android では壁紙を読むのに「すべてのファイルへのアクセス」の許可が要ります。読むのは壁紙だけです。</string>
+    <string name="blur_permission_title">ぼかしを有効にする</string>
+    <string name="blur_permission_summary">ドック・アプリ一覧・メニュー・ウィジェットの後ろをガラスとぼかしで透かすには、壁紙を読む許可が要ります。\n\n次の画面で「すべてのファイルへのアクセスを許可」をオンにしてください。読むのは壁紙だけです。許可しなくても、ほかの機能はすべて使えます。</string>
+    <string name="blur_permission_allow">許可する</string>
+    <string name="blur_permission_later">あとで</string>
     <string name="wallpaper_permission_granted">許可されています</string>
     <string name="wallpaper_live">ライブ壁紙のため、ガラスは半透明の面で表示しています</string>
     <string name="wallpaper_failed">壁紙を読めなかったため、ガラスは半透明の面で表示しています</string>

@@ -1,6 +1,7 @@
 package jp.miyavi.android.genericlauncher.core.wallpaper
 
 import android.app.WallpaperManager
+import android.os.Build
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -83,9 +84,16 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
 
     private fun read(id: Int): WallpaperState {
         val permission = hasPermission()
-        val live = manager.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) != null
+        // ホーム画面の壁紙を見る。FLAG を取る形は Android 14 から（13 は引数なし＝ホーム画面の壁紙）
+        val live = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            manager.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) != null
+        } else {
+            manager.wallpaperInfo != null
+        }
         WallpaperRules.decide(permission, live, readOk = true)?.let { return WallpaperState.Unavailable(it) }
-        val drawable = runCatching { manager.getDrawable(WallpaperManager.FLAG_SYSTEM) }.getOrNull()
+        val drawable = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) manager.getDrawable(WallpaperManager.FLAG_SYSTEM) else manager.drawable
+        }.getOrNull()
             ?: return WallpaperState.Unavailable(WallpaperState.Reason.ReadFailed)
         return runCatching {
             val bounds = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds

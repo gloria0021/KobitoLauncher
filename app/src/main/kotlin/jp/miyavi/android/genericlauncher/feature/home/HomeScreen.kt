@@ -114,6 +114,9 @@ import jp.miyavi.android.genericlauncher.feature.widgets.WidgetPicker
 import jp.miyavi.android.genericlauncher.feature.widgets.minSpanFor
 import jp.miyavi.android.genericlauncher.launcherApp
 import kotlinx.coroutines.CancellationException
+import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPrompt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -164,6 +167,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val context = LocalContext.current
     val view = LocalView.current
     val slop = LocalViewConfiguration.current.touchSlop
+
+    // 初めて起動したとき、ガラスとぼかしの許可が無ければ聞く（1 回だけ。あとは設定から。マスター指定 2026-12-18）
+    val store = context.launcherApp.store
+    val blurPrompt = rememberBlurPermissionPrompt(onAnswered = { scope.launch { store.setBlurPrompted() } })
+    LaunchedEffect(Unit) {
+        if (!store.blurPrompted.first() && !blurPrompt.askIfNeeded()) store.setBlurPrompted()
+    }
     val hazeState = rememberHazeState()
     val geometry = remember { HomeGeometry() }
     geometry.cols = settings.columns

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -70,6 +71,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import jp.miyavi.android.genericlauncher.R
+import jp.miyavi.android.genericlauncher.core.wallpaper.blurPermissionIntent
+import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPrompt
 import jp.miyavi.android.genericlauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.GlassEnvironment
@@ -103,6 +106,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val app = context.launcherApp
     val stored by app.store.settings.collectAsStateWithLifecycle(LauncherSettings())
     val hidden by app.store.hidden.collectAsStateWithLifecycle(emptySet())
@@ -130,12 +134,17 @@ fun SettingsScreen(onBack: () -> Unit) {
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             filesGranted = Environment.isExternalStorageManager()
+            app.wallpaper.refresh()
             notifGranted = context.getSystemService(NotificationManager::class.java)
                 .isNotificationListenerAccessGranted(ComponentName(context, BadgeListenerService::class.java))
             gestureGranted = LauncherGestureService.isEnabled
             defaultHome = context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
         }
     }
+
+    // ガラス・ぼかしを触ったとき、許可が無ければ聞く（マスター指定 2026-12-18）
+    val blurPrompt = rememberBlurPermissionPrompt()
+    fun askBlur() { blurPrompt.askIfNeeded() }
 
     var message by remember { mutableStateOf<String?>(null) }
     var importText by remember { mutableStateOf<String?>(null) }
@@ -148,14 +157,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(BackupCodec.encode(layout, hiddenSet, settings, System.currentTimeMillis()).toByteArray()) }
                 }.isSuccess
             }
-            message = context.getString(if (ok) R.string.backup_exported else R.string.backup_invalid)
+            message = resources.getString(if (ok) R.string.backup_exported else R.string.backup_invalid)
         }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             importText = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull() }
-            if (importText == null) message = context.getString(R.string.backup_invalid)
+            if (importText == null) message = resources.getString(R.string.backup_invalid)
         }
     }
 
@@ -184,27 +193,27 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             section(R.string.section_look)
-            // ガラスとぼかしは壁紙の絵が要る。使えないときは、設定を動かしても変わらない理由と直し方をここで出す
-            when {
-                !filesGranted -> item {
-                    PermissionRow(stringResource(R.string.glass_needs_wallpaper_title), stringResource(R.string.wallpaper_permission_summary), false, null) {
-                        context.startActivity(
-                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
+            // ガラスとぼかしは壁紙の絵が要る。効かないときは、その理由と直し方をここで出す
+            item {
+                val status = when {
+                    !filesGranted -> null
+                    (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.LiveWallpaper -> stringResource(R.string.wallpaper_live)
+                    (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.ReadFailed -> stringResource(R.string.wallpaper_failed)
+                    powerSave -> stringResource(R.string.glass_power_save)
+                    else -> stringResource(R.string.wallpaper_permission_granted)
                 }
-                (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.LiveWallpaper -> item { Note(stringResource(R.string.wallpaper_live)) }
-                (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.ReadFailed -> item { Note(stringResource(R.string.wallpaper_failed)) }
-                powerSave -> item { Note(stringResource(R.string.glass_power_save)) }
+                PermissionRow(stringResource(R.string.wallpaper_permission_title), stringResource(R.string.wallpaper_permission_summary), filesGranted, status) {
+                    runCatching { context.startActivity(context.blurPermissionIntent()) }
+                }
             }
             item {
                 Choice(
                     stringResource(R.string.glass_kind),
                     listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
                     s.glassKind,
-                ) { commit(s.copy(glassKind = it)) }
+                ) { commit(s.copy(glassKind = it)); askBlur() }
             }
-            item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit() }) }
+            item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit(); askBlur() }) }
             item {
                 Choice(
                     stringResource(R.string.icon_shape),
@@ -224,7 +233,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             section(R.string.section_dock)
             item { SurfacePreview(wallpaper, powerSave, s, s.dockSurface, isDock = true) }
-            surfaceControls(s.dockSurface, allowNone = true, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) })
+            surfaceControls(s.dockSurface, allowNone = true, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
             item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
             item { StepSlider(stringResource(R.string.icon_scale), s.dock.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(dock = s.dock.copy(iconScale = it))) }, { commit() }, suffix = "%") }
             item { StepSlider(stringResource(R.string.label_scale), s.dock.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(dock = s.dock.copy(labelScale = it))) }, { commit() }, suffix = "%") }
@@ -232,26 +241,14 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             section(R.string.section_drawer)
             item { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface, isDock = false) }
-            surfaceControls(s.drawerSurface, allowNone = false, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) })
+            surfaceControls(s.drawerSurface, allowNone = false, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) }, onBlurUsed = ::askBlur)
 
             section(R.string.section_wallpaper)
-            item {
-                val status = when {
-                    !filesGranted -> null
-                    (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.LiveWallpaper -> stringResource(R.string.wallpaper_live)
-                    (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.ReadFailed -> stringResource(R.string.wallpaper_failed)
-                    else -> stringResource(R.string.wallpaper_permission_granted)
-                }
-                PermissionRow(stringResource(R.string.wallpaper_permission_title), stringResource(R.string.wallpaper_permission_summary), filesGranted, status) {
-                    context.startActivity(
-                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-            }
-            val canAdjust = wallpaper is WallpaperState.Ready
-            item { StepSlider(stringResource(R.string.wallpaper_dim), s.wallpaperDim, LauncherSettings.WALLPAPER_DIM, 5, { preview(s.copy(wallpaperDim = it)) }, { commit() }, enabled = canAdjust, suffix = "%") }
-            item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = canAdjust) }
-            item { SwitchRow(stringResource(R.string.wallpaper_dim_dark_only), null, s.dimOnlyInDark, enabled = canAdjust) { commit(s.copy(dimOnlyInDark = it)) } }
+            // 許可が無いときは触れるようにしておき、触ったら許可を聞く
+            val canAdjust = wallpaper is WallpaperState.Ready || !filesGranted
+            item { StepSlider(stringResource(R.string.wallpaper_dim), s.wallpaperDim, LauncherSettings.WALLPAPER_DIM, 5, { preview(s.copy(wallpaperDim = it)) }, { commit(); askBlur() }, enabled = canAdjust, suffix = "%") }
+            item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit(); askBlur() }, enabled = canAdjust) }
+            item { SwitchRow(stringResource(R.string.wallpaper_dim_dark_only), null, s.dimOnlyInDark, enabled = canAdjust) { commit(s.copy(dimOnlyInDark = it)); askBlur() } }
             if (!canAdjust) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
 
             section(R.string.section_badges)
@@ -324,9 +321,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                         message = when (result) {
                             is BackupCodec.Result.Ok -> {
                                 app.store.replaceAll(result.layout, result.hidden, result.settings)
-                                context.getString(R.string.backup_import_done, result.skipped, result.widgets)
+                                resources.getString(R.string.backup_import_done, result.skipped, result.widgets)
                             }
-                            BackupCodec.Result.Invalid -> context.getString(R.string.backup_invalid)
+                            BackupCodec.Result.Invalid -> resources.getString(R.string.backup_invalid)
                         }
                     }
                 }) { Text(stringResource(R.string.ok)) }
@@ -350,17 +347,27 @@ private fun LazyListScope.section(title: Int) {
     }
 }
 
-private fun LazyListScope.surfaceControls(style: SurfaceStyle, allowNone: Boolean, onPreview: (SurfaceStyle) -> Unit, onCommit: (SurfaceStyle) -> Unit) {
+private fun LazyListScope.surfaceControls(
+    style: SurfaceStyle,
+    allowNone: Boolean,
+    onPreview: (SurfaceStyle) -> Unit,
+    onCommit: (SurfaceStyle) -> Unit,
+    /** ガラス・ぼかしを選んだ・強さを変えた（許可が無ければ聞く）。 */
+    onBlurUsed: () -> Unit,
+) {
     item {
         val options = buildList {
             if (allowNone) add(SurfaceKind.None to R.string.glass_kind_none)
             add(SurfaceKind.Blur to R.string.glass_kind_blur)
             add(SurfaceKind.Glass to R.string.glass_kind_glass)
         }
-        Choice(stringResource(R.string.glass_kind), options, style.kind) { onCommit(style.copy(kind = it)) }
+        Choice(stringResource(R.string.glass_kind), options, style.kind) {
+            onCommit(style.copy(kind = it))
+            if (it != SurfaceKind.None) onBlurUsed()
+        }
     }
     if (style.kind != SurfaceKind.None) {
-        item { StepSlider(stringResource(R.string.glass_strength), style.strength, LauncherSettings.STRENGTH, 1, { onPreview(style.copy(strength = it)) }, { onCommit(style) }) }
+        item { StepSlider(stringResource(R.string.glass_strength), style.strength, LauncherSettings.STRENGTH, 1, { onPreview(style.copy(strength = it)) }, { onCommit(style); onBlurUsed() }) }
         item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
         item { StepSlider(stringResource(R.string.opacity), style.opacity, LauncherSettings.OPACITY, 5, { onPreview(style.copy(opacity = it)) }, { onCommit(style) }, suffix = "%") }
     }
