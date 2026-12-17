@@ -132,6 +132,11 @@ data class LauncherSettings(
     val customSeedArgb: Int? = null,
     val glassKind: GlassKind = GlassKind.Glass,
     val glassStrength: Int = 6,
+    /**
+     * 共通の面（検索のピル・メニュー・フォルダ・シート）の不透明度（%）。メニューの値で、ほかの面は決めた比のまま一緒に変わる
+     * （既定 80 で AGENTS.md 2.7 の表どおり。マスター指定 2026-12-18）。
+     */
+    val glassOpacity: Int = DEFAULT_GLASS_OPACITY,
     val iconShape: IconShape = IconShape.Circle,
     val themedIcons: Boolean = false,
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
@@ -165,6 +170,7 @@ data class LauncherSettings(
         val STRENGTH = 0..10
         val CORNER = 0..48
         val OPACITY = 0..100
+        const val DEFAULT_GLASS_OPACITY = 80
         val WALLPAPER_DIM = 0..60
         val WALLPAPER_BLUR = 0..10
     }
@@ -172,6 +178,7 @@ data class LauncherSettings(
     /** 範囲の外の値（古いバックアップなど）を丸める。 */
     fun sanitized(): LauncherSettings = copy(
         glassStrength = glassStrength.coerceIn(STRENGTH),
+        glassOpacity = glassOpacity.coerceIn(OPACITY),
         columns = columns.coerceIn(COLUMNS),
         rows = rows.coerceIn(ROWS),
         dockSize = dockSize.coerceIn(DOCK_SIZE),

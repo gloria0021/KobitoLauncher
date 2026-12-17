@@ -29,6 +29,7 @@ import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.glass.material3.material3
 import dev.chrisbanes.haze.hazeSource
 import jp.miyavi.android.genericlauncher.core.model.GlassKind
+import jp.miyavi.android.genericlauncher.core.model.LauncherSettings
 import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
 
@@ -77,6 +78,8 @@ data class GlassEnvironment(
     val real: Boolean,
     val commonKind: GlassKind,
     val commonStrength: Int,
+    /** 共通の面の不透明度（%。LauncherSettings.glassOpacity）。 */
+    val commonOpacity: Int = LauncherSettings.DEFAULT_GLASS_OPACITY,
 )
 
 val LocalGlass = staticCompositionLocalOf { GlassEnvironment(hazeState = null, real = false, commonKind = GlassKind.Glass, commonStrength = 6) }
@@ -98,15 +101,22 @@ fun SurfaceStyle.toSpec(): SurfaceSpec = SurfaceSpec(kind, strength, opacity / 1
  * （マスター指摘 2026-12-18）。ガラスのときは壁紙だけを映し、ぼかしのときはアイコンもぼけて溶けるので壁紙＋ページのまま。
  */
 fun SurfaceStyle.toDrawerSpec(): SurfaceSpec =
-    toSpec().let { if (kind == SurfaceKind.Glass) it.copy(source = GlassSource.WallpaperOnly) else it }
+    toSpec().copy(opacity = DRAWER_OPACITY).let { if (kind == SurfaceKind.Glass) it.copy(source = GlassSource.WallpaperOnly) else it }
 
-/** 共通の設定（透かし方・強さ）と、面ごとの固定の不透明度から。 */
+/** アプリ一覧の面の不透明度。色味を塗らず、透過効果だけで見せる（スライダーは無い。マスター指定 2026-12-18）。名前には影を付ける。 */
+const val DRAWER_OPACITY = 0f
+
+/**
+ * 共通の設定（透かし方・強さ・不透明度）と、面ごとの不透明度から。設定の不透明度は既定（80%）を 1 倍として、
+ * 面ごとの値を同じ比で上げ下げする（面どうしの濃さの差は保つ）。[fixed] の面（ウィジェットの背景）は変えない。
+ */
 @Composable
-fun commonSpec(opacity: SurfaceOpacity, source: GlassSource = GlassSource.All): SurfaceSpec {
+fun commonSpec(opacity: SurfaceOpacity, source: GlassSource = GlassSource.All, fixed: Boolean = false): SurfaceSpec {
     val env = LocalGlass.current
+    val factor = if (fixed) 1f else env.commonOpacity / LauncherSettings.DEFAULT_GLASS_OPACITY.toFloat()
     return when (env.commonKind) {
-        GlassKind.Glass -> SurfaceSpec(SurfaceKind.Glass, env.commonStrength, opacity.glass, source)
-        GlassKind.Blur -> SurfaceSpec(SurfaceKind.Blur, env.commonStrength, opacity.blur, source)
+        GlassKind.Glass -> SurfaceSpec(SurfaceKind.Glass, env.commonStrength, (opacity.glass * factor).coerceIn(0f, 1f), source)
+        GlassKind.Blur -> SurfaceSpec(SurfaceKind.Blur, env.commonStrength, (opacity.blur * factor).coerceIn(0f, 1f), source)
     }
 }
 

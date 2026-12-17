@@ -280,7 +280,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    val glass = GlassEnvironment(hazeState, real = state.glassReal, commonKind = settings.glassKind, commonStrength = settings.glassStrength)
+    val glass = GlassEnvironment(hazeState, real = state.glassReal, commonKind = settings.glassKind, commonStrength = settings.glassStrength, commonOpacity = settings.glassOpacity)
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val dim = if (settings.dimOnlyInDark && !dark) 0f else settings.wallpaperDim / 100f
 

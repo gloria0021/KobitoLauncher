@@ -88,6 +88,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.genericlauncher.core.designsystem.SHEET_OPEN_THRESHOLD
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_OPACITY
 import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
 import jp.miyavi.android.genericlauncher.core.icons.IconSpec
 import jp.miyavi.android.genericlauncher.core.search.SearchMatcher
@@ -256,7 +257,8 @@ fun AppDrawerSheet(
             }
         }
     }
-    val shadowLabels = surface.opacity / 100f < DRAWER_LABEL_SHADOW_BELOW
+    // 面に色味を塗らない（DRAWER_OPACITY）ので、名前は常に影で読ませる
+    val shadowLabels = DRAWER_OPACITY < DRAWER_LABEL_SHADOW_BELOW
 
     Column(
         modifier

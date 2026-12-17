@@ -72,7 +72,7 @@ fun WidgetFrame(
                     Modifier
                         .offset { IntOffset(bg.left.toInt(), bg.top.toInt()) }
                         .size(bg.width().toDp(), bg.height().toDp())
-                        .glassSurface(commonSpec(CommonOpacity.widgetPlate, GlassSource.WallpaperOnly), shape),
+                        .glassSurface(commonSpec(CommonOpacity.widgetPlate, GlassSource.WallpaperOnly, fixed = true), shape),
                 )
             }
         }
