@@ -241,7 +241,7 @@ class DragController(
             }
         }
         cancelHover()
-        val cell = g.cellFor(offset.targetValue, current.span) ?: run { target = DropTarget.Invalid; return }
+        val cell = g.cellFor(pointer - grab, current.span) ?: run { target = DropTarget.Invalid; return }
         val originCell = (origin as? DragOrigin.Page)?.takeIf { it.page == page }?.cell
         val displaced = GridPlacement.makeRoom(pageItems, current.id, cell, current.span, g.cols, g.rows, originCell)
         target = if (displaced == null) DropTarget.Invalid else DropTarget.Grid(page, cell, displaced)

@@ -290,7 +290,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             val change = event.changes.firstOrNull() ?: continue
                             if (change.pressed) {
                                 drag.move(change.position, slop)
-                                if (!drag.pending) change.consume()
+                                // 持ち上げている間の指はドラッグのもの（アプリ一覧の開閉やページ送りに渡さない）
+                                change.consume()
                             } else {
                                 drag.end()
                                 change.consume()
