@@ -845,8 +845,9 @@ private fun MenuOverlay(
                     add(MenuAction(R.drawable.ic_huge_view_off, stringResource(R.string.menu_hide)) {
                         onHide(AppKey(entry.component.packageName, entry.component.className))
                     })
-                    if (entry.isUninstallable()) add(MenuAction(R.drawable.ic_huge_delete, stringResource(R.string.menu_uninstall)) { onDismiss(); actions.uninstall(entry.component.packageName) })
                 }
+                // アンインストールはここに置かず（アプリ情報・アプリ一覧の置き場から）、ランチャーの設定を出す（マスター指定 2026-12-18）
+                add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
             }
             GlassMenu(
                 anchor = request.anchor,
