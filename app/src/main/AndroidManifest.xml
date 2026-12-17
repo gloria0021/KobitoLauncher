@@ -10,6 +10,11 @@
     <!-- INTERNET は使わない（憲章 IV） -->
 
     <queries>
+        <!-- アプリ一覧（FR-004）。Android 11 以降はこれが無いと他のアプリの多くが見えない -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- 「Google アプリで検索」（FR-036） -->
         <intent>
             <action android:name="android.intent.action.WEB_SEARCH" />
