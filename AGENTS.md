@@ -160,6 +160,7 @@
 | ドラッグした項目を置いた（セル・ドックへ吸い込まれた） | `drop()`（GestureEnd） | 置く |
 | 置けなかった（ドックがいっぱい・重なり・ロック中に動かそうとした） | `reject()`（Reject） | 置く |
 | ドラッグ中に端で隣のページへ送った | `detent()`（SegmentTick） | 目盛り |
+| ドラッグ中にアイコンを重ねて、フォルダの台になった | `detent()`（SegmentTick） | 目盛り |
 | アプリ一覧のシートを引いて、開くか戻るかの境を越えた（向きが変わったときだけ。素早く払ったときは離した瞬間） | `threshold()`（GestureThresholdActivate） | 境 |
 | ウィジェットの大きさを変えて、セルの数が変わった | `detent()`（SegmentTick） | 目盛り |
 | アプリ一覧のスクロールバーをつまんで、頭の文字が変わった | `frequentDetent()`（SegmentFrequentTick） | 目盛り |

@@ -118,7 +118,7 @@ app/
     │   │   │   ├── widgets/                 # LauncherWidgetHost（R7）
     │   │   │   ├── gestures/                # LauncherGestureService（R20）
     │   │   │   ├── shortcuts/               # ShortcutRepository・PinRequestActivity（R16）
-    │   │   │   └── store/                   # LayoutStore・HiddenAppsStore・SettingsStore・BackupCodec（R10・R17）
+    │   │   │   └── store/                   # LauncherStore（配置・非表示・設定）・BackupCodec（R10・R17）
     │   │   └── feature/
     │   │       ├── home/                    # Workspace・GridLayout・Dock・SearchPill・DragController・GridPlacement
     │   │       ├── drawer/                  # AppDrawerSheet・検索結果

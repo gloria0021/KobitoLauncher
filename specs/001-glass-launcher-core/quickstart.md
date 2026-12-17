@@ -10,9 +10,10 @@
 ## 入れる・動かす
 
 ```bash
-./gradlew testDebugUnitTest          # 決まりの単体テスト（検索・件数・格子・壁紙の状態）
-./gradlew installDebug               # 実機へ
-adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME
+./gradlew testDebugUnitTest          # 決まりの単体テスト（格子・ドロップ・フォルダ・検索・件数・壁紙・バックアップ・ロック）
+./gradlew installDebug               # 実機へ（jp.miyavi.android.genericlauncher.debug）
+./gradlew installRelease             # 軽いリリース版（R8。デバッグ用の鍵で署名）
+adb shell am start -n jp.miyavi.android.genericlauncher.debug/jp.miyavi.android.genericlauncher.LauncherActivity
 ```
 
 初回はシステムの画面で既定のホームアプリに選ぶ。Pixel Launcher に戻すときは「設定 → アプリ → デフォルトのアプリ → ホームアプリ」。
@@ -48,7 +49,8 @@ adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME
 ## 計測
 
 ```bash
-./gradlew :benchmark:connectedBenchmarkAndroidTest   # ホームへ戻る時間・フレームの遅れ
+./gradlew :app:generateBaselineProfile                 # Baseline Profile を作って app に入れる（端末のロックを解除しておく）
+./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest   # ホームへ戻る時間・フレームの遅れ
 ```
 
 - SC-001: ホームへ戻る時間の中央値 150ms 以内

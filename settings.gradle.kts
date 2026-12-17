@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "GenericLauncher"
 include(":app")
+include(":benchmark")
