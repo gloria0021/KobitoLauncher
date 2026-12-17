@@ -19,6 +19,10 @@
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
         </intent>
+        <!-- 壁紙とスタイル（ホームの長押しのメニュー・設定） -->
+        <intent>
+            <action android:name="android.intent.action.SET_WALLPAPER" />
+        </intent>
         <!-- 「Google アプリで検索」（FR-036） -->
         <intent>
             <action android:name="android.intent.action.WEB_SEARCH" />

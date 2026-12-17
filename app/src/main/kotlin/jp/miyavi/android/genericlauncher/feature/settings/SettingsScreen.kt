@@ -96,6 +96,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import jp.miyavi.android.genericlauncher.R
 import jp.miyavi.android.genericlauncher.core.wallpaper.blurPermissionIntent
+import jp.miyavi.android.genericlauncher.core.wallpaper.wallpaperPickerIntent
 import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPrompt
 import jp.miyavi.android.genericlauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
@@ -339,6 +340,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
 
                         section(R.string.section_wallpaper)
+                        item { ActionRow(stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action)) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
                     // 許可が無いときは触れるようにしておき、触ったら許可を聞く
                     val canAdjust = wallpaper is WallpaperState.Ready || !filesGranted
                     item { StepSlider(stringResource(R.string.wallpaper_dim), s.wallpaperDim, LauncherSettings.WALLPAPER_DIM, 5, { preview(s.copy(wallpaperDim = it)) }, { commit(); askBlur() }, enabled = canAdjust, suffix = "%") }

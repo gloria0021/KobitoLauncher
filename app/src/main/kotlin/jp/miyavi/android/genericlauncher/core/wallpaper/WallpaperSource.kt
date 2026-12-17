@@ -7,6 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.media.ImageReader
+import android.hardware.HardwareBuffer
+import android.graphics.Shader
+import android.graphics.RenderNode
+import android.graphics.RenderEffect
+import android.graphics.PixelFormat
+import android.graphics.HardwareRenderer
+import android.graphics.ColorSpace
 import android.graphics.Canvas
 import android.os.Environment
 import android.os.Handler
@@ -113,16 +121,100 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
     }
 
     companion object {
-        /** 弱いぼかし（壁紙の調整 0〜10。research R19）。縮めて戻す 1 回きりの処理で、毎フレームは計算しない。 */
+        /**
+         * 壁紙のぼかし（壁紙の調整 0〜10。research R19）。半分の大きさにして GPU のガウスぼかし（RenderEffect）を 1 回だけ掛け、
+         * 元の大きさへなめらかに戻す。毎フレームは計算しない。
+         * 以前は縮めて引き伸ばすだけで、ブロック状のギザギザが出ていた（マスター指摘 2026-12-18）。
+         */
         fun blurred(source: ImageBitmap, level: Int): ImageBitmap {
             if (level <= 0) return source
             val original = source.asAndroidBitmap()
-            val factor = 2 + level * 2
-            val small = Bitmap.createScaledBitmap(original, (original.width / factor).coerceAtLeast(1), (original.height / factor).coerceAtLeast(1), true)
+            val w = (original.width / BLUR_DOWNSCALE).coerceAtLeast(1)
+            val h = (original.height / BLUR_DOWNSCALE).coerceAtLeast(1)
+            val small = Bitmap.createScaledBitmap(original, w, h, true)
+            val radius = level * BLUR_RADIUS_PER_LEVEL / BLUR_DOWNSCALE
+            val soft = runCatching { gpuBlur(small, radius) }.getOrNull() ?: boxBlur(small, radius.roundToInt())
+            if (soft !== small) small.recycle()
             val out = Bitmap.createBitmap(original.width, original.height, Bitmap.Config.ARGB_8888)
-            Canvas(out).drawBitmap(small, null, Rect(0, 0, out.width, out.height), Paint(Paint.FILTER_BITMAP_FLAG))
-            small.recycle()
+            Canvas(out).drawBitmap(soft, null, Rect(0, 0, out.width, out.height), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            soft.recycle()
             return out.asImageBitmap()
+        }
+
+        /** 縮めてからぼかす割合。 */
+        private const val BLUR_DOWNSCALE = 2
+        /** 段 1 つあたりのぼかしの半径（元の大きさの px）。 */
+        private const val BLUR_RADIUS_PER_LEVEL = 8f
+
+        /** GPU のガウスぼかし。端は伸ばす（CLAMP）ので、縁が暗くならない。 */
+        private fun gpuBlur(src: Bitmap, radius: Float): Bitmap {
+            val w = src.width
+            val h = src.height
+            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 1, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT)
+            val renderer = HardwareRenderer()
+            val node = RenderNode("wallpaperBlur")
+            try {
+                renderer.setSurface(reader.surface)
+                node.setPosition(0, 0, w, h)
+                node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+                val canvas = node.beginRecording()
+                canvas.drawBitmap(src, 0f, 0f, null)
+                node.endRecording()
+                renderer.setContentRoot(node)
+                renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+                reader.acquireNextImage().use { image ->
+                    val buffer = image.hardwareBuffer ?: error("no buffer")
+                    buffer.use {
+                        val hw = Bitmap.wrapHardwareBuffer(it, ColorSpace.get(ColorSpace.Named.SRGB)) ?: error("no bitmap")
+                        return hw.copy(Bitmap.Config.ARGB_8888, false).also { hw.recycle() }
+                    }
+                }
+            } finally {
+                node.discardDisplayList()
+                renderer.destroy()
+                reader.close()
+            }
+        }
+
+        /** GPU が使えないときの代わり。箱型のぼかしを 3 回重ねてガウスに近づける（端は伸ばす）。 */
+        internal fun boxBlur(src: Bitmap, radius: Int): Bitmap {
+            val w = src.width
+            val h = src.height
+            val r = radius.coerceIn(1, maxOf(w, h))
+            var a = IntArray(w * h).also { src.getPixels(it, 0, w, 0, 0, w, h) }
+            var b = IntArray(w * h)
+            repeat(3) {
+                boxPass(a, b, w, h, r, horizontal = true)
+                boxPass(b, a, w, h, r, horizontal = false)
+            }
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(a, 0, w, 0, 0, w, h) }
+        }
+
+        private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+            val lines = if (horizontal) h else w
+            val len = if (horizontal) w else h
+            val window = 2 * r + 1
+            for (line in 0 until lines) {
+                fun at(i: Int): Int {
+                    val c = i.coerceIn(0, len - 1)
+                    return if (horizontal) src[line * w + c] else src[c * w + line]
+                }
+                var sa = 0; var sr = 0; var sg = 0; var sb = 0
+                for (i in -r..r) {
+                    val p = at(i)
+                    sa += p ushr 24; sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF
+                }
+                for (i in 0 until len) {
+                    val o = if (horizontal) line * w + i else i * w + line
+                    dst[o] = ((sa / window) shl 24) or ((sr / window) shl 16) or ((sg / window) shl 8) or (sb / window)
+                    val add = at(i + r + 1)
+                    val sub = at(i - r)
+                    sa += (add ushr 24) - (sub ushr 24)
+                    sr += ((add shr 16) and 0xFF) - ((sub shr 16) and 0xFF)
+                    sg += ((add shr 8) and 0xFF) - ((sub shr 8) and 0xFF)
+                    sb += (add and 0xFF) - (sub and 0xFF)
+                }
+            }
         }
     }
 }
@@ -139,3 +231,21 @@ class PowerSaveMonitor(context: Context) {
         }, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
     }
 }
+
+/**
+ * 端末の「壁紙とスタイル」を開く（Pixel は com.google.android.apps.wallpaper、AOSP は com.android.wallpaper）。
+ * 無ければ壁紙を設定できるアプリを選ぶ画面。ホームの長押しのメニューと設定から呼ぶ（マスター指定 2026-12-18）。
+ */
+fun Context.wallpaperPickerIntent(): Intent {
+    val base = Intent(Intent.ACTION_SET_WALLPAPER)
+        // Launcher3 と同じ。ピッカーが「ランチャーから開いた」と分かるようにする
+        .putExtra("com.android.wallpaper.LAUNCH_SOURCE", "app_launched_launcher")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val pm = packageManager
+    val picker = WALLPAPER_PICKER_PACKAGES.firstOrNull { pkg ->
+        pm.queryIntentActivities(Intent(base).setPackage(pkg), 0).isNotEmpty()
+    }
+    return if (picker != null) base.setPackage(picker) else Intent.createChooser(base, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}
+
+private val WALLPAPER_PICKER_PACKAGES = listOf("com.google.android.apps.wallpaper", "com.android.wallpaper")
