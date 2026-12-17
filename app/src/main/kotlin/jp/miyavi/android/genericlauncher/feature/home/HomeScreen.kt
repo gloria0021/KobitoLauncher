@@ -702,7 +702,8 @@ private fun Dock(
 ) {
     val s = state.settings
     val shape = RoundedCornerShape(s.dockSurface.cornerDp.dp)
-    val appearance = s.dock
+    // ドックの名前は出さない（固定。マスター指定 2026-12-18）
+    val appearance = s.dock.copy(showLabel = false)
     val style = labelStyle(appearance, shadow = s.dockSurface.kind == SurfaceKind.None)
     val labelH = labelHeightFor(style)
     val iconSize = Dimens.iconBase * (appearance.iconScale / 100f)

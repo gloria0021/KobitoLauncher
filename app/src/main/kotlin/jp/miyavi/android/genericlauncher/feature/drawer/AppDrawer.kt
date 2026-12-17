@@ -88,6 +88,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.genericlauncher.core.designsystem.SHEET_OPEN_THRESHOLD
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_CORNER
 import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_OPACITY
 import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
 import jp.miyavi.android.genericlauncher.core.icons.IconSpec
@@ -197,7 +198,7 @@ fun AppDrawerSheet(
 ) {
     val settings = state.settings
     val surface = settings.drawerSurface
-    val corner = surface.cornerDp.dp
+    val corner = DRAWER_CORNER
     val shape = RoundedCornerShape(topStart = corner, topEnd = corner)
     var query by remember { mutableStateOf("") }
     val gridState = rememberLazyGridState()

@@ -10,6 +10,17 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_CORNER
+import jp.miyavi.android.genericlauncher.feature.home.rememberIconSpec
+import jp.miyavi.android.genericlauncher.feature.home.rememberAppIcon
+import jp.miyavi.android.genericlauncher.core.icons.IconSpec
+import jp.miyavi.android.genericlauncher.core.apps.AppEntry
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import androidx.compose.ui.unit.Dp
@@ -209,18 +220,19 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    // 2 階層（最初の画面は項目の一覧、押すとその項目のページ。マスター指定 2026-12-18）
+    val iconSpec = rememberIconSpec(s.iconShape, s.themedIcons)
+
+    // 階層（最初の画面は項目の一覧、押すとその項目のページ。非表示のアプリはアプリ一覧の下の 3 階層目。マスター指定 2026-12-18）
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     val backProgress = remember { Animatable(0f) }
     PredictiveBackHandler(enabled = page != null) { events ->
         try {
             events.collect { e -> backProgress.snapTo(e.progress) }
-            page = null
+            page = page?.parent
+            backProgress.snapTo(0f)
         } catch (e: CancellationException) {
             backProgress.animateTo(0f, LargeMotionScheme.fastSpatialSpec())
             throw e
-        } finally {
-            if (page == null) backProgress.snapTo(0f)
         }
     }
 
@@ -231,7 +243,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             TopAppBar(
                 title = { Text(stringResource(page?.title ?: R.string.settings_title)) },
                 navigationIcon = {
-                    IconButton(onClick = { if (page != null) page = null else onBack() }) {
+                    IconButton(onClick = { if (page != null) page = page?.parent else onBack() }) {
                         Icon(painterResource(R.drawable.ic_huge_arrow_left), contentDescription = stringResource(R.string.back_cd))
                     }
                 },
@@ -245,7 +257,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         AnimatedContent(
             targetState = page,
             transitionSpec = {
-                val forward = targetState != null
+                val forward = targetState.depth() > initialState.depth()
                 (slideInHorizontally(spatial) { w -> if (forward) w / 4 else -w / 4 } + fadeIn(effects)) togetherWith
                     (slideOutHorizontally(spatial) { w -> if (forward) -w / 4 else w / 4 } + fadeOut(fastEffects))
             },
@@ -361,24 +373,42 @@ fun SettingsScreen(onBack: () -> Unit) {
                     surfaceControls(s.dockSurface, allowNone = true, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
                     item { StepSlider(stringResource(R.string.icon_scale), s.dock.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(dock = s.dock.copy(iconScale = it))) }, { commit() }, suffix = "%") }
-                    item { StepSlider(stringResource(R.string.label_scale), s.dock.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(dock = s.dock.copy(labelScale = it))) }, { commit() }, suffix = "%") }
-                    item { SwitchRow(stringResource(R.string.show_label), null, s.dock.showLabel) { commit(s.copy(dock = s.dock.copy(showLabel = it))) } }
 
                     }
                     SettingsPage.Drawer -> {
                     item { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface, isDock = false) }
-                    surfaceControls(s.drawerSurface, allowNone = false, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) }, onBlurUsed = ::askBlur, showOpacity = false)
+                    surfaceControls(s.drawerSurface, allowNone = false, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) }, onBlurUsed = ::askBlur, showOpacity = false, showCorner = false)
 
-                        section(R.string.section_hidden)
-                    item { Note(stringResource(R.string.hidden_summary)) }
-                    val hiddenEntries = hidden.toList().map { key -> key to apps?.firstOrNull { it.key.packageName == key.packageName && it.key.className == key.className } }
-                    if (hiddenEntries.isEmpty()) item { Note(stringResource(R.string.hidden_empty)) }
-                    items(hiddenEntries, key = { "${it.first.packageName}/${it.first.className}" }) { (key, entry) ->
-                        ActionRow(entry?.label ?: key.packageName, stringResource(R.string.unhide)) {
-                            scope.launch { app.store.updateHidden { set -> set.filterNot { it.packageName == key.packageName && it.className == key.className }.toSet() } }
+                        item { Spacer(Modifier.height(Spacing.m)) }
+                        item(key = "page:HiddenApps") {
+                            val count = apps.orEmpty().count { e -> hidden.any { it.packageName == e.component.packageName && it.className == e.component.className } }
+                            PageRow(
+                                SettingsPage.HiddenApps,
+                                RoundedCornerShape(GROUP_OUTER),
+                                summary = if (count == 0) stringResource(R.string.hidden_none) else stringResource(R.string.hidden_count, count),
+                            ) { page = SettingsPage.HiddenApps }
                         }
                     }
-
+                    SettingsPage.HiddenApps -> {
+                        item { Note(stringResource(R.string.hidden_grid_summary)) }
+                        val all = apps.orEmpty()
+                        val hiddenNames = hidden.map { it.packageName to it.className }.toSet()
+                        items(all.chunked(HIDDEN_GRID_COLUMNS), key = { row -> "hidden:" + row.first().componentKeyString() }) { row ->
+                            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.m), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                row.forEach { entry ->
+                                    val isHidden = (entry.component.packageName to entry.component.className) in hiddenNames
+                                    HiddenTile(entry, isHidden, iconSpec, Modifier.weight(1f)) { on ->
+                                        scope.launch {
+                                            app.store.updateHidden { set ->
+                                                val rest = set.filterNot { it.packageName == entry.component.packageName && it.className == entry.component.className }.toSet()
+                                                if (on) rest + entry.key else rest
+                                            }
+                                        }
+                                    }
+                                }
+                                repeat(HIDDEN_GRID_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
                     }
                     SettingsPage.Badges -> {
                     item {
@@ -479,8 +509,9 @@ private fun LazyListScope.surfaceControls(
     onCommit: (SurfaceStyle) -> Unit,
     /** ガラス・ぼかしを選んだ・強さを変えた（許可が無ければ聞く）。 */
     onBlurUsed: () -> Unit,
-    /** 不透明度のスライダーを出すか（アプリ一覧は 0% に固定。マスター指定 2026-12-18）。 */
+    /** 不透明度・角丸のスライダーを出すか（アプリ一覧は 0%・48dp に固定。マスター指定 2026-12-18）。 */
     showOpacity: Boolean = true,
+    showCorner: Boolean = true,
 ) {
     item {
         val options = buildList {
@@ -495,7 +526,7 @@ private fun LazyListScope.surfaceControls(
     }
     if (style.kind != SurfaceKind.None) {
         item { StepSlider(stringResource(R.string.glass_strength), style.strength, LauncherSettings.STRENGTH, 1, { onPreview(style.copy(strength = it)) }, { onCommit(style); onBlurUsed() }) }
-        item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
+        if (showCorner) item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
         if (showOpacity) item { StepSlider(stringResource(R.string.opacity), style.opacity, LauncherSettings.OPACITY, 5, { onPreview(style.copy(opacity = it)) }, { onCommit(style) }, suffix = "%") }
     }
 }
@@ -518,7 +549,7 @@ private fun SurfacePreview(wallpaper: WallpaperState, powerSave: Boolean, settin
             if (image != null) {
                 Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().glassSource(haze, HAZE_KEY_WALLPAPER, 0f))
             }
-            val corner = style.cornerDp.dp
+            val corner = if (isDock) style.cornerDp.dp else DRAWER_CORNER
             if (isDock) {
                 Box(
                     Modifier
@@ -751,7 +782,7 @@ private const val BACK_SHIFT = 0.12f
 private const val BACK_SCALE = 0.06f
 
 /** 設定のページ（最初の画面に並べる項目）。 */
-private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int) {
+private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int, val parent: SettingsPage? = null) {
     Look(R.string.section_look, R.string.page_look_summary, R.drawable.ic_huge_palette),
     Home(R.string.section_home, R.string.page_home_summary, R.drawable.ic_huge_home),
     Dock(R.string.section_dock, R.string.page_dock_summary, R.drawable.ic_huge_layers),
@@ -760,7 +791,78 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int)
     Gestures(R.string.section_gestures, R.string.page_gestures_summary, R.drawable.ic_huge_drag),
     Haptics(R.string.section_haptics, R.string.page_haptics_summary, R.drawable.ic_huge_touch),
     Layout(R.string.section_layout, R.string.page_layout_summary, R.drawable.ic_huge_lock),
+    /** 3 階層目（アプリ一覧の下）。 */
+    HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off, parent = Drawer),
 }
+
+/** 階層の深さ（一覧 0・ページ 1・その下 2）。進む向きのアニメーションに使う。 */
+private fun SettingsPage?.depth(): Int = when {
+    this == null -> 0
+    parent == null -> 1
+    else -> 2
+}
+
+/** 非表示のアプリの格子の列数。 */
+private const val HIDDEN_GRID_COLUMNS = 4
+
+private fun AppEntry.componentKeyString() = "${component.packageName}/${component.className}"
+
+/**
+ * 非表示のアプリの格子の 1 つ（マスター指定 2026-12-18。押すだけでオン/オフ）。
+ * 隠しているアプリはアイコンを薄くし、右上に primary の丸いチェック。隠していなければ空の丸。
+ */
+@Composable
+private fun HiddenTile(entry: AppEntry, hidden: Boolean, spec: IconSpec, modifier: Modifier, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val image = rememberAppIcon(entry, spec)
+    val toggle = withToggleHaptics(onChange)
+    val iconAlpha by animateFloatAsState(if (hidden) HIDDEN_ICON_ALPHA else 1f, motion.defaultEffectsSpec(), label = "hiddenIconAlpha")
+    val checkScale by animateFloatAsState(if (hidden) 1f else 0f, motion.fastSpatialSpec(), label = "hiddenCheckScale")
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .toggleable(value = hidden, role = Role.Checkbox, onValueChange = toggle)
+            .padding(vertical = Spacing.s),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(HIDDEN_TILE_ICON + 8.dp)) {
+            Box(Modifier.align(Alignment.Center).size(HIDDEN_TILE_ICON).graphicsLayer { alpha = iconAlpha }) {
+                image?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+            }
+            // チェック（隠していなければ空の丸、隠していれば primary の丸にチェック）
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(22.dp)
+                    .background(colors.surface, CircleShape)
+                    .padding(2.dp)
+                    .border(1.5.dp, if (hidden) colors.primary else colors.outline, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer { scaleX = checkScale; scaleY = checkScale }.background(colors.primary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(12.dp))
+                }
+            }
+        }
+        Text(
+            entry.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (hidden) colors.onSurfaceVariant else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = Spacing.xs, start = 2.dp, end = 2.dp),
+        )
+    }
+}
+
+private val HIDDEN_TILE_ICON = 48.dp
+/** 隠しているアプリのアイコンの不透明度。 */
+private const val HIDDEN_ICON_ALPHA = 0.4f
 
 /** 区切られた一覧の角丸（端／間）。 */
 private val GROUP_OUTER = 24.dp
@@ -777,7 +879,7 @@ private fun LazyListScope.settingsGroup(pages: List<SettingsPage>, onOpen: (Sett
 }
 
 @Composable
-private fun PageRow(page: SettingsPage, shape: RoundedCornerShape, onClick: () -> Unit) {
+private fun PageRow(page: SettingsPage, shape: RoundedCornerShape, summary: String? = null, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -799,7 +901,7 @@ private fun PageRow(page: SettingsPage, shape: RoundedCornerShape, onClick: () -
         }
         Column(Modifier.weight(1f)) {
             Text(stringResource(page.title), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-            Text(stringResource(page.summary), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(summary ?: stringResource(page.summary), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         Icon(painterResource(R.drawable.ic_huge_chevron_right), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
