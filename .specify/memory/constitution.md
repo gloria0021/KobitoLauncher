@@ -1,50 +1,119 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report
+- Version change: (template) → 1.0.0
+- Modified principles: すべて新規（テンプレートのプレースホルダーを置換）
+- Added sections: Core Principles I–VI, 技術的制約, 開発フローと品質ゲート, Governance
+- Removed sections: なし
+- Templates requiring updates: なし（plan/spec/tasks テンプレートは実行時に本憲章を参照する）
+- 出典: マスター指定 2026-12-17「Pixel Launcher がシンプルすぎる。ぼかしやガラス（Haze）を使いたい。Android 13 以上。
+  Material3 Expressive と Google AI Era Design を取り入れる」「アイコンは hugeicon、アプリは非表示で隠せる、
+  ランチャーやウィジェットは Haze でガラスやぼかしが使えるように」。
+  デザインの手本は SumahoClaw（/home/mi/Dev/workspace/clawdroid/AGENTS.md）と
+  Zen Calendar Widget（/home/mi/Dev/workspace/zen-calendar-widget/AGENTS.md の「1. デザインの基準」）。
+- Zen 憲章 III との違い: Zen は「壁紙を読み取ってぼかした画像を敷く偽装」を禁じた（ページ送り・視差でずれる、
+  重い権限が要る）。ランチャーはページ送りと壁紙の位置を自分で決めるのでずれは起きない。そこで本憲章 III では、
+  ランチャーが自分のウィンドウに壁紙を描き、Haze でぼかすことを正式な方式とする。壁紙の入手方法は仕様で決める。
+- Follow-up TODOs:
+  - TODO(AGENTS_MD): 本プロジェクトの AGENTS.md（見た目の細則）を最初の plan で作る。それまでは原則 II の手本に従う
+-->
+
+# GenericLauncher Constitution
+
+GenericLauncher は、Pixel（Android 13 以上）で Pixel Launcher の代わりに使うホームアプリである。
+差は、ガラスとぼかし（Haze）の素材感と、Material 3 Expressive ＋ Google AI Era の見た目で出す。
+本憲章は開発判断の優先順位と、譲れない規則を定める。見た目の細則は本プロジェクトの `AGENTS.md` を正とする。
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. ホームはいつでも即座に使える（NON-NEGOTIABLE）
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+- 優先順位は「即応と滑らかさ > 見た目の美しさ > 機能の多さ」とする。ガラスやぼかしが即応を壊すなら、
+  ぼかしを弱めるか代わりの表示にする。
+- ホームボタン・ホームへのジェスチャーでは、待たせずに操作できる状態で現れる。重い処理（アプリ一覧の作成・
+  アイコンの読み込み・壁紙の縮小とぼかし）は、表示の前ではなく裏で済ませて結果を持っておく。
+- 動きは `MaterialTheme.motionScheme` のトークン（ばね）だけで作り、所要時間・easing を直書きしない。
+  動きの途中でも入力を受け付ける。
+- 毎フレーム変わる値（ページ送り・スクロール・ぼかしの強さ）は `graphicsLayer {}` / `drawBehind {}` /
+  `Modifier.offset {}` のラムダの中で読む。
+- プロセスが終了しても、ホームの配置・アプリ一覧の状態は失わない。
+- 理由: ホームは 1 日に何百回も通る場所であり、遅れやカクつきは見た目の美しさをすべて打ち消すため。
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### II. Material 3 Expressive ＋ Google AI Era
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+- 骨組み（色の役割・文字の階層・余白・形・角丸・部品・動き）は Material 3 Expressive に従う。
+  色の移り方（同系色の色相を回すグラデーション）と、どこを光らせるかは Google の AI 時代のビジュアル言語
+  （Energy。Google Design「Google in the AI Era」2026。スキル `google-ai-era-design-language`）に従う。
+  ぶつかったら、I（即応）→ 読みやすさ → M3 Expressive → AI Era の順で取る。
+- 色・文字・余白・形はトークンと `core/designsystem` の定数だけを使い、直書きしない。Dynamic Color を基本にする。
+- 光や強い色は意味のある所（検索の入力中、今の状態、操作の結果）だけに使い、飾りとして全体に掛けない。
+  状態は色が無くても形で区別できること。
+- 取り入れるのは考え方だけとし、Google のロゴ・アイコン・画像・商標は使わない。
+- UI のアイコン（ランチャー自身のボタン・メニュー・設定）は Hugeicons の無料 Stroke Rounded に統一し、
+  他のセットと混ぜない。必要なものだけをベクターにして同梱し、ライセンス（MIT）を添える。
+- 手本は SumahoClaw の `AGENTS.md` 第 2 章（特に 2.10 ガラス風の面）と Zen Calendar Widget の `AGENTS.md`
+  「1. デザインの基準」。本プロジェクトの `AGENTS.md` ができたら、そちらを正とする。
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### III. ガラスとぼかしは本物の透け方だけで作る
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+- ガラスとぼかしは Haze で作る。Haze がぼかせるのは同じウィンドウの中に描いたものだけなので、
+  ホームの壁紙はランチャーが自分のウィンドウに描き、ガラスの面はそれとアイコン・ウィジェットを透かす。
+- 壁紙の位置（ページ送り・視差）はランチャーが決め、ガラスの下の絵と常に一致させる。ずれた絵を見せない。
+- ガラスの面は、ドック・アプリ一覧・検索欄・メニュー・シート・ウィジェットの台など、上に浮く面だけに使う。
+  アイコンの並びや文字そのものには掛けない。
+- 透かし方（ガラス／ぼかし）と強さは設定で選べる。共通部品（`Glass.kt` 相当）に集め、画面から Haze の API を
+  直接呼ばない。
+- ぼかしが使えないとき（省電力モード、ライブ壁紙、壁紙を描けない状態、端末の制限）は、テーマ色を載せた
+  半透明の面に切り替える。壊れた見た目（何も透けない透明・ずれ・古い壁紙）を出さない。
+- ガラスの上の文字とアイコンは、明るい壁紙・暗い壁紙・写真の壁紙のどれでも WCAG AA のコントラストを満たす。
+  透け方より読めることを取る。
+- 公開されていない API・リフレクションで、システムのぼかしや壁紙の内部に触れない（OS の更新で壊れるため）。
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### IV. 端末の中で完結し、利用者の秘密を守る
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- アプリの一覧・配置・非表示にしたアプリ・使い方の記録は端末の中だけに置き、外へ送らず、ログにも出さない。
+- 利用者に許可を求める権限は、機能に欠かせないものだけとし、plan に理由を書く。`INTERNET` は使わない
+  （使う機能を足すときは憲章の改定を経る）。
+- アプリの非表示は「ホーム・アプリ一覧・検索に出さない」ことであり、アプリを止めたり守ったりする機能ではない。
+  画面と説明でそれ以上の安全を約束しない。
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### V. 常駐しても電池とメモリを食わない
+
+- 一定間隔のポーリングはしない。更新はアプリの追加・削除・更新、壁紙の変更、設定の変更などの通知に限る。
+- ぼかしは、見えている面のぶんだけ計算する。動きの間に重い再計算を重ねない。
+- 壁紙・アイコンの画像は画面に必要な大きさで持ち、元の大きさのまま抱えない。
+
+### VI. 簡潔さ
+
+- Pixel Launcher の置き換えに要る機能と、本ランチャーの差（ガラス・見た目・非表示）に絞る。
+  ニュースのフィード・広告・アカウント連携・クラウド同期は作らない。
+- 数行で書ける処理のために依存を足さない。
+- 1 つの機能は 1 つの縦の切り口（UI → 状態 → データ）で完結させ、独立して確かめられるようにする。
+- 各仕様は、入れないものを Assumptions に「範囲外」として書く。迷ったら入れずに、必要になってから足す。
+
+## 技術的制約
+
+- 言語は Kotlin、UI は Jetpack Compose ＋ Material 3（Expressive の motionScheme を含む）。
+- 素材表現は Haze（`haze` / `haze-blur` / `haze-glass` / `haze-glass-material3`）。
+- 対応 OS は Android 13（API 33）以上。Haze のぼかしと Dynamic Color を全端末で同じに見せるため。
+- アプリの一覧・起動は公開 API（`LauncherApps` など）、ウィジェットは `AppWidgetHost` で扱う。
+- 最近使ったアプリの画面とホームへ戻るアニメーションはシステム（Pixel Launcher）の担当のままとし、置き換えない。
+- バージョンは `gradle/libs.versions.toml` を正とする。edge-to-edge と予測型「戻る」を前提にする。
+
+## 開発フローと品質ゲート
+
+- 機能は Spec Kit の流れ（specify → clarify → plan → tasks → implement）で進める。
+- 見た目を変えた変更は、実機の Pixel で、ライト/ダーク × 明るい壁紙/暗い壁紙/写真の壁紙 × 文字 100%/200% で
+  読めることを確かめるまで完了としない。
+- ガラスを変えた変更は、省電力モード（ぼかし無し）の見た目も確かめる。
+- 動きを変えた変更は、アニメーター再生時間スケール 5x での確認と、連打・途中での取り消し・
+  予測型「戻る」の途中停止の確認を経る。
+- 配置・非表示・アプリ一覧の検索と並びのロジックには単体テストを書く。
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+- 本憲章は他の開発手順より優先する。ただし見た目の細則は本プロジェクトの `AGENTS.md` が優先する。
+- 改定は、変更理由と影響範囲を本ファイル冒頭の Sync Impact Report に記し、マスターの承認を得て行う。
+- バージョンは意味的バージョニング（原則の削除・再定義 = MAJOR、追加・拡張 = MINOR、文言 = PATCH）。
+- plan と実装のレビューでは、各原則への適合を確認する。逸脱は plan の Complexity Tracking に理由を書く。
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-17 | **Last Amended**: 2026-12-17
