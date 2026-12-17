@@ -1,0 +1,148 @@
+# Implementation Plan: ガラスのホーム画面（ランチャーの中核）
+
+**Branch**: `001-glass-launcher-core` | **Date**: 2026-12-17 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `/specs/001-glass-launcher-core/spec.md`
+
+## Summary
+
+Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack Compose ＋ Material 3 Expressive で新しく作る（Launcher3 は使わない）。中身は次のとおり。
+
+- ホーム（ページ・格子・ドック・検索のピル）、アプリ一覧のシート、ウィジェット、非表示、通知の件数
+- ガラスとぼかしは Haze で作る。壁紙は全ファイルへのアクセスで読んで自分のウィンドウに描き、Haze の透かす元にする（案 A）。壁紙を描けないとき・省電力モードのときは、テーマ色の半透明の面に切り替える
+
+技術の判断は [research.md](research.md)（R1〜R13）。
+
+## Technical Context
+
+**Language/Version**: Kotlin 2.4.21（JVM 21）
+
+**Primary Dependencies**: SumahoClaw と同じ版の組み合わせ（R12）
+
+- UI: Compose BOM 2026.09.00、material3 1.5.0-alpha22（Expressive）
+- 素材表現: Haze 2.1.0（haze / haze-blur / haze-glass / haze-glass-material3）
+- 保存と状態: DataStore 1.3.0、kotlinx.serialization 1.13.0、lifecycle 2.11.0
+- 計測: Macrobenchmark
+
+**Storage**: DataStore（ホームの配置と非表示は JSON、見た目の設定は Preferences）。アイコンの絵はキャッシュのフォルダ（R5・R10）
+
+**Testing**: JUnit 4 ＋ Robolectric 4.18（決まりの単体テスト）、Roborazzi 1.79.0（見た目の比較）、Macrobenchmark（SC-001・002）
+
+**Target Platform**: Android 13（API 33）以上。compileSdk / targetSdk 37。確かめる端末はマスターの Pixel 11
+
+**Project Type**: mobile-app（Android のホームアプリ。`app` ＋ `benchmark`）
+
+**Performance Goals**: ホームへ戻ってから操作できるまで中央値 150ms 以内（SC-001）。ガラスの強さ 10 で遅れたフレーム 1% 未満（SC-002）
+
+**Constraints**:
+
+- 公開 API だけを使い、リフレクションは使わない（憲章 III）
+- `INTERNET` は使わない（憲章 IV）
+- 壁紙は画面の大きさで 1 枚だけ持つ（憲章 V）
+- 縦向き固定
+
+**Scale/Scope**:
+
+- アプリ数百、ホームのページ数枚
+- 画面はホーム（シートを含む）と設定の 2 つの Activity
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+| 原則 | 判定 | 根拠 |
+|---|---|---|
+| I. 即応（NON-NEGOTIABLE） | ✅ | アイコンはキャッシュから先に出す（R5）。壁紙の読み込みは裏で行い、終わるまでは代わりの面で表示を止めない（R1）。ドラッグとページ送りの値は `graphicsLayer` のラムダで読む（R11）。SC-001・002 は Macrobenchmark で測る（R13） |
+| II. M3 Expressive ＋ AI Era | ✅ | 細則は本プロジェクトの `AGENTS.md`（この plan で作成）。UI のアイコンは Hugeicons Stroke Rounded。アプリのアイコンはアプリのまま（spec の Clarifications） |
+| III. 本物の透け方 | ✅ | 壁紙を自前で描いて Haze の透かす元にし、位置は 1 つの値から配る（R1〜R3）。代わりの面への切り替え条件を決めた（R3・data-model の GlassMode）。リフレクションは使わない |
+| IV. 端末の中で完結 | ✅（許可 2 つを下の表で説明） | 保存は端末の中だけ。通知は件数だけを持つ（R8）。`INTERNET` 無し。Google での検索は Google アプリに言葉を渡すだけ（R6） |
+| V. 電池とメモリ | ✅ | ポーリング無し。変化は `LauncherApps.Callback`・壁紙の色の通知・通知の接続で受ける。壁紙は縮めた 1 枚。ぼかしは見えている面だけ |
+| VI. 簡潔さ | ✅ | Room・Navigation 3・ネットワークは入れない。範囲外は spec の Assumptions に列挙済み |
+
+### 利用者に許可を求めるもの（憲章 IV）
+
+| 許可 | 使う機能 | 無いとき |
+|---|---|---|
+| 全ファイルへのアクセス（`MANAGE_EXTERNAL_STORAGE`） | 壁紙の読み取り（FR-011）。読むのは壁紙だけで、ほかのファイルには触れない | 代わりの面。ほかの機能はすべて使える（FR-018） |
+| 通知へのアクセス（通知リスナー） | 件数（FR-029）。件数だけを数え、中身は持たない | 件数を出さない。ほかの機能はすべて使える（FR-033） |
+| ウィジェットを置く許可（`ACTION_APPWIDGET_BIND`） | ウィジェット（FR-020）。システムの標準の確認 | そのウィジェットを置かない |
+
+確認なしで与えられる権限: `SET_WALLPAPER_HINTS` は使わない。`REQUEST_DELETE_PACKAGES`（アンインストールの画面を開く。FR-006）、`EXPAND_STATUS_BAR` は使わない。
+
+**再確認（Phase 1 の後）**: data-model・contracts に原則と衝突する所は無い。S1（壁紙の切り取りの一致）と S2（ウィジェットが透かす元に入るか）の結果によっては、spec の US2-3 と、アニメーションの間の見え方の記述を直す。
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/001-glass-launcher-core/
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+├── contracts/
+│   ├── ui.md
+│   └── rules.md
+├── checklists/requirements.md
+└── tasks.md             # /speckit-tasks で作る
+```
+
+### Source Code (repository root)
+
+```text
+AGENTS.md                         # 見た目と書き方の細則（この plan で作成）
+settings.gradle.kts
+build.gradle.kts
+gradle/libs.versions.toml
+app/
+├── build.gradle.kts
+└── src/
+    ├── main/
+    │   ├── AndroidManifest.xml   # HOME の Activity、通知リスナー、<queries>
+    │   ├── kotlin/jp/miyavi/android/genericlauncher/
+    │   │   ├── LauncherApplication.kt
+    │   │   ├── LauncherActivity.kt          # HOME。ホームとアプリ一覧のシート
+    │   │   ├── SettingsActivity.kt
+    │   │   ├── core/
+    │   │   │   ├── designsystem/            # Theme.kt・Glass.kt・Spacing.kt・Shapes.kt・Badge.kt
+    │   │   │   ├── apps/                    # AppRepository（LauncherApps）・AppEntry
+    │   │   │   ├── icons/                   # IconRenderer（形・テーマ）・IconCache
+    │   │   │   ├── wallpaper/               # WallpaperSource・WallpaperState・壁紙の位置
+    │   │   │   ├── search/                  # SearchMatcher（R6）
+    │   │   │   ├── badges/                  # BadgeListenerService・BadgeCounter（R8）
+    │   │   │   ├── widgets/                 # LauncherWidgetHost（R7）
+    │   │   │   └── store/                   # LayoutStore・HiddenAppsStore・SettingsStore（R10）
+    │   │   └── feature/
+    │   │       ├── home/                    # Workspace・GridLayout・Dock・SearchPill・DragController・GridPlacement
+    │   │       ├── drawer/                  # AppDrawerSheet・検索結果
+    │   │       ├── widgets/                 # WidgetPicker・WidgetFrame（台とリサイズ）
+    │   │       └── settings/                # 設定の各画面・非表示の管理
+    │   ├── res/drawable/ic_huge_*.xml       # Hugeicons Stroke Rounded（必要なものだけ）
+    │   └── assets/licenses/hugeicons-MIT.txt
+    └── test/kotlin/jp/miyavi/android/genericlauncher/
+        ├── GridPlacementTest.kt
+        ├── SearchMatcherTest.kt
+        ├── BadgeCounterTest.kt
+        ├── WallpaperStateTest.kt
+        └── screenshots/                     # Roborazzi
+benchmark/
+└── src/main/kotlin/…/HomeBenchmark.kt       # ホームへ戻る時間・フレームの遅れ
+```
+
+**Structure Decision**: 1 つの `app` モジュールに `core/`（データと部品）と `feature/`（画面）を分けて置く。SumahoClaw と同じ分け方。計測は別モジュール `benchmark`。
+
+## 実装の順番（tasks の土台）
+
+1. **スパイク**: S1（壁紙の切り取りの一致）、S2（ウィジェットが Haze の透かす元に入るか）。結果で research と spec を直す
+2. **土台**: Gradle、テーマ、`Glass.kt`、保存、`AppRepository`
+3. **US1**（MVP）: ホーム・ドック・検索のピル・アプリ一覧・ドラッグ・既定のホーム
+4. **US2**: 壁紙の描画とガラス、代わりの面、設定
+5. **US5**: 件数
+6. **US3**: ウィジェット
+7. **US4**: 非表示
+8. **仕上げ**: 計測（SC-001・002）、見た目の比較、quickstart の表
+
+## Complexity Tracking
+
+憲章からの逸脱は無い。許可を求める 2 つ（全ファイルへのアクセス・通知へのアクセス）は、憲章 IV の「機能に欠かせないものだけ、plan に理由を書く」に従い、上の表に書いた。

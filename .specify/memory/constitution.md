@@ -14,7 +14,7 @@ Sync Impact Report
   重い権限が要る）。ランチャーはページ送りと壁紙の位置を自分で決めるのでずれは起きない。そこで本憲章 III では、
   ランチャーが自分のウィンドウに壁紙を描き、Haze でぼかすことを正式な方式とする。壁紙の入手方法は仕様で決める。
 - Follow-up TODOs:
-  - TODO(AGENTS_MD): 本プロジェクトの AGENTS.md（見た目の細則）を最初の plan で作る。それまでは原則 II の手本に従う
+  - 解決済み（2026-12-17）: 本プロジェクトの AGENTS.md を spec 001 の plan で作成
 -->
 
 # GenericLauncher Constitution

@@ -1,0 +1,115 @@
+# Data Model: ガラスのホーム画面（001-glass-launcher-core）
+
+保存するもの（端末の中だけ。憲章 IV）と、毎回端末から作るものを分ける。保存の方式は research R10。
+
+## 保存するもの
+
+### HomeLayout（ホームの配置）
+
+| 項目 | 型 | 決まり |
+|---|---|---|
+| `columns` / `rows` | Int | 既定 4 / 6。範囲 4〜6 / 6〜8（FR-002）。減らしたときは FR-040 の規則で要素を移す |
+| `pages` | List<Page> | 1 枚以上。空になったページは、最後の 1 枚でなければ離したときに消す |
+| `dock` | List<DockSlot> | 長さは `dockSize`（既定 4、範囲 4〜6）。空きは `null`。減らしてあふれたアイコンはホームの空きへ（FR-040） |
+| `version` | Int | 保存の形の版。上げたら読み込みで変換する |
+
+### Page
+
+| 項目 | 型 | 決まり |
+|---|---|---|
+| `id` | Long | ページの識別子 |
+| `items` | List<HomeItem> | 互いに重ならない。格子の外にはみ出さない |
+
+### HomeItem（どちらか一方）
+
+- **AppItem**: `component`（パッケージ名＋クラス名）、`user`（ユーザーの番号）、`cell`（列・行）。大きさは 1×1 固定。
+- **WidgetItem**: `appWidgetId`、`provider`（コンポーネント名）、`cell`（列・行）、`span`（幅・高さ）、`glassPlate`（Boolean、既定 true。FR-022）。`span` は提供元の最小と最大の範囲に収める。
+
+### DockSlot
+
+- `component`、`user`。名前は出さない（FR-003）。
+
+### HiddenApps（非表示の一覧）
+
+- `Set<component + user>`。アンインストールの通知で消す（FR-027）。更新では消さない。
+
+### LauncherSettings（見た目の設定）
+
+| 項目 | 値 | 既定 |
+|---|---|---|
+| `glassStyle` | `Glass` / `Blur`（共通。検索のピル・メニュー・シート・ウィジェットの台） | `Glass` |
+| `glassStrength` | 0〜10（0 は代わりの面） | 6 |
+| `iconShape` | `Circle` / `Square` | `Circle` |
+| `themedIcons` | Boolean | false |
+| `badgeStyle` | `Count` / `Dot` / `None` | `Count` |
+| `home` | ItemAppearance（下）＋ `columns` 4〜6・`rows` 6〜8 | アイコン 100%・名前 100%・名前あり・4 × 6 |
+| `dock` | ItemAppearance ＋ `size` 4〜6 | アイコン 100%・名前 100%・名前なし・4 |
+| `dockSurface` | SurfaceStyle（下。`kind` に `None` を許す） | ガラス・強さ 6・角丸 28dp・不透明度 20% |
+| `drawerSurface` | SurfaceStyle（`None` は許さない） | ぼかし・強さ 8・角丸 28dp・不透明度 60% |
+
+値の既定は仮。`AGENTS.md` と実機で決め、コード（`core/designsystem`）を正とする。
+
+### ItemAppearance（アイコンと名前の大きさ。ホームとドックで別）
+
+| 項目 | 値 |
+|---|---|
+| `iconScale` | 70〜130%（5% 刻み）。基準は `AGENTS.md` のアイコンの大きさ。セルに入る大きさを上限にする |
+| `labelScale` | 80〜130%（5% 刻み）。端末の文字の大きさに掛け合わせる |
+| `showLabel` | Boolean |
+
+### SurfaceStyle（ドックとアプリ一覧の背景。FR-039）
+
+| 項目 | 値 |
+|---|---|
+| `kind` | `None`（ドックだけ）/ `Blur` / `Glass` |
+| `strength` | 0〜10（`None` のときは使わない） |
+| `cornerRadius` | 0〜48dp（2dp 刻み）。アプリ一覧は上の 2 つの角だけ |
+| `opacity` | 0〜100%（5% 刻み）。アプリ一覧は名前が AA を割る値を選ばせないか、名前に影を付ける（FR-039） |
+
+代わりの面（FR-016）のときは `kind` によらず半透明の面にし、角丸だけを使う。`None` は代わりの面のときも面を出さない。
+
+## 毎回作るもの（保存しない）
+
+### AppEntry（アプリ）
+
+- `component`・`user`・`label`（表示名）・`searchKey`（R6 の規則で揃えた名前）・`sortKey`（50 音順のキー）・`isHidden`。
+- 作るもとは `LauncherApps`。変化は `LauncherApps.Callback` で差分を当てる（FR-007）。
+
+### IconBitmap
+
+- `AppEntry` ＋ `iconShape` ＋ `themedIcons` ＋ 大きさ ＋ アプリの版から作る絵。メモリとキャッシュのフォルダに置く（R5）。キャッシュは消えても作り直せる。
+
+### BadgeCounts
+
+- `Map<パッケージ名, Int>`。通知の接続のたびに作り直す（FR-031）。通知の中身は持たない（FR-034）。
+- 表示: 0 は出さない、1〜99 は数字、100 以上は「99+」。`badgeStyle` が `Dot` なら点、`None` なら出さない。
+
+### WallpaperState（壁紙の状態）
+
+```text
+            許可あり・静止画・読めた
+  Unknown ───────────────────────────▶ Ready(bitmap, wallpaperId)
+     │                                      │  ID が変わった
+     │ 許可なし / ライブ壁紙 / 失敗           ▼
+     └──────────────▶ Unavailable(reason) ◀─ 読み直し中に失敗
+                        │  許可が付いた・静止画になった
+                        └──────────▶ 読み直し → Ready
+```
+
+- `reason`: `NoPermission` / `LiveWallpaper` / `ReadFailed`。設定の案内（FR-018）は `NoPermission` のときだけ出す。
+- ID が変わったら、古い絵はその時点で捨て、新しい絵ができるまでは代わりの面にする（古い壁紙をガラスの下に残さない。US2-7）。
+
+### GlassMode（面の描き方）
+
+- `Real(style, strength)`: `WallpaperState` が `Ready`、省電力モードがオフ、強さが 1 以上
+- `Fallback`: 上のどれかが外れたとき（FR-016）
+
+### 検証の決まり（単体テストの対象）
+
+- 格子: 置く・動かす・大きさを変えるとき、重なりと格子の外を拒む。拒んだら元の位置に戻す
+- 格子の数の変更: あふれた要素を同じページの空き → 新しいページの順で移し、消さない（FR-040）
+- 大きさ: アイコン＋名前がセルに入らないときはアイコンを縮める
+- ドック: いっぱいなら置けない
+- 非表示: 非表示のアプリは一覧・ホーム・ドックに出ない。検索では前方一致の組だけに出る
+- 検索: R6 の順位と文字の揃え方
+- 件数: R8 の数え方と「99+」
