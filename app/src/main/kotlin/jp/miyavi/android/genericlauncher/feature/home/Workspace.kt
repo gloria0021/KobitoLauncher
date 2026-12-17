@@ -39,14 +39,14 @@ import kotlin.math.roundToInt
  * 面の外の絵がずれない（SC-005）。毎フレームの値は描画の中で読む。
  */
 @Composable
-fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, modifier: Modifier = Modifier) {
+fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Boolean, modifier: Modifier = Modifier) {
     val scrim = MaterialTheme.colorScheme.scrim
     Spacer(
         modifier.fillMaxSize().drawWithCache {
             val scale = size.height / image.height
             val drawW = image.width * scale
             onDrawBehind {
-                val fraction = pagerFraction(pager)
+                val fraction = wallpaperFraction(pager, scroll)
                 val dx = if (drawW > size.width) -(drawW - size.width) * fraction else (size.width - drawW) / 2f
                 drawImage(
                     image,
@@ -58,6 +58,12 @@ fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, modifier: 
         },
     )
 }
+
+/** 壁紙を置く横の位置（0〜1）。「ページに合わせて壁紙を動かす」がオフなら真ん中で止める。 */
+fun wallpaperFraction(pager: PagerState, scroll: Boolean): Float = if (scroll) pagerFraction(pager) else WALLPAPER_CENTER
+
+/** 壁紙を動かさないときの位置。 */
+const val WALLPAPER_CENTER = 0.5f
 
 /** ページ送りの割合（0〜1）。システムの壁紙と同じ規則（1 ページなら 0）。 */
 fun pagerFraction(pager: PagerState): Float {

@@ -62,6 +62,79 @@ class LauncherWidgetHost(private val context: Context) {
  */
 class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var onLongPress: ((x: Float, y: Float) -> Unit)? = null
+
+    /**
+     * 「ウィジェットに透過効果を適用する」（マスター指定 2026-12-18）。ウィジェットの背景（android:id/background。
+     * Android 12 以降の作法、Glance の appWidgetBackground も同じ）だけを不透明度 50% にし、文字やアイコンは変えない。
+     */
+    var translucent: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            applyTranslucency()
+        }
+
+    /** 背景の位置（このビューの中の px）。見つからなければ null。透過効果を背景とぴったり同じ所に敷くために使う。 */
+    var onBackgroundBounds: ((android.graphics.RectF?) -> Unit)? = null
+    private var reportedBounds: android.graphics.RectF? = null
+
+    override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
+        super.updateAppWidget(remoteViews)
+        // 中身が組み直されると背景の不透明度も元に戻るので、毎回かけ直す
+        post { applyTranslucency() }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        reportBackgroundBounds()
+    }
+
+    private fun backgroundView(): android.view.View? = findViewById(android.R.id.background)
+
+    private fun reportBackgroundBounds() {
+        val bg = backgroundView()
+        val rect = bg?.takeIf { it.width > 0 && it.height > 0 }?.let {
+            val r = android.graphics.Rect(0, 0, it.width, it.height)
+            offsetDescendantRectToMyCoords(it, r)
+            android.graphics.RectF(r)
+        }
+        if (rect != reportedBounds) {
+            reportedBounds = rect
+            onBackgroundBounds?.invoke(rect)
+        }
+    }
+
+    private fun applyTranslucency() {
+        val bg = backgroundView() ?: return
+        val target = if (translucent) TRANSLUCENT_ALPHA else -1
+        setDrawableAlpha(bg.background, bg, target)
+        // Glance などは背景を、背景のビューいっぱいの画像として子に持つ
+        if (bg is android.view.ViewGroup) {
+            for (i in 0 until bg.childCount) {
+                val child = bg.getChildAt(i)
+                if (child is android.widget.ImageView && child.width >= bg.width - 1 && child.height >= bg.height - 1) {
+                    val original = child.getTag(TAG_ORIGINAL_ALPHA) as? Int ?: child.imageAlpha.also { child.setTag(TAG_ORIGINAL_ALPHA, it) }
+                    child.imageAlpha = if (target < 0) original else target
+                }
+            }
+        }
+        reportBackgroundBounds()
+    }
+
+    /** [target] が負なら元の不透明度に戻す。 */
+    private fun setDrawableAlpha(drawable: android.graphics.drawable.Drawable?, owner: android.view.View, target: Int) {
+        val d = drawable ?: return
+        val original = owner.getTag(TAG_ORIGINAL_ALPHA) as? Int ?: d.alpha.also { owner.setTag(TAG_ORIGINAL_ALPHA, it) }
+        d.mutate().alpha = if (target < 0) original else target
+        owner.invalidate()
+    }
+
+    private companion object {
+        /** 背景の不透明度 50%。 */
+        const val TRANSLUCENT_ALPHA = 128
+        /** 元の不透明度を覚えておくタグ。 */
+        val TAG_ORIGINAL_ALPHA = jp.miyavi.android.genericlauncher.R.id.widget_original_alpha
+    }
     private var downX = 0f
     private var downY = 0f
     private var longPressed = false

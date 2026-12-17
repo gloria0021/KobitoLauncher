@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,13 +53,13 @@ fun AppEntry.isUninstallable(): Boolean {
     return flags and ApplicationInfo.FLAG_SYSTEM == 0 || flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
 }
 
-/** 置き場の高さ（アイコンの上に名前）。 */
-private val SLOT_HEIGHT = 64.dp
+/** 置き場の高さの下限。ふだんはステータスバーの高さに収め、一番上の列にかぶせない。 */
+private val SLOT_MIN_HEIGHT = 28.dp
 /** 指が乗った置き場の大きさ。 */
 private const val SLOT_ACTIVE_SCALE = 1.06f
 
 /**
- * アプリ一覧から持ち上げたアプリの置き場（画面の上端。マスター指定 2026-12-18）。
+ * アプリ一覧から持ち上げたアプリの置き場（ステータスバーの所。一番上の列にかぶせない。マスター指定 2026-12-18）。
  * 一覧の長押しはドラッグだけでメニューを出さないので、隠す・アプリ情報・アンインストールはここへ落として行う。
  * 置ける位置は強い色で示す（AGENTS.md 2.2）。指の位置は DragController が見て、ここは見た目と位置の報告だけ。
  */
@@ -81,11 +84,12 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, modifier: Modifier = M
         exit = fadeOut(motion.fastEffectsSpec()),
         label = "dragActionBar",
     ) {
+        val statusBar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
         Row(
             Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = Dimens.screenHorizontal, vertical = Spacing.s),
+                .height(maxOf(statusBar, SLOT_MIN_HEIGHT))
+                .padding(horizontal = Dimens.screenHorizontal, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         ) {
             actions.forEach { action ->
@@ -118,22 +122,22 @@ private fun DropSlot(action: DragAction, active: Boolean, modifier: Modifier) {
     }
     Box(
         modifier
-            .height(SLOT_HEIGHT)
+            .fillMaxHeight()
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .glassSurface(commonSpec(CommonOpacity.menu), shape),
         contentAlignment = Alignment.Center,
     ) {
         // 置ける位置の強い色（形は枠そのもの。色が無くても大きさで分かる）
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = highlight }.background(colors.primaryContainer, shape))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Spacing.s)) {
+            Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
             Text(
                 stringResource(label),
                 style = MaterialTheme.typography.labelMedium,
                 color = content,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Spacing.s),
+                modifier = Modifier.padding(start = Spacing.xs),
             )
         }
     }

@@ -248,11 +248,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
     // システムの壁紙の位置も同じ値で合わせる（アプリの起動・戻りの間に見えるため。research R2）
-    LaunchedEffect(pager, view) {
+    val wallpaperScroll = settings.wallpaperScroll
+    LaunchedEffect(pager, view, wallpaperScroll) {
         val wm = WallpaperManager.getInstance(context)
-        snapshotFlow { pagerFraction(pager) to pager.pageCount }.collect { (fraction, count) ->
+        snapshotFlow { wallpaperFraction(pager, wallpaperScroll) to pager.pageCount }.collect { (fraction, count) ->
             val token = view.windowToken ?: return@collect
-            wm.setWallpaperOffsetSteps(if (count > 1) 1f / (count - 1) else 1f, 1f)
+            wm.setWallpaperOffsetSteps(if (wallpaperScroll && count > 1) 1f / (count - 1) else 1f, 1f)
             wm.setWallpaperOffsets(token, fraction, 0.5f)
         }
     }
@@ -358,7 +359,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         ) {
             // 1 層目: 壁紙（描けるときだけ。描けなければシステムの壁紙が透ける）
             state.wallpaperImage?.let { image ->
-                WallpaperLayer(image, pager, dim, Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f))
+                WallpaperLayer(image, pager, dim, scroll = settings.wallpaperScroll, modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f))
             }
 
             // ホーム（アプリ一覧を開くほど薄くなる）
@@ -417,7 +418,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     spec = iconSpec,
                                     cellW = cellW,
                                     cellH = cellH,
-                                    hidden = drag.item?.id == item.id && drag.origin !is DragOrigin.Drawer && drag.origin !is DragOrigin.Menu,
+                                    // 運んでいる間と、離してセルへ吸い込まれる間は、置いた側を隠す（一覧・メニューから来たものも。二重に見えない）
+                                    hidden = drag.item?.id == item.id,
                                     mergeTarget = drag.mergeTargetId() == item.id,
                                     onTap = { bounds ->
                                         when (item) {
@@ -616,7 +618,7 @@ private fun HomeItemView(
     var pressed by remember { mutableStateOf(false) }
     if (item is WidgetItem) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }) {
-            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, onLongPress = onWidgetLongPress)
+            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, translucent = state.settings.widgetTranslucent, onLongPress = onWidgetLongPress)
         }
         return
     }
@@ -717,7 +719,7 @@ private fun Dock(
                             spec = spec,
                             cellW = maxWidth,
                             cellH = maxHeight,
-                            hidden = drag.item?.id == item.id && drag.origin is DragOrigin.Dock,
+                            hidden = drag.item?.id == item.id,
                             mergeTarget = drag.mergeTargetId() == item.id,
                             onTap = { onTap(item, it) },
                             onLongPress = { b, p -> onLongPress(index, item, b, p) },

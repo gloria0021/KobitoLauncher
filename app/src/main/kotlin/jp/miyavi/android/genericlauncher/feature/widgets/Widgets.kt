@@ -4,6 +4,10 @@ import android.appwidget.AppWidgetProviderInfo
 import android.os.Bundle
 import android.util.SizeF
 import androidx.compose.foundation.Image
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,7 +63,9 @@ import kotlin.math.ceil
 fun widgetShape(): RoundedCornerShape = RoundedCornerShape(dimensionResource(android.R.dimen.system_app_widget_background_radius))
 
 /**
- * 置いたウィジェット（FR-021・022）。ガラスの台は壁紙だけを透かす（自分の上のウィジェットを透かさない）。
+ * 置いたウィジェット（FR-021・022）。台は敷かない（マスター指定 2026-12-18）。
+ * [translucent]（ウィジェットに透過効果を適用する）がオンなら、ウィジェットの背景を 50% にし、
+ * その背景とぴったり同じ所にだけ透過効果を敷く（壁紙だけを透かす。はみ出した縁は作らない）。
  * 長押しはホストビューで拾い、ランチャーのメニューとドラッグへ渡す。
  */
 @Composable
@@ -67,6 +73,7 @@ fun WidgetFrame(
     item: WidgetItem,
     widthDp: Dp,
     heightDp: Dp,
+    translucent: Boolean,
     onLongPress: (rootBounds: androidx.compose.ui.geometry.Rect, pointerInRoot: Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -74,21 +81,32 @@ fun WidgetFrame(
     val host = context.launcherApp.widgets
     val shape = widgetShape()
     var bounds = remember { androidx.compose.ui.geometry.Rect.Zero }
+    var background by remember(item.appWidgetId) { mutableStateOf<android.graphics.RectF?>(null) }
     val density = LocalDensity.current
     Box(
         modifier
             .fillMaxSize()
             .padding(Spacing.xs)
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
-            // ガラスの台は常に敷く（マスター指定 2026-12-18）。不透明なウィジェットは台を覆うのでそのまま見え、
-            // 背景が半透明なウィジェットだけ後ろの壁紙がガラス／ぼかしで透ける
-            .glassSurface(commonSpec(CommonOpacity.widgetPlate, GlassSource.WallpaperOnly), shape),
+            .onGloballyPositioned { bounds = it.boundsInRoot() },
     ) {
+        val bg = background
+        if (translucent && bg != null) {
+            with(density) {
+                Box(
+                    Modifier
+                        .offset { IntOffset(bg.left.toInt(), bg.top.toInt()) }
+                        .size(bg.width().toDp(), bg.height().toDp())
+                        .glassSurface(commonSpec(CommonOpacity.widgetPlate, GlassSource.WallpaperOnly), shape),
+                )
+            }
+        }
         AndroidView(
             factory = { ctx -> host.createView(ctx, item.appWidgetId) ?: android.view.View(ctx) },
             modifier = Modifier.fillMaxSize(),
             update = { view ->
                 (view as? jp.miyavi.android.genericlauncher.core.widgets.LauncherAppWidgetHostView)?.let { hv ->
+                    hv.onBackgroundBounds = { background = it }
+                    hv.translucent = translucent
                     hv.onLongPress = { x, y -> onLongPress(bounds, Offset(bounds.left + x, bounds.top + y)) }
                     val w = (widthDp - Spacing.xs * 2).value
                     val h = (heightDp - Spacing.xs * 2).value

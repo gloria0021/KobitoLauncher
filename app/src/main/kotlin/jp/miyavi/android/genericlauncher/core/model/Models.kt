@@ -142,6 +142,10 @@ data class LauncherSettings(
     val dimOnlyInDark: Boolean = false,
     /** ホームのドックの下の検索欄（マスター指定 2026-12-18）。 */
     val showSearchPill: Boolean = true,
+    /** ウィジェットの背景を 50% にして、後ろに透過効果を見せる（マスター指定 2026-12-18）。 */
+    val widgetTranslucent: Boolean = true,
+    /** ページを送ると壁紙も横にずれる（マスター指定 2026-12-18）。 */
+    val wallpaperScroll: Boolean = true,
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {

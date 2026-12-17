@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ウィジェットの背景の元の不透明度（LauncherAppWidgetHostView） -->
+    <item name="widget_original_alpha" type="id" />
+</resources>
