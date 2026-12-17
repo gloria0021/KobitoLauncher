@@ -5,8 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
+import android.graphics.BitmapShader
+import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
@@ -63,10 +63,12 @@ class IconCache(context: Context) {
     }
 
     private fun cacheKey(key: String, spec: IconSpec) =
-        "$key|${spec.shape}|${spec.themed}|${spec.sizePx}|${if (spec.themed) "${spec.themedBackground}/${spec.themedForeground}" else ""}"
+        "v$RENDER_VERSION|$key|${spec.shape}|${spec.themed}|${spec.sizePx}|${if (spec.themed) "${spec.themedBackground}/${spec.themedForeground}" else ""}"
 
     companion object {
         private const val MEMORY_BYTES = 24 * 1024 * 1024
+        /** 描き方を変えたら上げて、キャッシュのフォルダの古い絵を使わないようにする。 */
+        private const val RENDER_VERSION = 2
         /** 形を持たない古いアイコンの台。アプリのアイコンの見た目の一部なので、テーマの色ではなく白（今の Pixel Launcher と同じ）。 */
         private const val LEGACY_PLATE = 0xFFFFFFFF.toInt()
 
@@ -90,12 +92,15 @@ class IconCache(context: Context) {
                 drawable.setBounds(inset, inset, s - inset, s - inset)
                 drawable.draw(canvas)
             }
-            // 縁をなめらかにするため、切り抜きは clipPath ではなく形のマスクで行う
-            val mask = Bitmap.createBitmap(s, s, Bitmap.Config.ALPHA_8)
-            Canvas(mask).drawPath(spec.shape.path(s.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG))
-            canvas.drawBitmap(mask, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
-            mask.recycle()
-            return content
+            // 縁をなめらかにするため、切り抜きは clipPath ではなく、絵をシェーダーにして形を塗る。
+            // （ALPHA_8 のマスクを DST_IN で重ねるやり方は切り抜かれなかった。IconRenderTest）
+            val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                shader = BitmapShader(content, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+            Canvas(out).drawPath(spec.shape.path(s.toFloat()), paint)
+            content.recycle()
+            return out
         }
 
         /** アダプティブアイコンの層は、見える範囲の 1.5 倍で描く（各辺 25% はみ出す）。 */

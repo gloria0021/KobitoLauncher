@@ -1,0 +1,140 @@
+package jp.miyavi.android.genericlauncher.feature.home
+
+import android.content.pm.ApplicationInfo
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import jp.miyavi.android.genericlauncher.R
+import jp.miyavi.android.genericlauncher.core.apps.AppEntry
+import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
+import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
+import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
+import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+
+/** 端末に初めから入っていて、更新もしていないアプリは消せない。 */
+fun AppEntry.isUninstallable(): Boolean {
+    val flags = info.applicationInfo.flags
+    return flags and ApplicationInfo.FLAG_SYSTEM == 0 || flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+}
+
+/** 置き場の高さ（アイコンの上に名前）。 */
+private val SLOT_HEIGHT = 64.dp
+/** 指が乗った置き場の大きさ。 */
+private const val SLOT_ACTIVE_SCALE = 1.06f
+
+/**
+ * アプリ一覧から持ち上げたアプリの置き場（画面の上端。マスター指定 2026-12-18）。
+ * 一覧の長押しはドラッグだけでメニューを出さないので、隠す・アプリ情報・アンインストールはここへ落として行う。
+ * 置ける位置は強い色で示す（AGENTS.md 2.2）。指の位置は DragController が見て、ここは見た目と位置の報告だけ。
+ */
+@Composable
+fun DragActionBar(drag: DragController, entry: AppEntry?, modifier: Modifier = Modifier) {
+    val show = drag.isActive && !drag.pending && drag.origin == DragOrigin.Drawer && entry != null
+    val showing by rememberUpdatedState(show)
+    val uninstallable = remember(entry) { entry?.isUninstallable() == true }
+    val actions = remember(uninstallable) {
+        buildList {
+            add(DragAction.Hide)
+            add(DragAction.AppInfo)
+            if (uninstallable) add(DragAction.Uninstall)
+        }
+    }
+    LaunchedEffect(show) { if (!show) drag.geometry.actionTargets = emptyMap() }
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = show,
+        modifier = modifier,
+        enter = slideInVertically(motion.defaultSpatialSpec()) { -it } + fadeIn(motion.defaultEffectsSpec()),
+        exit = fadeOut(motion.fastEffectsSpec()),
+        label = "dragActionBar",
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = Dimens.screenHorizontal, vertical = Spacing.s),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            actions.forEach { action ->
+                DropSlot(
+                    action = action,
+                    active = drag.target == DropTarget.Action(action),
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { coords ->
+                            if (showing) drag.geometry.actionTargets = drag.geometry.actionTargets + (action to coords.boundsInRoot())
+                        },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DropSlot(action: DragAction, active: Boolean, modifier: Modifier) {
+    val motion = MaterialTheme.motionScheme
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(percent = 50)
+    val highlight by animateFloatAsState(if (active) 1f else 0f, if (active) motion.defaultEffectsSpec() else motion.fastEffectsSpec(), label = "dropSlotHighlight")
+    val scale by animateFloatAsState(if (active) SLOT_ACTIVE_SCALE else 1f, motion.fastSpatialSpec(), label = "dropSlotScale")
+    val content by animateColorAsState(if (active) colors.onPrimaryContainer else colors.onSurface, motion.defaultEffectsSpec(), label = "dropSlotContent")
+    val (icon, label) = when (action) {
+        DragAction.Hide -> R.drawable.ic_huge_view_off to R.string.menu_hide
+        DragAction.AppInfo -> R.drawable.ic_huge_app_info to R.string.menu_app_info
+        DragAction.Uninstall -> R.drawable.ic_huge_delete to R.string.menu_uninstall
+    }
+    Box(
+        modifier
+            .height(SLOT_HEIGHT)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .glassSurface(commonSpec(CommonOpacity.menu), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 置ける位置の強い色（形は枠そのもの。色が無くても大きさで分かる）
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = highlight }.background(colors.primaryContainer, shape))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.labelMedium,
+                color = content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = Spacing.s),
+            )
+        }
+    }
+}

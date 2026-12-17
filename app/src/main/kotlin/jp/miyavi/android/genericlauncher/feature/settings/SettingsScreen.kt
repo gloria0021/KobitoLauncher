@@ -184,6 +184,19 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             section(R.string.section_look)
+            // ガラスとぼかしは壁紙の絵が要る。使えないときは、設定を動かしても変わらない理由と直し方をここで出す
+            when {
+                !filesGranted -> item {
+                    PermissionRow(stringResource(R.string.glass_needs_wallpaper_title), stringResource(R.string.wallpaper_permission_summary), false, null) {
+                        context.startActivity(
+                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }
+                (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.LiveWallpaper -> item { Note(stringResource(R.string.wallpaper_live)) }
+                (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.ReadFailed -> item { Note(stringResource(R.string.wallpaper_failed)) }
+                powerSave -> item { Note(stringResource(R.string.glass_power_save)) }
+            }
             item {
                 Choice(
                     stringResource(R.string.glass_kind),
@@ -207,6 +220,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
             item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
             item { SwitchRow(stringResource(R.string.show_label), null, s.home.showLabel) { commit(s.copy(home = s.home.copy(showLabel = it))) } }
+            item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
 
             section(R.string.section_dock)
             item { SurfacePreview(wallpaper, powerSave, s, s.dockSurface, isDock = true) }

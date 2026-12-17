@@ -126,6 +126,8 @@ interface LauncherActions {
     fun startShortcut(packageName: String, id: String, bounds: Rect): Boolean
     fun openAppInfo(entry: AppEntry, bounds: Rect)
     fun uninstall(packageName: String)
+    /** ウィジェット側の設定画面を開く（あとから設定し直せるウィジェット）。 */
+    fun reconfigureWidget(appWidgetId: Int)
     fun openWallpaperPicker()
     fun openSettings()
     fun addWidget(info: AppWidgetProviderInfo, cellWidthPx: Float, cellHeightPx: Float, page: Int)
@@ -193,13 +195,26 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             fastScale = { motion.fastSpatialSpec() },
             animationsRemoved = { removed },
             commit = { item, origin, target ->
-                val s = stateRef.value.settings
-                val next = DropRules.apply(layoutRef.value, item, origin, target, s.columns, s.rows)
-                if (next == null) false else {
-                    optimistic = GridPlacement.trimEmptyPages(next)
-                    viewModel.updateLayout { DropRules.apply(it, item, origin, target, s.columns, s.rows) ?: it }
-                    viewModel.pinShortcutIfNeeded(item)
-                    true
+                if (target is DropTarget.Action) {
+                    // 上端の置き場: 配置は変えずに、そのアプリへの操作だけ行う
+                    val entry = (item as? AppItem)?.let { stateRef.value.app(it.app) }
+                    if (entry == null) false else {
+                        when (target.action) {
+                            DragAction.Hide -> viewModel.hide(AppKey(entry.component.packageName, entry.component.className))
+                            DragAction.AppInfo -> actions.openAppInfo(entry, geometry.actionTargets[DragAction.AppInfo] ?: Rect.Zero)
+                            DragAction.Uninstall -> actions.uninstall(entry.component.packageName)
+                        }
+                        true
+                    }
+                } else {
+                    val s = stateRef.value.settings
+                    val next = DropRules.apply(layoutRef.value, item, origin, target, s.columns, s.rows)
+                    if (next == null) false else {
+                        optimistic = GridPlacement.trimEmptyPages(next)
+                        viewModel.updateLayout { DropRules.apply(it, item, origin, target, s.columns, s.rows) ?: it }
+                        viewModel.pinShortcutIfNeeded(item)
+                        true
+                    }
                 }
             },
             onLeaveFolder = {
@@ -436,8 +451,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         startItemDrag(item, entry, DragOrigin.Dock(index), bounds, pointer, withMenu = item !is FolderItem)
                     },
                 )
-                Spacer(Modifier.height(Dimens.searchPillToDock))
-                SearchPill(onClick = { drawer.open(focus = true) }, modifier = Modifier.padding(horizontal = Dimens.screenHorizontal))
+                if (settings.showSearchPill) {
+                    Spacer(Modifier.height(Dimens.searchPillToDock))
+                    SearchPill(onClick = { drawer.open(focus = true) }, modifier = Modifier.padding(horizontal = Dimens.screenHorizontal))
+                }
                 Spacer(Modifier.height(Spacing.s))
             }
 
@@ -534,7 +551,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onHide = { key -> viewModel.hide(key); dismissMenu() },
                     onLockToggle = { viewModel.setLocked(!settings.layoutLocked); dismissMenu() },
                     onWidgets = { dismissMenu(); showPicker = true },
-                    onGlassPlate = { item, on -> viewModel.setWidgetGlass(item.id, on) },
+                    onWidgetSettings = { item -> dismissMenu(); actions.reconfigureWidget(item.appWidgetId) },
                     onResize = { item -> dismissMenu(); resizing = item.id },
                     onShortcutDrag = { info, bounds, pointer ->
                         val item = ShortcutItem(layoutRef.value.nextId, info.`package`, info.id, 0L)
@@ -543,6 +560,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     },
                 )
             }
+
+            // アプリ一覧から持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）
+            DragActionBar(
+                drag = drag,
+                entry = (drag.item as? AppItem)?.let { state.app(it.app) },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
 
             // ドラッグ中の項目（いちばん上の層）
             drag.item?.let { item ->
@@ -779,7 +803,7 @@ private fun MenuOverlay(
     onHide: (AppKey) -> Unit,
     onLockToggle: () -> Unit,
     onWidgets: () -> Unit,
-    onGlassPlate: (WidgetItem, Boolean) -> Unit,
+    onWidgetSettings: (WidgetItem) -> Unit,
     onResize: (WidgetItem) -> Unit,
     onShortcutDrag: (android.content.pm.ShortcutInfo, Rect, Offset) -> Unit,
 ) {
@@ -799,9 +823,7 @@ private fun MenuOverlay(
                     add(MenuAction(R.drawable.ic_huge_view_off, stringResource(R.string.menu_hide)) {
                         onHide(AppKey(entry.component.packageName, entry.component.className))
                     })
-                    val system = entry.info.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 &&
-                        entry.info.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0
-                    if (!system) add(MenuAction(R.drawable.ic_huge_delete, stringResource(R.string.menu_uninstall)) { onDismiss(); actions.uninstall(entry.component.packageName) })
+                    if (entry.isUninstallable()) add(MenuAction(R.drawable.ic_huge_delete, stringResource(R.string.menu_uninstall)) { onDismiss(); actions.uninstall(entry.component.packageName) })
                 }
             }
             GlassMenu(
@@ -825,9 +847,11 @@ private fun MenuOverlay(
             GlassMenu(anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = list)
         }
         is MenuRequest.Widget -> {
+            // ウィジェット側の設定画面（configure を持つものだけ。Pixel のランチャーと同じくランチャーの長押しから開く）
+            val configurable = remember(request.item.appWidgetId) { context.launcherApp.widgets.info(request.item.appWidgetId)?.configure != null }
             val list = buildList {
+                if (configurable) add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_widget_settings)) { onWidgetSettings(request.item) })
                 if (LayoutLock.allows(locked, LayoutLock.Action.Resize)) add(MenuAction(R.drawable.ic_huge_resize, stringResource(R.string.menu_resize)) { onResize(request.item) })
-                add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_glass_plate), toggle = request.item.glassPlate) { onGlassPlate(request.item, !request.item.glassPlate) })
                 if (LayoutLock.allows(locked, LayoutLock.Action.Remove)) add(MenuAction(R.drawable.ic_huge_delete, stringResource(R.string.menu_remove_widget)) { onRemove(request.item) })
             }
             GlassMenu(anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = list)

@@ -60,7 +60,8 @@ object DropRules {
                 }
                 FolderRules.replace(next, target.targetId, merged)
             }
-            is DropTarget.FolderSlot, DropTarget.Invalid -> null
+            // 上端の置き場は配置を変えない（HomeScreen の commit で扱う）
+            is DropTarget.FolderSlot, is DropTarget.Action, DropTarget.Invalid -> null
         }
     }
 }

@@ -135,6 +135,11 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         runCatching { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName"))) }
     }
 
+    override fun reconfigureWidget(appWidgetId: Int) {
+        // 置いた後の設定し直しなので、結果は待たない（取り消してもウィジェットはそのまま）
+        runCatching { launcherApp.widgets.host.startAppWidgetConfigureActivityForResult(this, appWidgetId, 0, REQUEST_RECONFIGURE, null) }
+    }
+
     override fun openWallpaperPicker() {
         runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null)) }
     }
@@ -220,5 +225,6 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     private companion object {
         const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
         const val REQUEST_CONFIGURE = 41
+        const val REQUEST_RECONFIGURE = 42
     }
 }

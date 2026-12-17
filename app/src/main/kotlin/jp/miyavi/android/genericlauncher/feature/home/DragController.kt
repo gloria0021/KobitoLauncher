@@ -37,6 +37,8 @@ class HomeGeometry {
     var cols by mutableStateOf(4)
     var rows by mutableStateOf(6)
     var dockSize by mutableStateOf(4)
+    /** アプリ一覧から持ち上げたときの上端の置き場（出ていなければ空）。 */
+    var actionTargets by mutableStateOf<Map<DragAction, Rect>>(emptyMap())
     /** 開いているフォルダの中の格子（並べ替え用）。閉じていれば null。 */
     var folder by mutableStateOf<FolderGeometry?>(null)
 
@@ -96,7 +98,12 @@ sealed interface DragOrigin {
     data object Menu : DragOrigin
 }
 
+/** 上端の置き場で行うこと。 */
+enum class DragAction { Hide, AppInfo, Uninstall }
+
 sealed interface DropTarget {
+    /** 上端の置き場（隠す・アプリ情報・アンインストール）。 */
+    data class Action(val action: DragAction) : DropTarget
     data class Grid(val page: Int, val cell: Cell, val displaced: Map<Long, Cell>) : DropTarget
     data class DockSlot(val index: Int) : DropTarget
     /** 重ねてフォルダを作る・入れる。 */
@@ -198,6 +205,11 @@ class DragController(
 
     private fun updateTarget(current: HomeItem, pointer: Offset) {
         val g = geometry
+        g.actionTargets.entries.firstOrNull { it.value.contains(pointer) }?.let {
+            cancelHover()
+            target = DropTarget.Action(it.key)
+            return
+        }
         val fromFolder = origin as? DragOrigin.Folder
         val folder = g.folder
         if (fromFolder != null && folder != null && folder.folderId == fromFolder.folderId) {

@@ -80,7 +80,9 @@ fun WidgetFrame(
             .fillMaxSize()
             .padding(Spacing.xs)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
-            .then(if (item.glassPlate) Modifier.glassSurface(commonSpec(CommonOpacity.widgetPlate, GlassSource.WallpaperOnly), shape) else Modifier),
+            // ガラスの台は常に敷く（マスター指定 2026-12-18）。不透明なウィジェットは台を覆うのでそのまま見え、
+            // 背景が半透明なウィジェットだけ後ろの壁紙がガラス／ぼかしで透ける
+            .glassSurface(commonSpec(CommonOpacity.widgetPlate, GlassSource.WallpaperOnly), shape),
     ) {
         AndroidView(
             factory = { ctx -> host.createView(ctx, item.appWidgetId) ?: android.view.View(ctx) },

@@ -152,10 +152,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLocked(locked: Boolean) = updateSettings { it.copy(layoutLocked = locked) }
 
-    fun setWidgetGlass(id: Long, on: Boolean) = updateLayout { layout ->
-        layout.copy(pages = layout.pages.map { p -> p.copy(items = p.items.map { if (it.id == id && it is WidgetItem) it.copy(glassPlate = on) else it }) })
-    }
-
     fun resizeWidget(id: Long, cell: Cell, span: Span) = updateLayout { layout ->
         layout.copy(pages = layout.pages.map { p ->
             val item = p.items.firstOrNull { it.id == id } as? WidgetItem ?: return@map p

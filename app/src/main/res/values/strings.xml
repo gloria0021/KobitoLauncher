@@ -26,7 +26,7 @@
     <string name="menu_unlock">配置のロックを外す</string>
     <string name="menu_settings">ランチャーの設定</string>
     <string name="menu_remove_widget">削除</string>
-    <string name="menu_glass_plate">ガラスの台</string>
+    <string name="menu_widget_settings">ウィジェットの設定</string>
     <string name="menu_resize">大きさを変える</string>
     <string name="shortcut_disabled">このショートカットは使えません</string>
 
@@ -71,9 +71,13 @@
     <string name="icon_scale">アイコンの大きさ</string>
     <string name="label_scale">名前の大きさ</string>
     <string name="show_label">名前を表示</string>
+    <string name="show_search_pill">検索欄を表示</string>
+    <string name="show_search_pill_summary">ドックの下の検索欄。消しても、アプリ一覧の上の検索欄は使えます</string>
     <string name="scale_capped">セルに入る大きさで止めています</string>
     <string name="preview">見本</string>
 
+    <string name="glass_needs_wallpaper_title">ガラスとぼかしを使うには許可が要ります</string>
+    <string name="glass_power_save">省電力モードのため、ガラスは半透明の面で表示しています</string>
     <string name="wallpaper_permission_title">壁紙もガラスで透かす</string>
     <string name="wallpaper_permission_summary">ランチャーが壁紙を読んで描くには「全ファイルへのアクセス」の許可が要ります。読むのは壁紙だけです。許可しなくても、ほかの機能はすべて使えます。</string>
     <string name="wallpaper_permission_granted">許可されています</string>

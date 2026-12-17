@@ -53,6 +53,7 @@ data class WidgetItem(
     val provider: String,
     override val cell: Cell,
     override val span: Span,
+    /** 使っていない（台は常に敷く。2026-12-18）。古い保存・バックアップを読めるように残す。 */
     val glassPlate: Boolean = true,
 ) : HomeItem {
     override fun moved(to: Cell) = copy(cell = to)
@@ -139,6 +140,8 @@ data class LauncherSettings(
     val wallpaperDim: Int = 0,
     val wallpaperBlur: Int = 0,
     val dimOnlyInDark: Boolean = false,
+    /** ホームのドックの下の検索欄（マスター指定 2026-12-18）。 */
+    val showSearchPill: Boolean = true,
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {
