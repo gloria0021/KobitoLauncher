@@ -95,6 +95,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.glassSource
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
 import jp.miyavi.android.genericlauncher.core.designsystem.rememberDetentFeedback
 import jp.miyavi.android.genericlauncher.core.designsystem.toSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.withToggleHaptics
 import jp.miyavi.android.genericlauncher.core.gestures.LauncherGestureService
 import jp.miyavi.android.genericlauncher.core.model.AppKey
@@ -443,7 +444,7 @@ private fun SurfacePreview(wallpaper: WallpaperState, powerSave: Boolean, settin
                     .padding(horizontal = if (isDock) Spacing.l else 0.dp, vertical = if (isDock) Spacing.l else 0.dp)
                     .fillMaxWidth()
                     .height(if (isDock) 72.dp else 110.dp)
-                    .glassSurface(style.toSpec(), surfaceShape),
+                    .glassSurface(if (isDock) style.toSpec() else style.toDrawerSpec(), surfaceShape),
             ) {
                 Row(Modifier.fillMaxSize().padding(horizontal = Spacing.l), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     repeat(4) {

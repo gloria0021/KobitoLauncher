@@ -93,6 +93,13 @@ data class SurfaceSpec(
 /** ドック・アプリ一覧の個別の設定から（FR-039）。 */
 fun SurfaceStyle.toSpec(): SurfaceSpec = SurfaceSpec(kind, strength, opacity / 100f)
 
+/**
+ * アプリ一覧のシート。ガラスはぼかさないので、後ろのホームのアイコンがくっきり映って一覧のアイコンと二重に見える
+ * （マスター指摘 2026-12-18）。ガラスのときは壁紙だけを映し、ぼかしのときはアイコンもぼけて溶けるので壁紙＋ページのまま。
+ */
+fun SurfaceStyle.toDrawerSpec(): SurfaceSpec =
+    toSpec().let { if (kind == SurfaceKind.Glass) it.copy(source = GlassSource.WallpaperOnly) else it }
+
 /** 共通の設定（透かし方・強さ）と、面ごとの固定の不透明度から。 */
 @Composable
 fun commonSpec(opacity: SurfaceOpacity, source: GlassSource = GlassSource.All): SurfaceSpec {

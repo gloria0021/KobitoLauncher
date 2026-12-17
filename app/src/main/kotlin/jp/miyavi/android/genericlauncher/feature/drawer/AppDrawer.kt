@@ -88,7 +88,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.genericlauncher.core.designsystem.SHEET_OPEN_THRESHOLD
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
-import jp.miyavi.android.genericlauncher.core.designsystem.toSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
 import jp.miyavi.android.genericlauncher.core.icons.IconSpec
 import jp.miyavi.android.genericlauncher.core.search.SearchMatcher
 import jp.miyavi.android.genericlauncher.feature.home.HomeUiState
@@ -261,7 +261,7 @@ fun AppDrawerSheet(
     Column(
         modifier
             .fillMaxSize()
-            .glassSurface(surface.toSpec(), shape)
+            .glassSurface(surface.toDrawerSpec(), shape)
             .statusBarsPadding(),
     ) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
