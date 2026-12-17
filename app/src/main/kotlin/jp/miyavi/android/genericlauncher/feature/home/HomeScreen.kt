@@ -110,7 +110,7 @@ import jp.miyavi.android.genericlauncher.feature.drawer.AppDrawerSheet
 import jp.miyavi.android.genericlauncher.feature.drawer.DrawerController
 import jp.miyavi.android.genericlauncher.feature.folders.FolderSheet
 import jp.miyavi.android.genericlauncher.feature.widgets.WidgetFrame
-import jp.miyavi.android.genericlauncher.feature.widgets.WidgetPicker
+import jp.miyavi.android.genericlauncher.feature.widgets.WidgetPickerSheet
 import jp.miyavi.android.genericlauncher.feature.widgets.minSpanFor
 import jp.miyavi.android.genericlauncher.launcherApp
 import kotlinx.coroutines.CancellationException
@@ -576,6 +576,22 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
             }
 
+            // ウィジェットを選ぶシート（ガラスの環境の中に置く）
+            if (showPicker) {
+                WidgetPickerSheet(
+                    cellWidthPx = geometry.cellSize.width,
+                    cellHeightPx = geometry.cellSize.height,
+                    cols = settings.columns,
+                    rows = settings.rows,
+                    iconSpec = iconSpec,
+                    onPick = { info ->
+                        showPicker = false
+                        actions.addWidget(info, geometry.cellSize.width, geometry.cellSize.height, pager.currentPage)
+                    },
+                    onDismiss = { showPicker = false },
+                )
+            }
+
             // アプリ一覧から持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）
             DragActionBar(
                 drag = drag,
@@ -590,15 +606,6 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    if (showPicker) {
-        WidgetPicker(
-            onPick = { info ->
-                showPicker = false
-                actions.addWidget(info, geometry.cellSize.width, geometry.cellSize.height, pager.currentPage)
-            },
-            onDismiss = { showPicker = false },
-        )
-    }
 }
 
 /** 1 つの要素の描画（ホームとドックで共通）。 */

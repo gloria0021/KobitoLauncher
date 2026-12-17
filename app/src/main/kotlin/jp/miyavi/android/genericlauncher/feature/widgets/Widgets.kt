@@ -3,48 +3,27 @@ package jp.miyavi.android.genericlauncher.feature.widgets
 import android.appwidget.AppWidgetProviderInfo
 import android.os.Bundle
 import android.util.SizeF
-import androidx.compose.foundation.Image
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.drawable.toBitmap
 import jp.miyavi.android.genericlauncher.R
 import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.genericlauncher.core.designsystem.GlassSource
@@ -52,10 +31,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
 import jp.miyavi.android.genericlauncher.core.model.WidgetItem
-import jp.miyavi.android.genericlauncher.core.widgets.WidgetProviderGroup
 import jp.miyavi.android.genericlauncher.launcherApp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
 /** システムのウィジェットの角丸に合わせる。 */
@@ -131,61 +107,3 @@ fun minSpanFor(info: AppWidgetProviderInfo?, cellWidthPx: Float, cellHeightPx: F
     val minH = if (info.minResizeHeight > 0) info.minResizeHeight else info.minHeight
     return ceil(minW / cellWidthPx).toInt().coerceAtLeast(1) to ceil(minH / cellHeightPx).toInt().coerceAtLeast(1)
 }
-
-/** ウィジェットを選ぶシート（FR-020）。アプリごとにまとめる。 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val groups by produceState<List<WidgetProviderGroup>>(emptyList()) {
-        value = withContext(Dispatchers.IO) { context.launcherApp.widgets.providerGroups() }
-    }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            stringResource(R.string.widget_picker_title),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = Spacing.xl, vertical = Spacing.s),
-        )
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            groups.forEach { group ->
-                item(key = "h:${group.packageName}") {
-                    Text(
-                        group.appLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = Spacing.xl, top = Spacing.l, bottom = Spacing.xs),
-                    )
-                }
-                items(group.providers, key = { it.provider.flattenToString() }) { info -> ProviderRow(info) { onPick(info) } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProviderRow(info: AppWidgetProviderInfo, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val dpi = context.resources.displayMetrics.densityDpi
-    val preview by produceState<ImageBitmap?>(null, info) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { (info.loadPreviewImage(context, dpi) ?: info.loadIcon(context, dpi))?.toBitmap(maxW(info), maxH(info))?.asImageBitmap() }.getOrNull()
-        }
-    }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick).padding(horizontal = Spacing.xl, vertical = Spacing.s),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
-    ) {
-        Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-            preview?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(info.loadLabel(context.packageManager), style = MaterialTheme.typography.bodyLarge)
-            val (w, h) = (if (info.targetCellWidth > 0) info.targetCellWidth else 0) to (if (info.targetCellHeight > 0) info.targetCellHeight else 0)
-            if (w > 0 && h > 0) Text("$w × $h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-private fun maxW(info: AppWidgetProviderInfo) = 288
-private fun maxH(info: AppWidgetProviderInfo) = 288

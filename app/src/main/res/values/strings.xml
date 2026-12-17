@@ -34,6 +34,12 @@
     <string name="default_home_action">設定する</string>
 
     <string name="widget_picker_title">ウィジェット</string>
+    <string name="widget_search_hint">ウィジェットやアプリを検索</string>
+    <string name="widget_search_empty">「%s」に合うウィジェットはありません</string>
+    <string name="widget_count">%d 個</string>
+    <string name="widget_count_filtered">%1$d / %2$d 個</string>
+    <string name="widget_size">%1$d × %2$d</string>
+    <string name="widget_app_expand">%s のウィジェット</string>
     <string name="widget_no_space">このページに空きがないため、新しいページに置きました</string>
 
     <string name="pin_title">ホーム画面に追加</string>

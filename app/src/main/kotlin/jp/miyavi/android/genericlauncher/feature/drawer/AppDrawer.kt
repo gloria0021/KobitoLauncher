@@ -372,7 +372,14 @@ private fun DrawerTile(
 
 /** 検索欄。入力中は縁を同系色の色相を回すグラデーションにする（AGENTS.md 2.2）。 */
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit, focus: FocusRequester, onSubmit: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    focus: FocusRequester,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+    hint: String = stringResource(R.string.search_hint),
+) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     val lifted = remember(colors.primary) { hueShift(colors.primary, 40f) }
@@ -403,7 +410,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, focus: FocusRe
             ) {
                 Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.onSurfaceVariant)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(R.string.search_hint), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    if (query.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     inner()
                 }
             }
