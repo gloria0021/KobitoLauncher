@@ -461,7 +461,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onLaunch = { entry, bounds -> actions.launchApp(entry, bounds) },
                     onLongPress = { entry, bounds, pointer ->
                         val item = viewModel.newLeafFromApp(entry, layoutRef.value.nextId)
-                        startItemDrag(item, entry, DragOrigin.Drawer, bounds, pointer)
+                        // アプリ一覧の長押しはドラッグだけ（メニューを出さない。マスター指定 2026-12-18）
+                        startItemDrag(item, entry, DragOrigin.Drawer, bounds, pointer, withMenu = false)
                     },
                     onWebSearch = actions.webSearch,
                 )
