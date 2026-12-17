@@ -9,9 +9,11 @@
 Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack Compose ＋ Material 3 Expressive で新しく作る（Launcher3 は使わない）。中身は次のとおり。
 
 - ホーム（ページ・格子・ドック・検索のピル）、アプリ一覧のシート、ウィジェット、非表示、通知の件数
+- アプリのショートカット（ホーム画面への追加・長押しのアプリ別の項目）、配置のロック、バックアップと復元
+- M3 Expressive のばねで指に付いて動く、120Hz で落ちない動きと、場面を決めた触感（憲章 1.1.0 の I）
 - ガラスとぼかしは Haze で作る。壁紙は全ファイルへのアクセスで読んで自分のウィンドウに描き、Haze の透かす元にする（案 A）。壁紙を描けないとき・省電力モードのときは、テーマ色の半透明の面に切り替える
 
-技術の判断は [research.md](research.md)（R1〜R13）。
+技術の判断は [research.md](research.md)（R1〜R17）。
 
 ## Technical Context
 
@@ -52,7 +54,7 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 
 | 原則 | 判定 | 根拠 |
 |---|---|---|
-| I. 即応（NON-NEGOTIABLE） | ✅ | アイコンはキャッシュから先に出す（R5）。壁紙の読み込みは裏で行い、終わるまでは代わりの面で表示を止めない（R1）。ドラッグとページ送りの値は `graphicsLayer` のラムダで読む（R11）。SC-001・002 は Macrobenchmark で測る（R13） |
+| I. 即応・バターのような動き・触感（NON-NEGOTIABLE） | ✅ | 速さを引き継ぐばね・120Hz の守り方・Baseline Profile（R14）、触感の部品（R15）。アイコンはキャッシュから先に出す（R5）。壁紙の読み込みは裏で行い、終わるまでは代わりの面で表示を止めない（R1）。ドラッグとページ送りの値は `graphicsLayer` のラムダで読む（R11）。SC-001・002 は Macrobenchmark で測る（R13） |
 | II. M3 Expressive ＋ AI Era | ✅ | 細則は本プロジェクトの `AGENTS.md`（この plan で作成）。UI のアイコンは Hugeicons Stroke Rounded。アプリのアイコンはアプリのまま（spec の Clarifications） |
 | III. 本物の透け方 | ✅ | 壁紙を自前で描いて Haze の透かす元にし、位置は 1 つの値から配る（R1〜R3）。代わりの面への切り替え条件を決めた（R3・data-model の GlassMode）。リフレクションは使わない |
 | IV. 端末の中で完結 | ✅（許可 2 つを下の表で説明） | 保存は端末の中だけ。通知は件数だけを持つ（R8）。`INTERNET` 無し。Google での検索は Google アプリに言葉を渡すだけ（R6） |
@@ -105,14 +107,15 @@ app/
     │   │   ├── LauncherActivity.kt          # HOME。ホームとアプリ一覧のシート
     │   │   ├── SettingsActivity.kt
     │   │   ├── core/
-    │   │   │   ├── designsystem/            # Theme.kt・Glass.kt・Spacing.kt・Shapes.kt・Badge.kt
+    │   │   │   ├── designsystem/            # Theme.kt・Glass.kt・Spacing.kt・Shapes.kt・Badge.kt・Motion.kt・Haptics.kt
     │   │   │   ├── apps/                    # AppRepository（LauncherApps）・AppEntry
     │   │   │   ├── icons/                   # IconRenderer（形・テーマ）・IconCache
     │   │   │   ├── wallpaper/               # WallpaperSource・WallpaperState・壁紙の位置
     │   │   │   ├── search/                  # SearchMatcher（R6）
     │   │   │   ├── badges/                  # BadgeListenerService・BadgeCounter（R8）
     │   │   │   ├── widgets/                 # LauncherWidgetHost（R7）
-    │   │   │   └── store/                   # LayoutStore・HiddenAppsStore・SettingsStore（R10）
+    │   │   │   ├── shortcuts/               # ShortcutRepository・PinRequestActivity（R16）
+    │   │   │   └── store/                   # LayoutStore・HiddenAppsStore・SettingsStore・BackupCodec（R10・R17）
     │   │   └── feature/
     │   │       ├── home/                    # Workspace・GridLayout・Dock・SearchPill・DragController・GridPlacement
     │   │       ├── drawer/                  # AppDrawerSheet・検索結果
@@ -125,6 +128,8 @@ app/
         ├── SearchMatcherTest.kt
         ├── BadgeCounterTest.kt
         ├── WallpaperStateTest.kt
+        ├── BackupCodecTest.kt
+        ├── LayoutLockTest.kt
         └── screenshots/                     # Roborazzi
 benchmark/
 └── src/main/kotlin/…/HomeBenchmark.kt       # ホームへ戻る時間・フレームの遅れ
@@ -136,12 +141,14 @@ benchmark/
 
 1. **スパイク**: S1（壁紙の切り取りの一致）、S2（ウィジェットが Haze の透かす元に入るか）。結果で research と spec を直す
 2. **土台**: Gradle、テーマ、`Glass.kt`、保存、`AppRepository`
-3. **US1**（MVP）: ホーム・ドック・検索のピル・アプリ一覧・ドラッグ・既定のホーム
+3. **US1 ＋ US6**（MVP）: ホーム・ドック・検索のピル・アプリ一覧・ドラッグ・既定のホームを、最初から動きと触感の決まりで作る（後から足さない）
 4. **US2**: 壁紙の描画とガラス、代わりの面、設定
 5. **US5**: 件数
 6. **US3**: ウィジェット
 7. **US4**: 非表示
-8. **仕上げ**: 計測（SC-001・002）、見た目の比較、quickstart の表
+8. **US7**: ピン留めとアプリ別の項目
+9. **US8**: ロックとバックアップ
+10. **仕上げ**: 計測（SC-001・002）と Baseline Profile、見た目の比較、quickstart の表
 
 ## Complexity Tracking
 

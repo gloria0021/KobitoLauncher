@@ -151,3 +151,45 @@
     - フレームの遅れ（`FrameTimingMetric`。ページ送り・アプリ一覧の開閉・スクロール）
   - 電池は 1 日の実機運用で、Pixel の電池の画面で比べる。
 - **理由**: SC を数字で確かめるための最小の道具。
+
+## R14. 動きと触感（FR-041〜047、憲章 I）
+
+- **決めたこと**:
+  - 動きは `MotionScheme.expressive()` のトークンだけを使う。
+    - 位置・大きさ・形は spatial（`fast` / `default`）。シートの開閉とセルへの吸い込みは `defaultSpatialSpec()`、持ち上げは `fastSpatialSpec()`。
+    - 色・不透明度は effects（弾ませない）。
+    - 画面全体が動くもの（ページ送りの止まり方）は弾ませない。
+  - 指で動かすもの（シート・ページ・ドラッグ）は `Animatable` を指に `snapTo` で付け、離したら `VelocityTracker` の速さを `animateTo(initialVelocity = …)` に渡す。動いている途中でつかんだら `stop()` してその位置から続ける（FR-042）。
+  - ホームのアイコンは、開くアプリの起点として `ActivityOptions.makeScaleUpAnimation`（押したアイコンの位置と大きさ）を渡す（FR-043）。
+  - 120Hz に乗せるため、次のことを守る。
+    - 毎フレームの値は `graphicsLayer {}` / `Modifier.offset {}` のラムダで読む。
+    - ドラッグ中はほかのアイコンの移動も `graphicsLayer` で行い、格子の配置そのものは離したときに 1 回だけ確定する。
+    - ガラスの面はぼかしの計算の解像度を落とせる設定を Haze に渡し、強さ 10 で計測して決める（R13）。
+    - アイコンの絵はキャッシュ済みの `ImageBitmap` を描くだけにし、動きの間に作らない。
+  - 「アニメーションを削除」は `Settings.Global.ANIMATOR_DURATION_SCALE` が 0 かどうかで見て、移動の動きを省く（FR-047）。
+  - Baseline Profile を `benchmark` モジュールで作り、最初の動きのコンパイル待ちでフレームを落とさないようにする。
+- **理由**: SumahoClaw の AGENTS.md 2.8 で積んだ作法をそのまま使える。速さの引き継ぎは `Animatable` で公開 API の範囲で完結する。
+- **比べた案**: `tween` の固定時間（途中で向きを変えると速さが途切れる）、`AnchoredDraggable` のシート（使えるが、ぼかしの割合を同じ値から配るため自前の `Animatable` にする。実装時に `AnchoredDraggable` で足りるなら置き換えてよい）。
+
+## R15. 触感（FR-045・046）
+
+- **決めたこと**: SumahoClaw の `core/designsystem/Haptics.kt` と同じ形で、`LocalLauncherHaptics` の意味の名前（`grab()`・`drop()`・`reject()`・`threshold()`・`detent()`・`toggle()`）から `HapticFeedbackType`（`LongPress`・`GestureEnd`・`Reject`・`GestureThresholdActivate`・`SegmentTick`・`ToggleOn/Off`）を鳴らす。画面から `LocalHapticFeedback` を直接呼ばない。種類ごとの設定で切る。波形は作らない。
+- **理由**: 端末の定義に任せれば Pixel の他の画面と同じ手触りになり、「タッチ時のバイブレーション」の設定にも自動で従う。
+- **比べた案**: `Vibrator` で波形を作る（端末ごとに手触りが変わり、設定にも従わない）。
+
+## R16. ピン留めとアプリ別の項目（FR-048〜051）
+
+- **決めたこと**:
+  - `LauncherApps.ACTION_CONFIRM_PIN_SHORTCUT` と `ACTION_CONFIRM_PIN_APPWIDGET` を受ける透明な Activity を置く。`LauncherApps.getPinItemRequest(intent)` で中身を取り、確認の後に `accept()` して空きに置く。
+  - アプリ別の項目は `LauncherApps.getShortcuts(ShortcutQuery)`（動的・マニフェスト・ピン留め）で取り、`startShortcut` で開く。ホームのピン留めの一覧は `pinShortcuts` で保つ。
+  - 変化は `LauncherApps.Callback.onShortcutsChanged` で受ける。
+  - これらは既定のホームアプリ（`ROLE_HOME`）であるときだけ使える。既定でないときは項目を出さない。
+- **理由**: Launcher3 と同じ公開 API。受け付けないと Chrome などの `requestPinShortcut` が失敗する。
+
+## R17. バックアップと配置のロック（FR-052〜055）
+
+- **決めたこと**:
+  - 書き出しと読み込みは Storage Access Framework（`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`、`application/json`）。中身は data-model の Backup。通信しない。
+  - 読み込みは、先に全体を解析して検証し、成功したときだけ 3 つの保存先を順に置き換える（途中で失敗したら置き換え前の写しへ戻す）。
+  - ロックは `LauncherSettings.layoutLocked`。ドラッグの開始の判定と、メニューの項目の出し分けの 2 か所で見る。
+- **理由**: Zen のバックアップと同じ形で、許可が要らない。

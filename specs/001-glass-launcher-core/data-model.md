@@ -25,9 +25,11 @@
 - **AppItem**: `component`（パッケージ名＋クラス名）、`user`（ユーザーの番号）、`cell`（列・行）。大きさは 1×1 固定。
 - **WidgetItem**: `appWidgetId`、`provider`（コンポーネント名）、`cell`（列・行）、`span`（幅・高さ）、`glassPlate`（Boolean、既定 true。FR-022）。`span` は提供元の最小と最大の範囲に収める。
 
+- **ShortcutItem**: `packageName`、`shortcutId`、`user`、`cell`。名前と絵は毎回 `LauncherApps` から取る（FR-048〜051）。ドックにも置ける
+
 ### DockSlot
 
-- `component`、`user`。名前は出さない（FR-003）。
+- AppItem か ShortcutItem（位置はドックの番号）。名前の表示は設定に従う（FR-038）。
 
 ### HiddenApps（非表示の一覧）
 
@@ -45,6 +47,8 @@
 | `home` | ItemAppearance（下）＋ `columns` 4〜6・`rows` 6〜8 | アイコン 100%・名前 100%・名前あり・4 × 6 |
 | `dock` | ItemAppearance ＋ `size` 4〜6 | アイコン 100%・名前 100%・名前なし・4 |
 | `dockSurface` | SurfaceStyle（下。`kind` に `None` を許す） | ガラス・強さ 6・角丸 28dp・不透明度 20% |
+| `layoutLocked` | Boolean（FR-052） | false |
+| `haptics` | 種類ごとの Boolean（つかむ・置く・境・目盛り・スイッチ。FR-046） | すべて true |
 | `drawerSurface` | SurfaceStyle（`None` は許さない） | ぼかし・強さ 8・角丸 28dp・不透明度 60% |
 
 値の既定は仮。`AGENTS.md` と実機で決め、コード（`core/designsystem`）を正とする。
@@ -67,6 +71,11 @@
 | `opacity` | 0〜100%（5% 刻み）。アプリ一覧は名前が AA を割る値を選ばせないか、名前に影を付ける（FR-039） |
 
 代わりの面（FR-016）のときは `kind` によらず半透明の面にし、角丸だけを使う。`None` は代わりの面のときも面を出さない。
+
+### Backup（書き出すファイル。FR-054・055）
+
+- `format`（固定の識別子）、`version`、`exportedAt`、`layout`（HomeLayout。ウィジェットは提供元・位置・大きさだけで `appWidgetId` は含めない）、`hidden`、`settings`。
+- アプリはパッケージ名とクラス名で当て直す。無ければ飛ばす。読めない・`format` が違うファイルは何も変えずに断る。
 
 ## 毎回作るもの（保存しない）
 
@@ -113,3 +122,5 @@
 - 非表示: 非表示のアプリは一覧・ホーム・ドックに出ない。検索では前方一致の組だけに出る
 - 検索: R6 の順位と文字の揃え方
 - 件数: R8 の数え方と「99+」
+- ロック: ロック中は移動・追加・削除・大きさの変更を拒む（他のアプリからの「ホーム画面に追加」は除く）
+- バックアップ: 書き出して読み込むと同じ配置と設定に戻る。無いアプリは飛ばして数える。壊れたファイルは拒む
