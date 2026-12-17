@@ -1,0 +1,86 @@
+package jp.miyavi.android.genericlauncher
+
+import jp.miyavi.android.genericlauncher.core.model.AppItem
+import jp.miyavi.android.genericlauncher.core.model.AppKey
+import jp.miyavi.android.genericlauncher.core.model.Cell
+import jp.miyavi.android.genericlauncher.core.model.HomeLayout
+import jp.miyavi.android.genericlauncher.core.model.Page
+import jp.miyavi.android.genericlauncher.core.model.Span
+import jp.miyavi.android.genericlauncher.core.model.WidgetItem
+import jp.miyavi.android.genericlauncher.feature.home.GridPlacement
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GridPlacementTest {
+    private fun app(id: Long, x: Int, y: Int) = AppItem(id, AppKey("p$id", "c$id"), Cell(x, y))
+
+    @Test fun rejectsOverlapAndOutside() {
+        val items = listOf(app(1, 0, 0))
+        assertFalse(GridPlacement.canPlace(items, Cell(0, 0), Span(), 4, 6))
+        assertFalse(GridPlacement.canPlace(items, Cell(4, 0), Span(), 4, 6))
+        assertFalse(GridPlacement.canPlace(items, Cell(3, 5), Span(2, 1), 4, 6))
+        assertTrue(GridPlacement.canPlace(items, Cell(1, 0), Span(), 4, 6))
+        assertTrue(GridPlacement.canPlace(items, Cell(0, 0), Span(), 4, 6, ignoreId = 1))
+    }
+
+    @Test fun findsFirstEmptyForWidget() {
+        val items = listOf(app(1, 0, 0), app(2, 1, 0))
+        assertEquals(Cell(2, 0), GridPlacement.findEmpty(items, Span(2, 2), 4, 6))
+    }
+
+    @Test fun makeRoomSwapsWithOriginOnSamePage() {
+        val items = listOf(app(1, 0, 0), app(2, 1, 0))
+        assertEquals(mapOf(2L to Cell(0, 0)), GridPlacement.makeRoom(items, 1, Cell(1, 0), Span(), 4, 6, origin = Cell(0, 0)))
+    }
+
+    @Test fun makeRoomRejectsWidgetTarget() {
+        val items = listOf(WidgetItem(3, 1, "a/b", Cell(0, 0), Span(2, 2)))
+        assertNull(GridPlacement.makeRoom(items, 9, Cell(1, 1), Span(), 4, 6, origin = null))
+    }
+
+    @Test fun makeRoomFromOtherPageUsesNearestEmpty() {
+        val items = listOf(app(1, 0, 0))
+        val moved = GridPlacement.makeRoom(items, 9, Cell(0, 0), Span(), 4, 6, origin = null)
+        assertNotNull(moved)
+        assertEquals(Cell(1, 0), moved!![1])
+    }
+
+    @Test fun addToHomeCreatesNewPageWhenFull() {
+        val full = (0 until 4).flatMap { x -> (0 until 6).map { y -> app((x * 10 + y + 100).toLong(), x, y) } }
+        val layout = HomeLayout(pages = listOf(Page(1, full)))
+        val next = GridPlacement.addToHome(layout, app(5, 0, 0), 0, 4, 6)
+        assertEquals(2, next.pages.size)
+        assertEquals(Cell(0, 0), next.pages[1].items.single().cell)
+    }
+
+    @Test fun reflowMovesOverflowWithoutLosingItems() {
+        // 6×8 から 4×6 へ。右下の要素は消えずに空きか新しいページへ
+        val items = listOf(app(1, 5, 7), app(2, 0, 0), WidgetItem(3, 7, "a/b", Cell(2, 0), Span(4, 2)))
+        val layout = HomeLayout(pages = listOf(Page(1, items)), dock = listOf(app(10, 0, 0), null, null, null, null, app(11, 0, 0)))
+        val next = GridPlacement.reflow(layout, 4, 6, 4) { Span(2, 1) }
+        val all = next.allItems().map { it.id }.toSet()
+        assertEquals(setOf(1L, 2L, 3L, 10L, 11L), all)
+        next.pages.forEach { p -> p.items.forEach { assertTrue(GridPlacement.fits(it.cell, it.span, 4, 6)) } }
+        assertEquals(4, next.dock.size)
+        val widget = next.allItems().first { it.id == 3L }
+        assertEquals(Span(2, 2), widget.span)
+    }
+
+    @Test fun trimKeepsFirstPage() {
+        val layout = HomeLayout(pages = listOf(Page(1), Page(2), Page(3, listOf(app(1, 0, 0))), Page(4)))
+        assertEquals(listOf(1L, 3L), GridPlacement.trimEmptyPages(layout).pages.map { it.id })
+    }
+
+    @Test fun removePackageCleansFolders() {
+        val folder = jp.miyavi.android.genericlauncher.core.model.FolderItem(5, "f", listOf(app(1, 0, 0), app(2, 0, 0)), Cell(1, 1))
+        val layout = HomeLayout(pages = listOf(Page(1, listOf(folder))))
+        val next = GridPlacement.removePackage(layout, "p1") { null }
+        val remaining = next.pages[0].items.single()
+        assertTrue(remaining is AppItem)
+        assertEquals(Cell(1, 1), remaining.cell)
+    }
+}

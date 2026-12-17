@@ -1,0 +1,208 @@
+package jp.miyavi.android.genericlauncher.core.designsystem
+
+import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeSourceSelection
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.RefractionProfile
+import dev.chrisbanes.haze.glass.SurfaceProfile
+import dev.chrisbanes.haze.glass.hazeGlass
+import dev.chrisbanes.haze.glass.material3.material3
+import dev.chrisbanes.haze.hazeSource
+import jp.miyavi.android.genericlauncher.core.model.GlassKind
+import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
+import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
+
+// ガラスとぼかしの共通部品（AGENTS.md 2.7、research R3）。Haze の API はこのファイルの外から呼ばない。
+
+/** 透かす元のキー。壁紙とページの 2 層。 */
+const val HAZE_KEY_WALLPAPER = "wallpaper"
+const val HAZE_KEY_PAGE = "page"
+
+/** 面が透かすもの。ウィジェットの台は壁紙だけ（自分の上のウィジェットを透かさない）。 */
+enum class GlassSource { All, WallpaperOnly }
+
+/** 面の不透明度（0〜1）。ガラスとぼかしで別。 */
+data class SurfaceOpacity(val glass: Float, val blur: Float)
+
+/** 共通の設定に従う面の固定の不透明度（AGENTS.md 2.7）。 */
+object CommonOpacity {
+    val searchPill = SurfaceOpacity(glass = 0.5f, blur = 0.4f)
+    val menu = SurfaceOpacity(glass = 0.8f, blur = 0.8f)
+    val widgetPlate = SurfaceOpacity(glass = 0.2f, blur = 0.2f)
+    val settingsSheet = SurfaceOpacity(glass = 0.9f, blur = 0.3f)
+    val folder = SurfaceOpacity(glass = 0.5f, blur = 0.4f)
+}
+
+/** 代わりの面の不透明度（壁紙が使えない・省電力モード・強さ 0）。 */
+const val FALLBACK_OPACITY = 0.85f
+
+/** 色味（SumahoClaw 2.10 と同じ）: primary の色相で彩度 50%、scrim を 30% 混ぜ、surface の上に 20%。 */
+private const val TINT_SATURATION = 0.5f
+private const val TINT_DARKEN = 0.3f
+private const val TINT_ALPHA = 0.2f
+private const val ACHROMATIC_SATURATION = 0.08f
+
+/** ぼかしの強さ 10 のときの半径。 */
+private val BLUR_RADIUS_MAX = 48.dp
+
+/** アプリ一覧の不透明度がこれより低いと、名前に影を付ける（FR-039 の読みやすさ）。 */
+const val DRAWER_LABEL_SHADOW_BELOW = 0.5f
+
+/**
+ * 面を描く環境。[real] が false（壁紙が使えない・省電力モード）のときは、どの面も代わりの面で描く。
+ */
+@Immutable
+data class GlassEnvironment(
+    val hazeState: HazeState?,
+    val real: Boolean,
+    val commonKind: GlassKind,
+    val commonStrength: Int,
+)
+
+val LocalGlass = staticCompositionLocalOf { GlassEnvironment(hazeState = null, real = false, commonKind = GlassKind.Glass, commonStrength = 6) }
+
+/** 1 つの面の描き方。 */
+@Immutable
+data class SurfaceSpec(
+    val kind: SurfaceKind,
+    val strength: Int,
+    val opacity: Float,
+    val source: GlassSource = GlassSource.All,
+)
+
+/** ドック・アプリ一覧の個別の設定から（FR-039）。 */
+fun SurfaceStyle.toSpec(): SurfaceSpec = SurfaceSpec(kind, strength, opacity / 100f)
+
+/** 共通の設定（透かし方・強さ）と、面ごとの固定の不透明度から。 */
+@Composable
+fun commonSpec(opacity: SurfaceOpacity, source: GlassSource = GlassSource.All): SurfaceSpec {
+    val env = LocalGlass.current
+    return when (env.commonKind) {
+        GlassKind.Glass -> SurfaceSpec(SurfaceKind.Glass, env.commonStrength, opacity.glass, source)
+        GlassKind.Blur -> SurfaceSpec(SurfaceKind.Blur, env.commonStrength, opacity.blur, source)
+    }
+}
+
+/** 色味（どの面も 1 種類）。 */
+@Composable
+fun glassTint(): Color {
+    val colors = MaterialTheme.colorScheme
+    val themed = lerp(nuance(colors.primary), colors.scrim, TINT_DARKEN)
+    return themed.copy(alpha = TINT_ALPHA).compositeOver(colors.surface)
+}
+
+private fun nuance(primary: Color): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(primary.toArgb(), hsl)
+    if (hsl[1] > ACHROMATIC_SATURATION) hsl[1] = TINT_SATURATION
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+/** 透かす元にする（ホームの壁紙・ページ）。 */
+fun Modifier.glassSource(state: HazeState, key: String, zIndex: Float): Modifier = hazeSource(state, zIndex = zIndex, key = key)
+
+/**
+ * 面を描く。種類「なし」は何も塗らない（ドックだけ）。本物が使えないときは代わりの面（FR-016）。
+ * 面の中身は呼び出し側で上に置く。
+ */
+fun Modifier.glassSurface(spec: SurfaceSpec, shape: RoundedCornerShape): Modifier = composed {
+    val env = LocalGlass.current
+    val tint = glassTint()
+    val surface = MaterialTheme.colorScheme.surface
+    val state = env.hazeState
+    when {
+        spec.kind == SurfaceKind.None -> this
+        !env.real || state == null || spec.strength <= 0 ->
+            this.clip(shape).background(tint.copy(alpha = FALLBACK_OPACITY), shape)
+        spec.kind == SurfaceKind.Blur -> this.clip(shape).blurSurface(state, spec, tint, surface)
+        else -> this.refractSurface(state, spec, shape, tint, surface)
+    }
+}
+
+private fun inputOf(state: HazeState, source: GlassSource): HazeInput = when (source) {
+    GlassSource.All -> HazeInput.Sources(state, HazeSourceSelection.All)
+    GlassSource.WallpaperOnly -> HazeInput.Sources(state, HazeSourceSelection.All.where { it.key == HAZE_KEY_WALLPAPER })
+}
+
+private fun Modifier.blurSurface(state: HazeState, spec: SurfaceSpec, tint: Color, surface: Color): Modifier = composed {
+    val radius = BLUR_RADIUS_MAX * (spec.strength.coerceIn(0, 10) / 10f)
+    val style = remember(radius, tint, surface, spec.opacity) {
+        HazeBlurStyle {
+            blurRadius(radius)
+            backgroundColor(surface)
+            colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = spec.opacity))))
+        }
+    }
+    hazeBlur(input = inputOf(state, spec.source), style = style)
+}
+
+/** ガラス: ぼかさず、縁の屈折で見せる（SumahoClaw 2.10 と同じ）。強さは屈折の強さ。 */
+private fun Modifier.refractSurface(state: HazeState, spec: SurfaceSpec, shape: RoundedCornerShape, tint: Color, surface: Color): Modifier = composed {
+    val colors = MaterialTheme.colorScheme
+    val dark = surface.run { (red + green + blue) / 3f } < 0.5f
+    val refraction = spec.strength.coerceIn(0, 10) / 10f
+    val rimShadow = colors.scrim.copy(alpha = if (dark) 0.28f else 0.16f)
+    val base = remember(shape, refraction, rimShadow) {
+        GlassStyle.clear.then {
+            shape(shape)
+            whitePoint(0f)
+            surfaceProfile(SurfaceProfile.Squircle)
+            ambientResponse(0.08f)
+            specularIntensity(0.4f)
+            edgeShadow(rimShadow)
+            chromaticAberrationStrength(0.12f * refraction)
+            optics {
+                copy(
+                    refractionStrength = refraction,
+                    refractionDisplacement = (refraction * 56f).dp,
+                    refractionProfile = RefractionProfile.Edge((12f + 24f * refraction).dp),
+                    refractionDetailIntensity = 0f,
+                )
+            }
+        }
+    }
+    val style = base.material3(containerColor = surface, tint = tint.copy(alpha = spec.opacity))
+    hazeGlass(input = inputOf(state, spec.source), style = style)
+}
+
+/**
+ * 画面いっぱいのぼかし（アプリ一覧・フォルダの後ろ）。強さは固定で描き、開く割合は呼び出し側が
+ * `graphicsLayer { alpha }` で掛ける（毎フレームの再構成を起こさない。AGENTS.md 2.8）。
+ */
+fun Modifier.backdropBlur(strength: Int): Modifier = composed {
+    val env = LocalGlass.current
+    val state = env.hazeState
+    val scrim = MaterialTheme.colorScheme.scrim
+    if (!env.real || state == null) {
+        this.background(scrim.copy(alpha = 0.35f))
+    } else {
+        val radius = BLUR_RADIUS_MAX * (strength.coerceIn(1, 10) / 10f)
+        val style = remember(radius, scrim) {
+            HazeBlurStyle {
+                blurRadius(radius)
+                colorEffects(listOf(HazeColorEffect.tint(scrim.copy(alpha = 0.15f))))
+            }
+        }
+        hazeBlur(input = inputOf(state, GlassSource.All), style = style)
+    }
+}

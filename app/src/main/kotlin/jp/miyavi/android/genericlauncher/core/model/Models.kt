@@ -1,0 +1,183 @@
+package jp.miyavi.android.genericlauncher.core.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** 起動できるアプリの識別子。`user` は UserManager のシリアル番号（本ランチャーは自分のプロファイルだけを扱う）。 */
+@Serializable
+data class AppKey(val packageName: String, val className: String, val user: Long = 0)
+
+@Serializable
+data class Cell(val x: Int, val y: Int)
+
+@Serializable
+data class Span(val w: Int = 1, val h: Int = 1)
+
+/** ホーム・ドック・フォルダに置く要素（data-model.md）。 */
+@Serializable
+sealed interface HomeItem {
+    val id: Long
+    val cell: Cell
+    val span: Span get() = Span()
+    fun moved(to: Cell): HomeItem
+}
+
+/** フォルダに入れられる要素（アプリとショートカット）。 */
+@Serializable
+sealed interface LeafItem : HomeItem
+
+@Serializable
+@SerialName("app")
+data class AppItem(override val id: Long, val app: AppKey, override val cell: Cell = Cell(0, 0)) : LeafItem {
+    override fun moved(to: Cell) = copy(cell = to)
+}
+
+@Serializable
+@SerialName("shortcut")
+data class ShortcutItem(
+    override val id: Long,
+    val packageName: String,
+    val shortcutId: String,
+    val user: Long = 0,
+    override val cell: Cell = Cell(0, 0),
+) : LeafItem {
+    override fun moved(to: Cell) = copy(cell = to)
+}
+
+@Serializable
+@SerialName("widget")
+data class WidgetItem(
+    override val id: Long,
+    val appWidgetId: Int,
+    /** 提供元の `ComponentName.flattenToString()`。 */
+    val provider: String,
+    override val cell: Cell,
+    override val span: Span,
+    val glassPlate: Boolean = true,
+) : HomeItem {
+    override fun moved(to: Cell) = copy(cell = to)
+}
+
+@Serializable
+@SerialName("folder")
+data class FolderItem(
+    override val id: Long,
+    val name: String = "",
+    val contents: List<LeafItem>,
+    override val cell: Cell = Cell(0, 0),
+) : HomeItem {
+    override fun moved(to: Cell) = copy(cell = to)
+}
+
+@Serializable
+data class Page(val id: Long, val items: List<HomeItem> = emptyList())
+
+/** ホームの配置。ドックの要素の位置は `dock` の番号（`cell` は使わない）。 */
+@Serializable
+data class HomeLayout(
+    val version: Int = 1,
+    val pages: List<Page> = listOf(Page(1)),
+    val dock: List<HomeItem?> = List(4) { null },
+    /** 新しい要素の番号の元。 */
+    val nextId: Long = 2,
+) {
+    fun allItems(): Sequence<HomeItem> = pages.asSequence().flatMap { it.items } + dock.asSequence().filterNotNull()
+}
+
+enum class SurfaceKind { None, Blur, Glass }
+enum class GlassKind { Glass, Blur }
+enum class IconShape { Circle, Square }
+enum class BadgeStyle { Count, Dot, None }
+
+/** ドック・アプリ一覧の背景（FR-039）。 */
+@Serializable
+data class SurfaceStyle(
+    val kind: SurfaceKind,
+    /** 0〜10。 */
+    val strength: Int,
+    /** 0〜48dp。 */
+    val cornerDp: Int,
+    /** 0〜100%。 */
+    val opacity: Int,
+)
+
+/** アイコンと名前の大きさ（ホームとドックで別。FR-037・038）。 */
+@Serializable
+data class ItemAppearance(
+    /** 70〜130%。 */
+    val iconScale: Int = 100,
+    /** 80〜130%。 */
+    val labelScale: Int = 100,
+    val showLabel: Boolean = true,
+)
+
+@Serializable
+data class HapticSettings(
+    val grab: Boolean = true,
+    val drop: Boolean = true,
+    val threshold: Boolean = true,
+    val detent: Boolean = true,
+    val toggle: Boolean = true,
+)
+
+@Serializable
+data class LauncherSettings(
+    val glassKind: GlassKind = GlassKind.Glass,
+    val glassStrength: Int = 6,
+    val iconShape: IconShape = IconShape.Circle,
+    val themedIcons: Boolean = false,
+    val badgeStyle: BadgeStyle = BadgeStyle.Count,
+    val columns: Int = 4,
+    val rows: Int = 6,
+    val home: ItemAppearance = ItemAppearance(),
+    val dockSize: Int = 4,
+    val dock: ItemAppearance = ItemAppearance(showLabel = false),
+    val dockSurface: SurfaceStyle = SurfaceStyle(SurfaceKind.Glass, strength = 6, cornerDp = 28, opacity = 20),
+    val drawerSurface: SurfaceStyle = SurfaceStyle(SurfaceKind.Blur, strength = 8, cornerDp = 28, opacity = 60),
+    val layoutLocked: Boolean = false,
+    val haptics: HapticSettings = HapticSettings(),
+    val wallpaperDim: Int = 0,
+    val wallpaperBlur: Int = 0,
+    val dimOnlyInDark: Boolean = false,
+    val gestureNotifications: Boolean = false,
+    val gestureDoubleTapLock: Boolean = false,
+) {
+    companion object {
+        val COLUMNS = 4..6
+        val ROWS = 6..8
+        val DOCK_SIZE = 4..6
+        val ICON_SCALE = 70..130
+        val LABEL_SCALE = 80..130
+        val STRENGTH = 0..10
+        val CORNER = 0..48
+        val OPACITY = 0..100
+        val WALLPAPER_DIM = 0..60
+        val WALLPAPER_BLUR = 0..10
+    }
+
+    /** 範囲の外の値（古いバックアップなど）を丸める。 */
+    fun sanitized(): LauncherSettings = copy(
+        glassStrength = glassStrength.coerceIn(STRENGTH),
+        columns = columns.coerceIn(COLUMNS),
+        rows = rows.coerceIn(ROWS),
+        dockSize = dockSize.coerceIn(DOCK_SIZE),
+        home = home.sanitized(),
+        dock = dock.sanitized(),
+        dockSurface = dockSurface.sanitized(allowNone = true),
+        drawerSurface = drawerSurface.sanitized(allowNone = false),
+        wallpaperDim = wallpaperDim.coerceIn(WALLPAPER_DIM),
+        wallpaperBlur = wallpaperBlur.coerceIn(WALLPAPER_BLUR),
+    )
+}
+
+private fun ItemAppearance.sanitized() = copy(
+    iconScale = iconScale.coerceIn(LauncherSettings.ICON_SCALE),
+    labelScale = labelScale.coerceIn(LauncherSettings.LABEL_SCALE),
+)
+
+private fun SurfaceStyle.sanitized(allowNone: Boolean) = copy(
+    kind = if (!allowNone && kind == SurfaceKind.None) SurfaceKind.Blur else kind,
+    strength = strength.coerceIn(LauncherSettings.STRENGTH),
+    cornerDp = cornerDp.coerceIn(LauncherSettings.CORNER),
+    opacity = opacity.coerceIn(LauncherSettings.OPACITY),
+)

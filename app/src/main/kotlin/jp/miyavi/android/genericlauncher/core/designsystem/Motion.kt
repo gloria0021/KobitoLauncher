@@ -1,0 +1,41 @@
+package jp.miyavi.android.genericlauncher.core.designsystem
+
+import android.content.Context
+import android.provider.Settings
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+
+/** アイコンを持ち上げたときの大きさ（AGENTS.md 2.8）。 */
+const val DRAG_LIFT_SCALE = 1.1f
+
+/** フォルダの台になったアイコンの大きさ。 */
+const val FOLDER_TARGET_SCALE = 1.15f
+
+/** 押したときに少し縮む大きさ。 */
+const val PRESS_SCALE = 0.94f
+
+/** アプリ一覧を離したとき、この割合より開いていれば開く（速さが小さいとき）。 */
+const val SHEET_OPEN_THRESHOLD = 0.5f
+
+/** この速さ（px/秒、dp 換算前）より速く払えば、位置によらず払った向きへ。 */
+const val FLING_VELOCITY_DP = 600f
+
+/** 重ねてからフォルダの台になるまでの時間。触感の場面（AGENTS.md 2.11）。 */
+const val FOLDER_HOVER_MS = 350L
+
+/** ドラッグ中に端で止めてから隣のページへ送るまでの時間。 */
+const val PAGE_FLIP_DELAY_MS = 600L
+
+/** 下へのスワイプで通知を開くまでの距離（dp）。 */
+const val SWIPE_DOWN_DP = 48f
+
+/** 端末の「アニメーションを削除」（再生時間スケール 0）か。移動の動きを省く（FR-047）。 */
+fun Context.animationsRemoved(): Boolean =
+    Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+@Composable
+fun rememberAnimationsRemoved(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { context.animationsRemoved() }
+}

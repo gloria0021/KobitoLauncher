@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GenericLauncher</string>
+    <string name="settings_title">ランチャーの設定</string>
+    <string name="badge_listener_label">GenericLauncher の通知の件数</string>
+    <string name="gesture_service_label">GenericLauncher のジェスチャー</string>
+    <string name="gesture_service_description">ホームで下へスワイプしたときに通知を開き、ダブルタップしたときに画面を消すためだけに使います。画面の中身は読みません。</string>
+
+    <string name="search_hint">アプリを検索</string>
+    <string name="search_google">「%1$s」を Google アプリで検索</string>
+    <string name="search_none">見つかりません</string>
+    <string name="search_cd">検索</string>
+    <string name="drawer_cd">アプリ一覧</string>
+    <string name="badge_cd">%1$s、通知 %2$d 件</string>
+    <string name="folder_cd">フォルダ %1$s、%2$d 個</string>
+    <string name="folder_unnamed">名前なし</string>
+    <string name="folder_name_hint">フォルダ名</string>
+
+    <string name="menu_remove">ホームから外す</string>
+    <string name="menu_app_info">アプリ情報</string>
+    <string name="menu_hide">非表示にする</string>
+    <string name="menu_uninstall">アンインストール</string>
+    <string name="menu_widgets">ウィジェット</string>
+    <string name="menu_wallpaper">壁紙とスタイル</string>
+    <string name="menu_lock">配置をロック</string>
+    <string name="menu_unlock">配置のロックを外す</string>
+    <string name="menu_settings">ランチャーの設定</string>
+    <string name="menu_remove_widget">削除</string>
+    <string name="menu_glass_plate">ガラスの台</string>
+    <string name="menu_resize">大きさを変える</string>
+    <string name="shortcut_disabled">このショートカットは使えません</string>
+
+    <string name="default_home_title">既定のホームアプリにしてください</string>
+    <string name="default_home_action">設定する</string>
+
+    <string name="widget_picker_title">ウィジェット</string>
+    <string name="widget_no_space">このページに空きがないため、新しいページに置きました</string>
+
+    <string name="pin_title">ホーム画面に追加</string>
+    <string name="pin_add">追加</string>
+    <string name="pin_cancel">キャンセル</string>
+
+    <!-- 設定 -->
+    <string name="section_look">見た目</string>
+    <string name="section_home">ホーム</string>
+    <string name="section_dock">ドック</string>
+    <string name="section_drawer">アプリ一覧</string>
+    <string name="section_wallpaper">壁紙</string>
+    <string name="section_badges">通知の件数</string>
+    <string name="section_gestures">ジェスチャー</string>
+    <string name="section_haptics">触感フィードバック</string>
+    <string name="section_hidden">非表示のアプリ</string>
+    <string name="section_layout">配置とバックアップ</string>
+    <string name="section_default_home">既定のホーム</string>
+
+    <string name="glass_kind">透かし方</string>
+    <string name="glass_kind_glass">ガラス</string>
+    <string name="glass_kind_blur">ぼかし</string>
+    <string name="glass_kind_none">なし</string>
+    <string name="glass_strength">強さ</string>
+    <string name="corner">角丸</string>
+    <string name="opacity">不透明度</string>
+    <string name="icon_shape">アイコンの形</string>
+    <string name="icon_shape_circle">サークル</string>
+    <string name="icon_shape_square">スクエア</string>
+    <string name="themed_icons">テーマアイコン</string>
+    <string name="themed_icons_summary">単色のアイコンを持つアプリをテーマの色で描く</string>
+    <string name="grid_columns">横の数</string>
+    <string name="grid_rows">縦の数</string>
+    <string name="dock_size">アイコンの数</string>
+    <string name="icon_scale">アイコンの大きさ</string>
+    <string name="label_scale">名前の大きさ</string>
+    <string name="show_label">名前を表示</string>
+    <string name="scale_capped">セルに入る大きさで止めています</string>
+    <string name="preview">見本</string>
+
+    <string name="wallpaper_permission_title">壁紙もガラスで透かす</string>
+    <string name="wallpaper_permission_summary">ランチャーが壁紙を読んで描くには「全ファイルへのアクセス」の許可が要ります。読むのは壁紙だけです。許可しなくても、ほかの機能はすべて使えます。</string>
+    <string name="wallpaper_permission_granted">許可されています</string>
+    <string name="wallpaper_live">ライブ壁紙のため、ガラスは半透明の面で表示しています</string>
+    <string name="wallpaper_failed">壁紙を読めなかったため、ガラスは半透明の面で表示しています</string>
+    <string name="wallpaper_dim">壁紙を暗く</string>
+    <string name="wallpaper_blur">壁紙をぼかす</string>
+    <string name="wallpaper_dim_dark_only">ダークテーマのときだけ暗く</string>
+    <string name="wallpaper_adjust_unavailable">壁紙を描けないときは使えません（壁紙を読む許可が要ります）</string>
+    <string name="open_permission">許可の画面を開く</string>
+
+    <string name="badge_style">表示の仕方</string>
+    <string name="badge_count">件数</string>
+    <string name="badge_dot">ドット</string>
+    <string name="badge_none">出さない</string>
+    <string name="badge_permission_summary">件数を出すには「通知へのアクセス」の許可が要ります。数えるのは件数だけで、通知の中身は読みません。</string>
+
+    <string name="gesture_notifications">下へのスワイプで通知</string>
+    <string name="gesture_double_tap">ダブルタップで画面ロック</string>
+    <string name="gesture_permission_summary">ジェスチャーには「ユーザー補助」の許可が要ります。通知を開く・画面を消す操作をシステムに頼むだけで、画面の中身は読みません。</string>
+
+    <string name="haptic_grab">つかむ</string>
+    <string name="haptic_drop">置く</string>
+    <string name="haptic_threshold">境</string>
+    <string name="haptic_detent">目盛り</string>
+    <string name="haptic_toggle">スイッチ</string>
+
+    <string name="hidden_summary">非表示は一覧をすっきりさせるためのものです。アプリを止めたり守ったりはしません。名前を頭から入れれば検索には出ます。</string>
+    <string name="hidden_empty">非表示のアプリはありません</string>
+    <string name="unhide">表示に戻す</string>
+
+    <string name="layout_lock">配置をロック</string>
+    <string name="layout_lock_summary">ホームとドックの並び替え・追加・削除をできなくします</string>
+    <string name="backup_export">バックアップを書き出す</string>
+    <string name="backup_import">バックアップを読み込む</string>
+    <string name="backup_import_confirm">今の配置と設定を、ファイルの内容に置き換えます。</string>
+    <string name="backup_import_done">読み込みました。この端末に無いアプリ %1$d 個を飛ばしました。ウィジェット %2$d 個は置き直してください。</string>
+    <string name="backup_invalid">このファイルは読み込めません。何も変えていません。</string>
+    <string name="backup_exported">書き出しました</string>
+    <string name="ok">OK</string>
+    <string name="cancel">キャンセル</string>
+    <string name="back_cd">戻る</string>
+
+    <string name="default_home_ok">既定のホームアプリです</string>
+    <string name="licenses">ライセンス</string>
+</resources>
