@@ -58,6 +58,14 @@
     <string name="section_hidden">非表示のアプリ</string>
     <string name="section_layout">配置とバックアップ</string>
     <string name="section_default_home">既定のホーム</string>
+    <string name="page_look_summary">テーマ・透過効果・アイコンの形</string>
+    <string name="page_home_summary">格子・アイコン・検索欄・ウィジェット・壁紙</string>
+    <string name="page_dock_summary">透過効果・数・アイコン</string>
+    <string name="page_drawer_summary">透過効果・非表示のアプリ</string>
+    <string name="page_badges_summary">件数の出し方・通知へのアクセス</string>
+    <string name="page_gestures_summary">下へのスワイプ・ダブルタップ</string>
+    <string name="page_haptics_summary">場面ごとのオン/オフ</string>
+    <string name="page_layout_summary">配置のロック・書き出し・読み込み</string>
 
     <string name="glass_kind">透過効果</string>
     <string name="glass_kind_glass">ガラス</string>
