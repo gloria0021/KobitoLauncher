@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,6 +31,6 @@
 
 ## Notes
 
-- 残る [NEEDS CLARIFICATION] は 2 件: FR-009（アプリのアイコンの見せ方）、US4 の 2 / FR-025（非表示のアプリを検索で出すか）。
+- [NEEDS CLARIFICATION] は 2026-12-17 のマスター回答で解消（FR-009 は各アプリのアイコン、FR-025 は前方一致で出す）。
 - 「Haze」「全ファイルへのアクセス」「Hugeicons」「WCAG AA」は、マスターが指定した製品の要件・利用者に見える許可・見た目の基準として残した（実装の手段ではない）。
 - 壁紙の透かし方は案 A に確定（マスター回答 2026-12-17）。
