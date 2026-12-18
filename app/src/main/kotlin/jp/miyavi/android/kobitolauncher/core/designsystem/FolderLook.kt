@@ -51,34 +51,30 @@ fun folderColors(): FolderColors {
 }
 
 /**
- * 後ろの板の形: 左上のタブ（幅 [tabWidth]、高さ [tabHeight]）と本体を 1 つの形にする。タブの右下は内側へ丸めて本体へつなぐ。
- * 本体の角は [corner]、タブの角は [tabCorner]。
+ * 後ろの板の形（案 B「肩の段差」。マスター選択 2026-12-18）。取っ手は作らず、上の辺の左側（幅 [shoulderWidth]）だけを
+ * [stepHeight] 持ち上げ、なめらかな S 字（幅 [rampWidth]）で本体の上の辺へつなぐ。角は [corner]。
  */
 class FolderBackShape(
-    private val tabWidth: Dp,
-    private val tabHeight: Dp,
+    private val shoulderWidth: Dp,
+    private val rampWidth: Dp,
+    private val stepHeight: Dp,
     private val corner: Dp,
-    private val tabCorner: Dp,
 ) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
         val w = size.width
         val h = size.height
-        val th = tabHeight.toPx().coerceAtMost(h / 2)
-        val tw = tabWidth.toPx().coerceIn(th, w * MAX_TAB_FRACTION)
-        val r = corner.toPx().coerceAtMost(minOf(w, h - th) / 2)
-        val rt = tabCorner.toPx().coerceAtMost(minOf(tw, th) / 2)
-        // つなぎ目の内側の丸み（タブの高さを超えない）
-        val rj = (th * JOIN_FRACTION).coerceAtMost(rt * 2)
+        val step = stepHeight.toPx().coerceAtMost(h / 4)
+        val r = corner.toPx().coerceAtMost(minOf(w, h - step) / 2)
+        val sw = shoulderWidth.toPx().coerceIn(r, w - r * 2)
+        val k = rampWidth.toPx().coerceAtMost(w - sw - r)
         val p = Path().apply {
-            moveTo(0f, rt)
-            arcTo(Rect(0f, 0f, rt * 2, rt * 2), 180f, 90f, false)
-            lineTo(tw - rt, 0f)
-            arcTo(Rect(tw - rt * 2, 0f, tw, rt * 2), 270f, 90f, false)
-            lineTo(tw, th - rj)
-            // 内側へ丸めて本体の上の辺へ
-            arcTo(Rect(tw, th - rj * 2, tw + rj * 2, th), 180f, -90f, false)
-            lineTo(w - r, th)
-            arcTo(Rect(w - r * 2, th, w, th + r * 2), 270f, 90f, false)
+            moveTo(0f, r)
+            arcTo(Rect(0f, 0f, r * 2, r * 2), 180f, 90f, false)
+            lineTo(sw, 0f)
+            // 肩から本体の上の辺へ、なめらかに下りる
+            cubicTo(sw + k * RAMP_CONTROL, 0f, sw + k * (1f - RAMP_CONTROL), step, sw + k, step)
+            lineTo(w - r, step)
+            arcTo(Rect(w - r * 2, step, w, step + r * 2), 270f, 90f, false)
             lineTo(w, h - r)
             arcTo(Rect(w - r * 2, h - r * 2, w, h), 0f, 90f, false)
             lineTo(r, h)
@@ -89,8 +85,7 @@ class FolderBackShape(
     }
 
     private companion object {
-        const val MAX_TAB_FRACTION = 0.74f
-        const val JOIN_FRACTION = 0.5f
+        const val RAMP_CONTROL = 0.5f
     }
 }
 
@@ -102,37 +97,43 @@ private const val FOLDER_BACK_ALPHA_LIGHT = 0.62f
 private const val FOLDER_FLAP_ALPHA_LIGHT = 0.62f
 private const val FOLDER_RIM_ALPHA_LIGHT = 0.7f
 
-/** 大のフォルダの寸法。 */
+/** 大のフォルダの寸法（案 B）。 */
 object FolderDimens {
-    val tabHeight = 24.dp
-    val tabCorner = 12.dp
-    val corner = 24.dp
-    /** 前の板を後ろの板の上の辺から下げる量。 */
-    val flapDrop = 7.dp
+    /** 肩（持ち上げた左側）の幅・つなぎの幅・高さ。 */
+    val shoulderWidth = 44.dp
+    val rampWidth = 22.dp
+    val stepHeight = 9.dp
+    val corner = 18.dp
+    /** 前の板の上の辺（後ろの板の上の辺から）。肩の段差より少し下げて、肩を覗かせる。 */
+    val flapTop = 13.dp
     val flapCorner = 22.dp
     val rimWidth = 1.dp
-    val tabPadding = 12.dp
-    val tabGap = 2.dp
     val flapPadding = 6.dp
-    /** 件数の文字の濃さ。 */
-    const val COUNT_ALPHA = 0.65f
+    /** 前の板の左上の名前の行。 */
+    val nameHeight = 20.dp
+    val namePadding = 8.dp
+    val nameGap = 4.dp
+    /** 名前と件数の濃さ。 */
+    const val NAME_ALPHA = 0.9f
+    const val COUNT_ALPHA = 0.55f
     /** 前の板の 1 区画に対するアイコンの大きさ。 */
     const val ICON_FILL = 0.86f
 }
 
-/** 小のフォルダ（アイコンの大きさに対する割合）。 */
+/** 小のフォルダ（アイコンの大きさに対する割合。案 B）。 */
 object SmallFolderRatio {
     /** 高さ（幅はアイコンの大きさ）。 */
     const val HEIGHT = 0.9f
-    const val TAB_WIDTH = 0.38f
-    const val TAB_HEIGHT = 0.16f
-    const val CORNER = 0.26f
-    const val TAB_CORNER = 0.1f
-    /** 前の板の上の辺（後ろの板の上の辺から、高さに対する割合）。 */
-    const val FLAP_TOP = 0.24f
-    const val FLAP_CORNER = 0.24f
+    const val SHOULDER_WIDTH = 0.36f
+    const val RAMP_WIDTH = 0.18f
+    /** 段差の高さ（高さに対する割合）。 */
+    const val STEP = 0.09f
+    const val CORNER = 0.2f
+    /** 前の板の上の辺（高さに対する割合）。 */
+    const val FLAP_TOP = 0.13f
+    const val FLAP_CORNER = 0.25f
     /** 前の板に並べる 4 つの小さなアイコン（前の板の高さに対する割合）。 */
-    const val TILE = 0.34f
+    const val TILE = 0.32f
     /** 小さなアイコンの間（小さなアイコンに対する割合）。 */
-    const val TILE_GAP = 0.18f
+    const val TILE_GAP = 0.28f
 }

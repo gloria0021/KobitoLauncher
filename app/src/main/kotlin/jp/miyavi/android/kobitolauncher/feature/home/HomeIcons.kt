@@ -239,7 +239,7 @@ fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp
     val tile = flapH * SmallFolderRatio.TILE
     val gap = tile * SmallFolderRatio.TILE_GAP
     val back = remember(size) {
-        FolderBackShape(size * SmallFolderRatio.TAB_WIDTH, h * SmallFolderRatio.TAB_HEIGHT, size * SmallFolderRatio.CORNER, size * SmallFolderRatio.TAB_CORNER)
+        FolderBackShape(size * SmallFolderRatio.SHOULDER_WIDTH, size * SmallFolderRatio.RAMP_WIDTH, h * SmallFolderRatio.STEP, size * SmallFolderRatio.CORNER)
     }
     val flapShape = RoundedCornerShape(size * SmallFolderRatio.FLAP_CORNER)
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
@@ -258,7 +258,8 @@ fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp
                 Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                     folder.contents.take(4).chunked(2).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec, tile) } }
+                            // 小さすぎて透過効果の印は読めないので、ここはアプリの元の絵（マスター指摘 2026-12-18）
+                            row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec.copy(glass = false), tile) } }
                             if (row.size == 1) Spacer(Modifier.size(tile))
                         }
                     }
@@ -289,12 +290,8 @@ fun LargeFolder(
     val scale by animateFloatAsState(if (mergeTarget) LARGE_FOLDER_TARGET_SCALE else 1f, motion.fastSpatialSpec(), label = "largeFolderScale")
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val name = folder.name.ifEmpty { stringResource(R.string.folder_unnamed) }
-    val tabStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val tabText = "$name  ${folder.contents.size}"
-    val tabWidth = with(density) { measurer.measure(tabText, tabStyle, maxLines = 1).size.width.toDp() } + FolderDimens.tabPadding * 2
-    val back = remember(tabWidth) { FolderBackShape(tabWidth, FolderDimens.tabHeight, FolderDimens.corner, FolderDimens.tabCorner) }
+    val nameStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+    val back = remember { FolderBackShape(FolderDimens.shoulderWidth, FolderDimens.rampWidth, FolderDimens.stepHeight, FolderDimens.corner) }
     val flapShape = RoundedCornerShape(FolderDimens.flapCorner)
     val badgeTotal = FolderRules.badgeTotal(folder) { state.badgeFor(it) }
     val description = if (badgeTotal > 0 && state.settings.badgeStyle != BadgeStyle.None) stringResource(R.string.badge_cd, name, badgeTotal) else name
@@ -312,23 +309,25 @@ fun LargeFolder(
                 )
             },
     ) {
+        // 後ろの板（左の肩だけ少し持ち上がる。案 B）と、少し下げて重ねた前の板。名前と件数は前の板の左上に小さく
         Box(Modifier.matchParentSize().background(colors.back, back))
-        Row(
-            Modifier.height(FolderDimens.tabHeight).padding(horizontal = FolderDimens.tabPadding),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(name, style = tabStyle, color = colors.onBack, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(FolderDimens.tabGap))
-            Text(folder.contents.size.toString(), style = tabStyle, color = colors.onBack.copy(alpha = FolderDimens.COUNT_ALPHA), maxLines = 1)
-        }
-        BoxWithConstraints(
+        Column(
             Modifier
                 .fillMaxSize()
-                .padding(top = FolderDimens.tabHeight + FolderDimens.flapDrop)
+                .padding(top = FolderDimens.flapTop)
                 .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape)
                 .border(FolderDimens.rimWidth, Brush.verticalGradient(listOf(colors.rim, colors.rim.copy(alpha = 0f))), flapShape)
                 .padding(FolderDimens.flapPadding),
         ) {
+            Row(
+                Modifier.height(FolderDimens.nameHeight).padding(horizontal = FolderDimens.namePadding),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(name, style = nameStyle, color = colors.onBack.copy(alpha = FolderDimens.NAME_ALPHA), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(FolderDimens.nameGap))
+                Text(folder.contents.size.toString(), style = nameStyle, color = colors.onBack.copy(alpha = FolderDimens.COUNT_ALPHA), maxLines = 1)
+            }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val cellW = maxWidth / 2
             val cellH = maxHeight / 2
             val iconSize = min(min(cellW, cellH) * FolderDimens.ICON_FILL, iconLimit)
@@ -349,6 +348,7 @@ fun LargeFolder(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -408,7 +408,7 @@ private fun MoreTile(rest: List<LeafItem>, state: HomeUiState, spec: IconSpec, s
         Column(verticalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.graphicsLayer { alpha = MORE_ICON_ALPHA }) {
             rest.take(4).chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec, tile) } }
+                    row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec.copy(glass = false), tile) } }
                     if (row.size == 1) Spacer(Modifier.size(tile))
                 }
             }

@@ -883,7 +883,8 @@ private fun HomeItemView(
             dimmed = v?.enabled == false
         }
         is FolderItem -> {
-            label = item.name
+            // 名前の無いフォルダも、大と同じく「名前なし」と出す（下が空に見えないように）
+            label = item.name.ifEmpty { stringResource(R.string.folder_unnamed) }
             badge = FolderRules.badgeTotal(item) { state.badgeFor(it) }
             cover = { FolderCover(item, state, spec, iconSize) }
         }
