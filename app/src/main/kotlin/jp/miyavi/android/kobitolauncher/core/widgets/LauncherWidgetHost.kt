@@ -189,9 +189,12 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walkText(view.getChildAt(i), block)
     }
 
-    /** 背景の位置（このビューの中の px）。見つからなければ null。透過効果を背景とぴったり同じ所に敷くために使う。 */
-    var onBackgroundBounds: ((android.graphics.RectF?) -> Unit)? = null
+    /** 背景の位置（このビューの中の px）と形。見つからなければ null。透過効果を背景とぴったり同じ所・同じ形に敷くために使う。 */
+    var onBackgroundBounds: ((WidgetBacking?) -> Unit)? = null
     private var reportedBounds: android.graphics.RectF? = null
+    /** 形を写し取った背景のビューと、その大きさ（変わったときだけ写し直す）。 */
+    private var shapeSource: android.view.View? = null
+    private var shapeSize = 0L
 
     override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
         super.updateAppWidget(remoteViews)
@@ -238,17 +241,28 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private fun coversMost(v: android.view.View): Boolean =
         v.visibility == android.view.View.VISIBLE && v.width >= width * COVER_FRACTION && v.height >= height * COVER_FRACTION
 
-    private fun reportBackgroundBounds() {
-        val bg = backgroundView()
-        val rect = bg?.takeIf { it.width > 0 && it.height > 0 }?.let {
+    /** [reshape] はウィジェットの中身が組み直されたとき（背景の絵が変わったかもしれない）。 */
+    private fun reportBackgroundBounds(reshape: Boolean = false) {
+        val bg = backgroundView()?.takeIf { it.width > 0 && it.height > 0 }
+        val rect = bg?.let {
             val r = android.graphics.Rect(0, 0, it.width, it.height)
             offsetDescendantRectToMyCoords(it, r)
             android.graphics.RectF(r)
         }
-        if (rect != reportedBounds) {
-            reportedBounds = rect
-            onBackgroundBounds?.invoke(rect)
+        val size = bg?.let { it.width.toLong() shl 32 or it.height.toLong() } ?: 0L
+        // 形は透過効果を敷くときだけ写し取る
+        val shapeStale = translucent && bg != null && (reshape || bg !== shapeSource || size != shapeSize)
+        if (rect == reportedBounds && !shapeStale) return
+        reportedBounds = rect
+        if (rect == null || bg == null) {
+            shapeSource = null
+            onBackgroundBounds?.invoke(null)
+            return
         }
+        val shape = if (translucent) backgroundShape(bg) else BackingShape.Full
+        shapeSource = if (translucent) bg else null
+        shapeSize = size
+        onBackgroundBounds?.invoke(WidgetBacking(rect, shape))
     }
 
     private fun applyTranslucency() {
@@ -266,7 +280,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 }
             }
         }
-        reportBackgroundBounds()
+        reportBackgroundBounds(reshape = true)
     }
 
     /** [target] が負なら元の不透明度に戻す。 */

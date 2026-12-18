@@ -14,6 +14,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import jp.miyavi.android.kobitolauncher.core.widgets.WidgetTypefaces
+import jp.miyavi.android.kobitolauncher.core.widgets.BackingShape
+import jp.miyavi.android.kobitolauncher.core.widgets.WidgetBacking
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -68,7 +79,7 @@ fun WidgetFrame(
     val host = context.launcherApp.widgets
     val shape = widgetShape()
     var bounds = remember { androidx.compose.ui.geometry.Rect.Zero }
-    var background by remember(item.appWidgetId) { mutableStateOf<android.graphics.RectF?>(null) }
+    var background by remember(item.appWidgetId) { mutableStateOf<WidgetBacking?>(null) }
     val density = LocalDensity.current
     Box(
         modifier
@@ -76,13 +87,18 @@ fun WidgetFrame(
             .padding(Spacing.xs)
             .onGloballyPositioned { bounds = it.boundsInRoot() },
     ) {
-        val bg = background
-        if (translucent && bg != null) {
+        val backing = background
+        if (translucent && backing != null && backing.shape != BackingShape.Empty) {
+            val bg = backing.bounds
+            val mask = (backing.shape as? BackingShape.Shaped)?.mask
+            val maskImage = remember(mask) { mask?.asImageBitmap() }
             with(density) {
                 Box(
                     Modifier
                         .offset { IntOffset(bg.left.toInt(), bg.top.toInt()) }
                         .size(bg.width().toDp(), bg.height().toDp())
+                        // 丸・雲形の背景は、その形で面を切り抜く（四角の縁を出さない）
+                        .maskedBy(maskImage)
                         // メニューと同じ濃さ。壁紙だけを映す（自分の上のウィジェットは映さない。壁紙の層が無ければ色味だけ）
                         .glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape),
                 )
@@ -123,3 +139,18 @@ fun minSpanFor(info: AppWidgetProviderInfo?, cellWidthPx: Float, cellHeightPx: F
     val minH = if (info.minResizeHeight > 0) info.minResizeHeight else info.minHeight
     return ceil(minW / cellWidthPx).toInt().coerceAtLeast(1) to ceil(minH / cellHeightPx).toInt().coerceAtLeast(1)
 }
+
+/** 面を [mask] の形で切り抜く（null ならそのまま）。面だけを別の層に描いて、形の外を消す。 */
+private fun Modifier.maskedBy(mask: ImageBitmap?): Modifier = if (mask == null) this else this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawImage(
+            mask,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(mask.width, mask.height),
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            blendMode = BlendMode.DstIn,
+            filterQuality = FilterQuality.Low,
+        )
+    }
