@@ -353,8 +353,9 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                         settingsGroup(listOf(SettingsPage.Look, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
                         // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18。通知ドットは 2 階層目へ）
-                        section(R.string.section_haptics)
-                    // オン・オフの 1 つだけ。オンなら全部の触感が鳴る（マスター指定 2026-12-18）
+                    // 触感・配置のロック・バックアップは「その他」に 1 つにまとめる（マスター指定 2026-12-18）
+                    section(R.string.section_other)
+                    // 触感はオン・オフの 1 つだけ。オンなら全部の触感が鳴る（マスター指定 2026-12-18）
                     val h = s.haptics
                     val hapticsOn = h.grab && h.drop && h.threshold && h.detent && h.toggle
                     item {
@@ -362,9 +363,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                             commit(s.copy(haptics = HapticSettings(grab = on, drop = on, threshold = on, detent = on, toggle = on)))
                         }
                     }
-                    section(R.string.section_layout_lock)
                     item { SwitchRow(stringResource(R.string.layout_lock), stringResource(R.string.layout_lock_summary), s.layoutLocked) { commit(s.copy(layoutLocked = it)) } }
-                    item { Spacer(Modifier.height(Spacing.l)) }
+                    item { Spacer(Modifier.height(Spacing.s)) }
                     item {
                         BackupCard(
                             onExport = { exporter.launch("genericlauncher-backup.json") },
@@ -388,8 +388,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                             CustomColorRow(s.customSeedArgb ?: DefaultCustomSeed.toArgb()) { customColorDialog = true }
                         }
                     }
-                    // 透過効果が壁紙まで届くか（ランチャーで選んだ壁紙だけ届く。案 A）。状態をカードで見せ、その場で選べる
-                    item { WallpaperCard(wallpaperState, wallpaperPicker.busy, pickFailed, wallpaperPicker::pick) }
                     // 省電力モードなどで効かないときだけ、理由を添える
                     if (powerSave || (!windowBlur && wallpaper.image == null)) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
                     item {
@@ -440,9 +438,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
 
                     section(R.string.section_wallpaper)
-                    // ランチャーで選ぶ（透過効果が壁紙まで届く）と、端末の壁紙とスタイル（色・スタイルも変えられる）
-                    item { ActionRow(R.drawable.ic_huge_image, stringResource(R.string.wallpaper_pick_action), stringResource(R.string.wallpaper_pick_row_summary), groupShape(0, 2), onClick = wallpaperPicker::pick) }
-                    item { ActionRow(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action), groupShape(1, 2), external = true) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
+                    // 壁紙を選ぶ場所はここ 1 つ（マスター指定 2026-12-18）。ランチャーで選んだ壁紙だけ透過効果が壁紙まで届く（案 A）。
+                    // 状態をカードで見せ、その場で選べる。端末の画面は壁紙ではなく色・ロック画面のための「端末のスタイル」として置く
+                    item { WallpaperCard(wallpaperState, wallpaperPicker.busy, pickFailed, wallpaperPicker::pick) }
+                    item { ActionRow(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action), external = true) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
                     // 壁紙のぼかし。ランチャーで選んだ壁紙は自前でぼかし、それ以外は OS のぼかし（ライブ壁紙もぼける）。
                     // どちらもできないとき（OS がぼかしを切っている）は触れなくし、理由を出す

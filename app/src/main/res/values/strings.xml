@@ -21,8 +21,7 @@
     <string name="menu_hide">非表示にする</string>
     <string name="menu_uninstall">アンインストール</string>
     <string name="menu_widgets">ウィジェット</string>
-    <string name="menu_wallpaper">壁紙とスタイル</string>
-    <string name="menu_pick_wallpaper">壁紙を選ぶ</string>
+    <string name="menu_pick_wallpaper">壁紙</string>
     <string name="wallpaper_target_title">壁紙を設定する場所</string>
     <string name="wallpaper_target_home">ホーム画面</string>
     <string name="wallpaper_target_home_lock">ホーム画面とロック画面</string>
@@ -30,7 +29,6 @@
     <string name="wallpaper_pick_summary">このランチャーで選んだ壁紙だけ透過効果が適用されます。</string>
     <string name="wallpaper_pick_action">壁紙を選ぶ</string>
     <string name="wallpaper_pick_again">選び直す</string>
-    <string name="wallpaper_pick_row_summary">透過効果を壁紙にも適用</string>
     <string name="wallpaper_state_ready">適用中</string>
     <string name="wallpaper_state_not_chosen">未適用</string>
     <string name="wallpaper_state_changed">壁紙が変わったため未適用</string>
@@ -77,9 +75,8 @@
     <string name="section_widgets">ウィジェット</string>
     <string name="section_badges">通知ドット</string>
     <string name="section_gestures">ジェスチャー</string>
-    <string name="section_haptics">触感フィードバック</string>
     <string name="section_hidden">非表示のアプリ</string>
-    <string name="section_layout_lock">配置のロック</string>
+    <string name="section_other">その他</string>
     <string name="section_backup">バックアップ</string>
     <string name="section_default_home">既定のホーム</string>
     <string name="page_look_summary">テーマ・透過効果・アイコンと名前</string>
@@ -122,8 +119,8 @@
 
     <string name="glass_os_blur_off">OS のぼかしが切れているため、後ろの壁紙はぼかさずに暗くしています</string>
     <string name="glass_power_save">省電力モードのため、透過効果は半透明の面で表示しています</string>
-    <string name="wallpaper_change">壁紙とスタイル</string>
-    <string name="wallpaper_change_action">端末の壁紙・色・スタイル</string>
+    <string name="wallpaper_change">端末のスタイル</string>
+    <string name="wallpaper_change_action">色・ロック画面・時計</string>
     <string name="wallpaper_blur">壁紙をぼかす</string>
     <string name="wallpaper_adjust_unavailable">OS のぼかしが切れているため使えません（省電力モードなど）</string>
     <string name="open_permission">許可の画面を開く</string>

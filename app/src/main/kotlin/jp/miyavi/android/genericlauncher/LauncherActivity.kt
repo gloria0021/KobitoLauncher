@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.miyavi.android.genericlauncher.core.apps.AppEntry
 import jp.miyavi.android.genericlauncher.core.designsystem.LauncherTheme
-import jp.miyavi.android.genericlauncher.core.wallpaper.wallpaperPickerIntent
 import jp.miyavi.android.genericlauncher.core.designsystem.ProvideLauncherHaptics
 import jp.miyavi.android.genericlauncher.core.model.Span
 import jp.miyavi.android.genericlauncher.feature.home.HomeScreen
@@ -151,10 +150,6 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     override fun reconfigureWidget(appWidgetId: Int) {
         // 置いた後の設定し直しなので、結果は待たない（取り消してもウィジェットはそのまま）
         runCatching { launcherApp.widgets.host.startAppWidgetConfigureActivityForResult(this, appWidgetId, 0, REQUEST_RECONFIGURE, null) }
-    }
-
-    override fun openWallpaperPicker() {
-        runCatching { startActivity(wallpaperPickerIntent()) }
     }
 
     override fun openSettings() {

@@ -163,7 +163,6 @@ interface LauncherActions {
     fun uninstall(packageName: String)
     /** ウィジェット側の設定画面を開く（あとから設定し直せるウィジェット）。 */
     fun reconfigureWidget(appWidgetId: Int)
-    fun openWallpaperPicker()
     fun openSettings()
     fun addWidget(info: AppWidgetProviderInfo, cellWidthPx: Float, cellHeightPx: Float, page: Int)
     /** Google アプリがあれば検索を渡す関数、無ければ null（FR-036）。 */
@@ -983,8 +982,8 @@ private fun MenuOverlay(
                         onHide(AppKey(entry.component.packageName, entry.component.className))
                     })
                 }
-                // アンインストールはここに置かず（アプリ情報・アプリ一覧の置き場から）、壁紙とスタイル・ランチャーの設定を出す（マスター指定 2026-12-18）
-                add(MenuAction(R.drawable.ic_huge_paint, stringResource(R.string.menu_wallpaper)) { onDismiss(); actions.openWallpaperPicker() })
+                // アンインストールはここに置かず（アプリ情報・アプリ一覧の置き場から）、壁紙・ランチャーの設定を出す（マスター指定 2026-12-18）
+                add(MenuAction(R.drawable.ic_huge_image, stringResource(R.string.menu_pick_wallpaper), onClick = onPickWallpaper))
                 add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
             }
             GlassMenu(
@@ -1002,9 +1001,8 @@ private fun MenuOverlay(
         is MenuRequest.Home -> {
             val list = buildList {
                 if (LayoutLock.allows(locked, LayoutLock.Action.Add)) add(MenuAction(R.drawable.ic_huge_widgets, stringResource(R.string.menu_widgets), onClick = onWidgets))
-                // ランチャーで選んだ壁紙だけ、透過効果が壁紙まで届く（案 A）。色やスタイルは端末の「壁紙とスタイル」
+                // 壁紙はランチャーで選ぶ（透過効果が壁紙まで届く。案 A）。端末のスタイルは設定から（マスター指定 2026-12-18）
                 add(MenuAction(R.drawable.ic_huge_image, stringResource(R.string.menu_pick_wallpaper), onClick = onPickWallpaper))
-                add(MenuAction(R.drawable.ic_huge_paint, stringResource(R.string.menu_wallpaper)) { onDismiss(); actions.openWallpaperPicker() })
                 add(MenuAction(if (locked) R.drawable.ic_huge_unlock else R.drawable.ic_huge_lock, stringResource(if (locked) R.string.menu_unlock else R.string.menu_lock), onClick = onLockToggle))
                 add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
             }
