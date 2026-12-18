@@ -49,7 +49,7 @@
 | `home` | ItemAppearance（下）＋ `columns` 4〜6・`rows` 6〜8 | アイコン 100%・名前 100%・名前あり・4 × 6 |
 | `dock` | ItemAppearance ＋ `size` 4〜6 | アイコン 100%・名前 100%・名前なし・4 |
 | `dockSurface` | SurfaceStyle（下。`kind` に `None` を許す） | ガラス・強さ 6・角丸 28dp・不透明度 20% |
-| `wallpaperDim` / `wallpaperBlur` / `dimOnlyInDark` | 0〜60% / 0〜10 / Boolean（FR-061〜063。壁紙を描けるときだけ効く） | 0 / 0 / false |
+| `wallpaperDim` / `wallpaperBlur` / `dimOnlyInDark` | 0〜60% / 0〜10 / Boolean（FR-061〜063。暗さの 2 つは使っていない。ぼかしは OS のウィンドウぼかしが使えるときだけ効く） | 0 / 0 / false |
 | `gestureNotifications` / `gestureDoubleTapLock` | Boolean（FR-064〜067。ユーザー補助サービスの許可が要る） | false / false |
 | `layoutLocked` | Boolean（FR-052） | false |
 | `haptics` | 種類ごとの Boolean（つかむ・置く・境・目盛り・スイッチ。FR-046） | すべて true |
@@ -97,24 +97,15 @@
 - `Map<パッケージ名, Int>`。通知の接続のたびに作り直す（FR-031）。通知の中身は持たない（FR-034）。
 - 表示: 0 は出さない、1〜99 は数字、100 以上は「99+」。`badgeStyle` が `Dot` なら点、`None` なら出さない。
 
-### WallpaperState（壁紙の状態）
+### WallpaperLook（壁紙の色）
 
-```text
-            許可あり・静止画・読めた
-  Unknown ───────────────────────────▶ Ready(bitmap, wallpaperId)
-     │                                      │  ID が変わった
-     │ 許可なし / ライブ壁紙 / 失敗           ▼
-     └──────────────▶ Unavailable(reason) ◀─ 読み直し中に失敗
-                        │  許可が付いた・静止画になった
-                        └──────────▶ 読み直し → Ready
-```
-
-- `reason`: `NoPermission` / `LiveWallpaper` / `ReadFailed`。設定の案内（FR-018）は `NoPermission` のときだけ出す。
-- ID が変わったら、古い絵はその時点で捨て、新しい絵ができるまでは代わりの面にする（古い壁紙をガラスの下に残さない。US2-7）。
+- 壁紙の絵は読まない（2026-12-18）。持つのは `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` の主・副・第 3 の色だけ（許可は要らない）。
+- `addOnColorsChangedListener` で変わったら読み直す。使い道は設定の見本の背景（壁紙の代わり）だけ。読めなければ `null`（テーマの面の色）。
 
 ### GlassMode（面の描き方）
 
-- `Real(style, strength)`: `WallpaperState` が `Ready`、省電力モードがオフ、強さが 1 以上
+- `Real(style, strength)`: 省電力モードがオフ、強さが 1 以上
+- 壁紙のぼかし（OS のウィンドウぼかし）は別に、`WindowManager.isCrossWindowBlurEnabled` が true のときだけ掛ける
 - `Fallback`: 上のどれかが外れたとき（FR-016）
 
 ### 検証の決まり（単体テストの対象）

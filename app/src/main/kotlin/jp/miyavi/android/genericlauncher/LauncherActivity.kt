@@ -78,7 +78,6 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     override fun onStart() {
         super.onStart()
         launcherApp.widgets.startListening()
-        launcherApp.wallpaper.refresh()
         refreshDefaultHome()
     }
 

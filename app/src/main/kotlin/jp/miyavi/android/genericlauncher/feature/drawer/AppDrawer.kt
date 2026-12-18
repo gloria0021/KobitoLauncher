@@ -3,7 +3,6 @@ package jp.miyavi.android.genericlauncher.feature.drawer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.genericlauncher.core.designsystem.GlassSource
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
@@ -43,7 +42,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -99,10 +97,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.genericlauncher.core.designsystem.SHEET_OPEN_THRESHOLD
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
-import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_CORNER
 import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_OPACITY
-import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
-import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.icons.IconSpec
 import jp.miyavi.android.genericlauncher.core.search.SearchMatcher
 import jp.miyavi.android.genericlauncher.feature.home.HomeUiState
@@ -209,9 +204,6 @@ fun AppDrawerSheet(
     modifier: Modifier = Modifier,
 ) {
     val settings = state.settings
-    val surface = settings.drawerSurface.withCommon(settings.glassKind, settings.glassStrength)
-    val corner = DRAWER_CORNER
-    val shape = RoundedCornerShape(topStart = corner, topEnd = corner)
     var query by remember { mutableStateOf("") }
     val gridState = rememberLazyGridState()
     val focus = remember { FocusRequester() }
@@ -273,11 +265,7 @@ fun AppDrawerSheet(
     // 面に色味を塗らない（DRAWER_OPACITY）ので、名前は常に影で読ませる
     val shadowLabels = DRAWER_OPACITY < DRAWER_LABEL_SHADOW_BELOW
 
-    // 面の透過効果は中身と別の層に置く（スクロールのたびに透過効果を描き直さない）。
-    // ぼかしのときは後ろの壁紙がもうぼけている（WallpaperDepthLayer）ので、面では何もしない
-    if (surface.kind != SurfaceKind.Blur) {
-        Box(modifier.fillMaxSize().glassSurface(surface.toDrawerSpec(), shape))
-    }
+    // 面は描かない。後ろの壁紙は、開く割合で OS がぼかす（WindowBehindBlur。ホームは開く割合で消えきる）
     Column(
         modifier
             .fillMaxSize()
@@ -453,8 +441,8 @@ internal fun SearchField(
 @Composable
 fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape): Modifier =
     this
-        // 検索欄は壁紙だけを映す（ページのアイコンが透けて文字とぶつからないように。マスター指摘 2026-12-18）
-        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly), CircleShape)
+        // 検索欄は後ろのアイコンを映さない（文字とぶつからないように。マスター指摘 2026-12-18）。色味だけを敷く
+        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.None), CircleShape)
         .background(searchBarColor(), shape)
 
 /** 色相を [degrees] だけ回して少し明るくした相方（Zen の EnergyShift.lift と同じ考え方）。 */

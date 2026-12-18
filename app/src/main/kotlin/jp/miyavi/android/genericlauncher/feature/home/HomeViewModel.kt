@@ -3,7 +3,6 @@ package jp.miyavi.android.genericlauncher.feature.home
 import android.app.Application
 import android.content.ComponentName
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import jp.miyavi.android.genericlauncher.core.apps.AppEntry
@@ -19,16 +18,10 @@ import jp.miyavi.android.genericlauncher.core.model.LeafItem
 import jp.miyavi.android.genericlauncher.core.model.ShortcutItem
 import jp.miyavi.android.genericlauncher.core.model.Span
 import jp.miyavi.android.genericlauncher.core.model.WidgetItem
-import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperSource
-import jp.miyavi.android.genericlauncher.core.designsystem.drawerBackdropRadius
-import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperState
 import jp.miyavi.android.genericlauncher.launcherApp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,17 +39,12 @@ data class HomeUiState(
     val allApps: List<AppEntry> = emptyList(),
     val hidden: Set<String> = emptySet(),
     val badges: Map<String, Int> = emptyMap(),
-    val wallpaper: WallpaperState = WallpaperState.Unknown,
-    /** 調整（ぼかし）済みの壁紙。 */
-    val wallpaperImage: ImageBitmap? = null,
-    /** アプリ一覧の後ろに重ねる、ぼかし済みの壁紙（1/4 の大きさ）。 */
-    val wallpaperDepth: ImageBitmap? = null,
     val powerSave: Boolean = false,
     val shortcutsVersion: Int = 0,
     val appsLoaded: Boolean = false,
 ) {
-    /** 本物のガラスを使えるか（FR-016）。 */
-    val glassReal: Boolean get() = wallpaperImage != null && !powerSave
+    /** 本物のガラスを使えるか（FR-016）。壁紙の絵は使わないので、省電力モードのときだけ代わりの面。 */
+    val glassReal: Boolean get() = !powerSave
 
     fun app(key: AppKey): AppEntry? = appsByComponent[componentKey(key.packageName, key.className)]
     fun badgeFor(packageName: String): Int = badges[packageName] ?: 0
@@ -68,21 +56,6 @@ fun AppEntry.componentKey() = componentKey(component.packageName, component.clas
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.launcherApp
     private val store = app.store
-
-    private val blurredWallpaper = combine(
-        app.wallpaper.state,
-        store.settings.map { it.wallpaperBlur }.distinctUntilChanged(),
-    ) { state, blur ->
-        (state as? WallpaperState.Ready)?.let { WallpaperSource.blurred(it.bitmap, blur) }
-    }.flowOn(Dispatchers.Default)
-
-    private val depthWallpaper = combine(
-        blurredWallpaper,
-        store.settings.map { it.glassStrength }.distinctUntilChanged(),
-    ) { image, strength ->
-        val density = application.resources.displayMetrics.density
-        image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * density) }
-    }.flowOn(Dispatchers.Default)
 
     private val appsFlow = combine(app.apps.apps, store.hidden) { apps, hidden ->
         val hiddenKeys = hidden.map { componentKey(it.packageName, it.className) }.toSet()
@@ -105,8 +78,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    val state: StateFlow<HomeUiState> = combine(base, app.wallpaper.state, blurredWallpaper, depthWallpaper, app.powerSave.powerSave) { s, wp, img, depth, ps ->
-        s.copy(wallpaper = wp, wallpaperImage = img, wallpaperDepth = depth, powerSave = ps)
+    val state: StateFlow<HomeUiState> = combine(base, app.powerSave.powerSave) { s, ps ->
+        s.copy(powerSave = ps)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
 
     private val settings get() = state.value.settings

@@ -2,9 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 壁紙を読む（FR-011。読むのは壁紙だけ。plan の許可の表） -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-        tools:ignore="ScopedStorage" />
+    <!-- 壁紙の絵は読まない（MANAGE_EXTERNAL_STORAGE は使わない。決済アプリが開かなくなるため。research R1） -->
     <!-- 長押しのメニューのアンインストール（FR-006） -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- INTERNET は使わない（憲章 IV） -->

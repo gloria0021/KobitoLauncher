@@ -39,12 +39,17 @@ import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
 // ガラスとぼかしの共通部品（AGENTS.md 2.7、research R3）。Haze の API はこのファイルの外から呼ばない。
 // ぼかしは低い解像度で計算する（HazePerformanceMode.Performance。ぼけた絵は細部を持たないので見た目はほぼ同じ。AGENTS.md 2.8）。
 
-/** 透かす元のキー。壁紙とページの 2 層。 */
-const val HAZE_KEY_WALLPAPER = "wallpaper"
+/**
+ * 透かす元のキー。ランチャーの中身（ページ）の 1 層だけ。壁紙は絵を読まないので透かす元にできない
+ * （窓の後ろとして OS がぼかす。WindowBlur.kt）。
+ */
 const val HAZE_KEY_PAGE = "page"
 
-/** 面が透かすもの。ウィジェットの台は壁紙だけ（自分の上のウィジェットを透かさない）。 */
-enum class GlassSource { All, WallpaperOnly }
+/**
+ * 面が透かすもの。[All] はページの中身（アイコン・ウィジェット）をぼかして映す。
+ * [None] は何も映さず色味だけ（ウィジェットの背景・アプリ一覧の検索欄。自分の上の物を映さない）。
+ */
+enum class GlassSource { All, None }
 
 /** 面の不透明度（0〜1）。ガラスとぼかしで別。 */
 data class SurfaceOpacity(val glass: Float, val blur: Float)
@@ -58,7 +63,7 @@ object CommonOpacity {
     val folder = SurfaceOpacity(glass = 0.5f, blur = 0.4f)
 }
 
-/** 代わりの面の不透明度（壁紙が使えない・省電力モード・強さ 0）。 */
+/** 代わりの面の不透明度（省電力モード・強さ 0）。 */
 const val FALLBACK_OPACITY = 0.85f
 
 /** 色味（SumahoClaw 2.10 と同じ）: primary の色相で彩度 50%、scrim を 30% 混ぜ、surface の上に 20%。 */
@@ -66,6 +71,12 @@ private const val TINT_SATURATION = 0.5f
 private const val TINT_DARKEN = 0.3f
 private const val TINT_ALPHA = 0.2f
 private const val ACHROMATIC_SATURATION = 0.08f
+
+/**
+ * 面の下に壁紙が直接見える所を覆う色味の濃さ。壁紙は面の下でぼけない（絵を読まない）ので、
+ * 半分覆って文字とぶつからないようにする。ページの中身（アイコン）はその上にぼけて映る。
+ */
+private const val WALLPAPER_VEIL = 0.5f
 
 /** ガラスの後ろの軽いぼかしの半径（すりガラス）。 */
 private val GLASS_FROST_BLUR = 10.dp
@@ -90,7 +101,7 @@ fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind, stre
     GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = strength, commonOpacity = fixedCommonOpacity(kind))
 
 /**
- * 面を描く環境。[real] が false（壁紙が使えない・省電力モード）のときは、どの面も代わりの面で描く。
+ * 面を描く環境。[real] が false（省電力モード）のときは、どの面も代わりの面で描く。
  */
 @Immutable
 data class GlassEnvironment(
@@ -129,13 +140,9 @@ fun SurfaceStyle.withCommon(kind: GlassKind, strength: Int): SurfaceStyle = copy
 )
 
 /**
- * アプリ一覧のシート。ガラスはぼかさないので、後ろのホームのアイコンがくっきり映って一覧のアイコンと二重に見える
- * （マスター指摘 2026-12-18）。ガラスのときは壁紙だけを映し、ぼかしのときはアイコンもぼけて溶けるので壁紙＋ページのまま。
+ * アプリ一覧の面の不透明度。面は描かず、後ろの壁紙を OS のぼかしでぼかして見せる（スライダーは無い。マスター指定 2026-12-18）。
+ * ホームは開く割合で消えきるので、一覧のアイコンと二重に見えない。名前には影を付ける。
  */
-fun SurfaceStyle.toDrawerSpec(): SurfaceSpec =
-    toSpec().copy(opacity = DRAWER_OPACITY).let { if (kind == SurfaceKind.Glass) it.copy(source = GlassSource.WallpaperOnly) else it }
-
-/** アプリ一覧の面の不透明度。色味を塗らず、透過効果だけで見せる（スライダーは無い。マスター指定 2026-12-18）。名前には影を付ける。 */
 const val DRAWER_OPACITY = 0f
 
 /** アプリ一覧のシートの上の角丸（固定。スライダーは無い。マスター指定 2026-12-18）。 */
@@ -194,26 +201,25 @@ fun Modifier.glassSurface(spec: SurfaceSpec, shape: RoundedCornerShape): Modifie
         spec.kind == SurfaceKind.None -> this
         !env.real || state == null || spec.strength <= 0 ->
             this.clip(shape).background(tint.copy(alpha = FALLBACK_OPACITY), shape)
+        spec.source == GlassSource.None -> this.clip(shape).background(tint.copy(alpha = spec.opacity), shape)
         spec.kind == SurfaceKind.Blur -> this.clip(shape).blurSurface(state, spec, tint, surface)
         else -> this.refractSurface(state, spec, shape, tint, surface)
     }
 }
 
-private fun inputOf(state: HazeState, source: GlassSource): HazeInput = when (source) {
-    GlassSource.All -> HazeInput.Sources(state, HazeSourceSelection.All)
-    GlassSource.WallpaperOnly -> HazeInput.Sources(state, HazeSourceSelection.All.where { it.key == HAZE_KEY_WALLPAPER })
-}
+private fun inputOf(state: HazeState): HazeInput = HazeInput.Sources(state, HazeSourceSelection.All)
 
 private fun Modifier.blurSurface(state: HazeState, spec: SurfaceSpec, tint: Color, surface: Color): Modifier = composed {
     val radius = BLUR_RADIUS_MAX * (spec.strength.coerceIn(0, 10) / 10f)
     val style = remember(radius, tint, surface, spec.opacity) {
         HazeBlurStyle {
             blurRadius(radius)
-            backgroundColor(surface)
+            // 中身の無い所（壁紙が直接見える所）は色味で半分覆う
+            backgroundColor(tint.copy(alpha = WALLPAPER_VEIL))
             colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = spec.opacity))))
         }
     }
-    hazeBlur(input = inputOf(state, spec.source), style = style, performanceMode = HazePerformanceMode.Performance)
+    hazeBlur(input = inputOf(state), style = style, performanceMode = HazePerformanceMode.Performance)
 }
 
 /** ガラス: ぼかさず、縁の屈折で見せる（SumahoClaw 2.10 と同じ）。強さは屈折の強さ。 */
@@ -244,12 +250,13 @@ private fun Modifier.refractSurface(state: HazeState, spec: SurfaceSpec, shape: 
             }
         }
     }
-    val style = base.material3(containerColor = surface, tint = tint.copy(alpha = spec.opacity))
-    hazeGlass(input = inputOf(state, spec.source), style = style, performanceMode = HazePerformanceMode.Performance)
+    val style = base.material3(containerColor = tint.copy(alpha = WALLPAPER_VEIL), tint = tint.copy(alpha = spec.opacity))
+    hazeGlass(input = inputOf(state), style = style, performanceMode = HazePerformanceMode.Performance)
 }
 
 /**
- * 画面いっぱいのぼかし（アプリ一覧・フォルダの後ろ）。強さは固定で描き、開く割合は呼び出し側が
+ * 画面いっぱいのぼかし（フォルダ・ウィジェットの一覧の後ろ）。ぼかすのはページの中身（アイコン・ウィジェット）で、
+ * 壁紙は呼び出し側が ReportWindowDepth で OS にぼかしてもらう。強さは固定で描き、開く割合は呼び出し側が
  * `graphicsLayer { alpha }` で掛ける（毎フレームの再構成を起こさない。AGENTS.md 2.8）。
  */
 fun Modifier.backdropBlur(strength: Int): Modifier = composed {
@@ -266,7 +273,7 @@ fun Modifier.backdropBlur(strength: Int): Modifier = composed {
                 colorEffects(listOf(HazeColorEffect.tint(scrim.copy(alpha = 0.15f))))
             }
         }
-        hazeBlur(input = inputOf(state, GlassSource.All), style = style, performanceMode = HazePerformanceMode.Performance)
+        hazeBlur(input = inputOf(state), style = style, performanceMode = HazePerformanceMode.Performance)
     }
 }
 
@@ -284,15 +291,14 @@ fun searchBarColor(): Color {
     return MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
 }
 
-/** アプリ一覧の後ろのぼかしの最大の半径（アプリ一覧の強さ 10 のとき）。 */
+/** アプリ一覧の後ろ（壁紙）のぼかしの最大の半径。透過効果の強さで決まる（4 未満は 4 の値）。 */
 fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = BLUR_RADIUS_MAX * (strength.coerceIn(4, 10) / 10f)
 
 /**
- * メニュー・ポップアップの面。後ろのアイコン・ウィジェットも映す（壁紙だけにすると後ろが透けず穴に見えた）。
+ * メニュー・ポップアップの面。後ろのアイコン・ウィジェットも映す（映さないと後ろが透けず穴に見えた）。
  * ガラスは後ろを軽くぼかすので（GLASS_FROST_BLUR）、映った物は形と色だけ残り、文字とぶつからない（マスター 2026-12-18）。
  */
 @Composable
 fun menuSpec(): SurfaceSpec {
-    val env = LocalGlass.current
     return commonSpec(CommonOpacity.menu, source = GlassSource.All)
 }

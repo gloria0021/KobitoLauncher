@@ -86,7 +86,6 @@ import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
-import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.genericlauncher.core.designsystem.SWIPE_DOWN_DP
@@ -101,6 +100,12 @@ import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
 import jp.miyavi.android.genericlauncher.core.designsystem.menuSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.rememberAnimationsRemoved
 import jp.miyavi.android.genericlauncher.core.designsystem.toSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.LocalWindowDepth
+import jp.miyavi.android.genericlauncher.core.designsystem.WALLPAPER_BLUR_STEP
+import jp.miyavi.android.genericlauncher.core.designsystem.WindowBehindBlur
+import jp.miyavi.android.genericlauncher.core.designsystem.WindowDepth
+import jp.miyavi.android.genericlauncher.core.designsystem.drawerBackdropRadius
+import jp.miyavi.android.genericlauncher.core.designsystem.rememberCrossWindowBlurEnabled
 import jp.miyavi.android.genericlauncher.core.gestures.LauncherGestureService
 import jp.miyavi.android.genericlauncher.core.icons.IconSpec
 import jp.miyavi.android.genericlauncher.core.model.AppItem
@@ -141,8 +146,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.DisposableEffect
 import android.os.SystemClock
-import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPrompt
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -195,12 +198,6 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val view = LocalView.current
     val slop = LocalViewConfiguration.current.touchSlop
 
-    // 初めて起動したとき、ガラスとぼかしの許可が無ければ聞く（1 回だけ。あとは設定から。マスター指定 2026-12-18）
-    val store = context.launcherApp.store
-    val blurPrompt = rememberBlurPermissionPrompt(onAnswered = { scope.launch { store.setBlurPrompted() } })
-    LaunchedEffect(Unit) {
-        if (!store.blurPrompted.first() && !blurPrompt.askIfNeeded()) store.setBlurPrompted()
-    }
     val hazeState = rememberHazeState()
     val geometry = remember { HomeGeometry() }
     geometry.cols = settings.columns
@@ -311,6 +308,16 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
     val dim = if (dark) WALLPAPER_DIM_DARK else 0f
+    // 壁紙のぼかしは OS に任せる（窓の後ろ全体。いつもは「壁紙をぼかす」の段、アプリ一覧・フォルダを開くほど深く）。
+    // OS がぼかしを切っているとき（省電力モードなど）は、開く割合で暗くする
+    val windowDepth = remember { WindowDepth() }
+    val windowBlur = rememberCrossWindowBlurEnabled()
+    WindowBehindBlur(
+        base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
+        max = drawerBackdropRadius(settings.glassStrength),
+        enabled = windowBlur,
+        depth = { maxOf(drawer.progress.value, windowDepth.value()) },
+    )
 
     fun startItemDrag(item: HomeItem, entry: AppEntry?, origin: DragOrigin, bounds: Rect, pointer: Offset, withMenu: Boolean = true) {
         haptics.grab()
@@ -384,7 +391,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    CompositionLocalProvider(LocalGlass provides glass) {
+    CompositionLocalProvider(LocalGlass provides glass, LocalWindowDepth provides windowDepth) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -439,17 +446,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     }
                 },
         ) {
-            // 1 層目: 壁紙（描けるときだけ。描けなければシステムの壁紙が透ける）
-            state.wallpaperImage?.let { image ->
-                WallpaperLayer(
-                    image, pager, dim, scroll = settings.wallpaperScroll,
-                    modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f),
-                )
-            }
-            // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
-            state.wallpaperDepth?.let { depth ->
-                WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { drawer.progress.value })
-            }
+            // 1 層目: システムの壁紙が窓の後ろに透ける（ランチャーは絵を描かない）。ダークのときはここで暗くする
+            if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
 
             // ホーム（アプリ一覧を開くほど、少し縮んで奥へ下がり、薄くなる。後ろの壁紙はぼけていく）
             Column(
@@ -572,8 +570,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
             // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
-            // 壁紙を描けないとき（ぼかせない）は、代わりに開く割合で暗くする
-            if (drawerVisible && !state.glassReal) {
+            // OS がぼかしを切っているときは、代わりに開く割合で暗くする
+            if (drawerVisible && !windowBlur) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = drawer.progress.value * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）

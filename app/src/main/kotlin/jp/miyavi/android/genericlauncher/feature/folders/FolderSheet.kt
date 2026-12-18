@@ -48,6 +48,7 @@ import androidx.compose.ui.util.lerp
 import jp.miyavi.android.genericlauncher.R
 import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
+import jp.miyavi.android.genericlauncher.core.designsystem.ReportWindowDepth
 import jp.miyavi.android.genericlauncher.core.designsystem.backdropBlur
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
@@ -102,6 +103,8 @@ fun FolderSheet(
     val cellH = iconSize + labelH + 20.dp
     val density = LocalDensity.current
 
+    // 後ろの壁紙は開く割合で OS がぼかす（ページの中身は backdropBlur）
+    ReportWindowDepth { progress.value }
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier

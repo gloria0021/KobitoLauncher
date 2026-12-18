@@ -28,9 +28,4 @@ class SettingsActivity : ComponentActivity() {
             }
         }
     }
-
-    override fun onResume() {
-        super.onResume()
-        launcherApp.wallpaper.refresh()
-    }
 }

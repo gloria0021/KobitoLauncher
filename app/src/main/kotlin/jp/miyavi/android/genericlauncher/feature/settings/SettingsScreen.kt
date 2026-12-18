@@ -5,7 +5,6 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +37,18 @@ import androidx.compose.animation.core.animateFloatAsState
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.BoxScope
+import jp.miyavi.android.genericlauncher.core.designsystem.WALLPAPER_DIM_DARK
+import jp.miyavi.android.genericlauncher.core.designsystem.WALLPAPER_BLUR_STEP
+import jp.miyavi.android.genericlauncher.core.designsystem.drawerBackdropRadius
+import jp.miyavi.android.genericlauncher.core.designsystem.GlassSource
+import jp.miyavi.android.genericlauncher.core.model.HomeLayout
+import jp.miyavi.android.genericlauncher.core.model.WidgetItem
 import androidx.compose.foundation.layout.width
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -58,7 +69,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperLook
+import jp.miyavi.android.genericlauncher.core.designsystem.rememberCrossWindowBlurEnabled
+import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
 import androidx.compose.ui.graphics.toArgb
 import jp.miyavi.android.genericlauncher.core.model.ColorTheme
 import jp.miyavi.android.genericlauncher.core.designsystem.DefaultCustomSeed
@@ -124,14 +139,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import jp.miyavi.android.genericlauncher.R
-import jp.miyavi.android.genericlauncher.core.wallpaper.blurPermissionIntent
 import jp.miyavi.android.genericlauncher.core.wallpaper.wallpaperPickerIntent
-import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPrompt
 import jp.miyavi.android.genericlauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
-import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.composeShape
@@ -140,7 +152,6 @@ import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
 import jp.miyavi.android.genericlauncher.core.designsystem.menuSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.rememberDetentFeedback
 import jp.miyavi.android.genericlauncher.core.designsystem.toSpec
-import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.withToggleHaptics
 import jp.miyavi.android.genericlauncher.core.gestures.LauncherGestureService
 import jp.miyavi.android.genericlauncher.core.model.AppKey
@@ -151,7 +162,6 @@ import jp.miyavi.android.genericlauncher.core.model.LauncherSettings
 import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
 import jp.miyavi.android.genericlauncher.core.store.BackupCodec
-import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperState
 import jp.miyavi.android.genericlauncher.feature.home.GridPlacement
 import jp.miyavi.android.genericlauncher.launcherApp
 import kotlinx.coroutines.Dispatchers
@@ -168,7 +178,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     val stored by app.store.settings.collectAsStateWithLifecycle(LauncherSettings())
     val hidden by app.store.hidden.collectAsStateWithLifecycle(emptySet())
     val apps by app.apps.apps.collectAsStateWithLifecycle()
-    val wallpaper by app.wallpaper.state.collectAsStateWithLifecycle()
+    val wallpaper by app.wallpaper.look.collectAsStateWithLifecycle()
+    // 壁紙のぼかしは OS に任せる。OS が切っているとき（省電力モードなど）は、透過効果を色の面で見せる
+    val windowBlur = rememberCrossWindowBlurEnabled()
     val powerSave by app.powerSave.powerSave.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
@@ -183,15 +195,12 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 
     // 許可の状態は画面に戻るたびに見直す
-    var filesGranted by remember { mutableStateOf(Environment.isExternalStorageManager()) }
     var notifGranted by remember { mutableStateOf(false) }
     var gestureGranted by remember { mutableStateOf(false) }
     var defaultHome by remember { mutableStateOf(true) }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            filesGranted = Environment.isExternalStorageManager()
-            app.wallpaper.refresh()
             notifGranted = context.getSystemService(NotificationManager::class.java)
                 .isNotificationListenerAccessGranted(ComponentName(context, BadgeListenerService::class.java))
             gestureGranted = LauncherGestureService.isEnabled
@@ -199,11 +208,6 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    // ガラス・ぼかしを触ったとき、許可が無ければ聞く（マスター指定 2026-12-18）
-    val blurPrompt = rememberBlurPermissionPrompt()
-    fun askBlur() { blurPrompt.askIfNeeded() }
-    // 透過効果の許可の画面（カードのボタン・触れない項目を押したとき）
-    fun requestFiles() { runCatching { context.startActivity(context.blurPermissionIntent()) } }
 
     var message by remember { mutableStateOf<String?>(null) }
     var customColorDialog by remember { mutableStateOf(false) }
@@ -297,7 +301,15 @@ fun SettingsScreen(onBack: () -> Unit) {
             },
             label = "settingsPage",
         ) { current ->
-            LazyColumn(
+            // 見本はページの一番上に固定し、項目だけをその下でスクロールする（見ながら数値を変えられる。マスター指定 2026-12-18）
+            val header: (@Composable () -> Unit)? = when (current) {
+                SettingsPage.Look -> { { LookPreview(wallpaper, powerSave, s, iconSpec, previewApps) } }
+                SettingsPage.Home -> { { HomePreview(wallpaper, powerSave, s, iconSpec, layout, apps.orEmpty(), dockApps) } }
+                SettingsPage.Dock -> { { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withCommon(s.glassKind, s.glassStrength), isDock = true, iconSpec = iconSpec, apps = dockApps) } }
+                SettingsPage.Drawer -> { { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface.withCommon(s.glassKind, s.glassStrength), isDock = false, iconSpec = iconSpec, apps = previewApps) } }
+                else -> null
+            }
+            Column(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -308,8 +320,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                             scaleX = 1f - BACK_SCALE * p
                             scaleY = 1f - BACK_SCALE * p
                         }
-                    },
-                contentPadding = padding,
+                    }
+                    .padding(top = padding.calculateTopPadding()),
+            ) {
+            header?.invoke()
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
             ) {
                 when (current) {
                     null -> {
@@ -362,7 +379,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { ActionRow(stringResource(R.string.backup_import), null) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }
                     }
                     SettingsPage.Look -> {
-                    previewHeader("look") { LookPreview(wallpaper, powerSave, s, iconSpec, previewApps) }
                     item {
                         Choice(
                             stringResource(R.string.color_theme),
@@ -378,38 +394,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                             CustomColorRow(s.customSeedArgb ?: DefaultCustomSeed.toArgb()) { customColorDialog = true }
                         }
                     }
-                    // 透過効果は壁紙の絵が要る。許可の状態をカードで見せ、許可されるまで透過効果の項目は触れなくする
+                    // 透過効果は許可が要らない。省電力モードなどで効かないときだけ、理由を添える
+                    if (powerSave || !windowBlur) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
                     item {
-                        val reason = when {
-                            (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.LiveWallpaper -> stringResource(R.string.wallpaper_live)
-                            (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.ReadFailed -> stringResource(R.string.wallpaper_failed)
-                            powerSave -> stringResource(R.string.glass_power_save)
-                            else -> null
-                        }
-                        PermissionCard(
-                            R.drawable.ic_huge_image, stringResource(R.string.wallpaper_permission_title), stringResource(R.string.wallpaper_permission_summary),
-                            when {
-                                !filesGranted -> PermissionState.Needed
-                                reason != null -> PermissionState.Limited
-                                else -> PermissionState.Granted
-                            },
-                            reason, ::requestFiles,
-                        )
+                        Choice(
+                            stringResource(R.string.glass_kind),
+                            listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
+                            s.glassKind,
+                        ) { commit(s.copy(glassKind = it)) }
                     }
-                    item {
-                        Gated(!filesGranted, ::requestFiles) {
-                            Choice(
-                                stringResource(R.string.glass_kind),
-                                listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
-                                s.glassKind,
-                            ) { commit(s.copy(glassKind = it)) }
-                        }
-                    }
-                    item {
-                        Gated(!filesGranted, ::requestFiles) {
-                            StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit() })
-                        }
-                    }
+                    item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit() }) }
                     // アイコンと名前の大きさ（ホーム・ドック・アプリ一覧で共通）
                     item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
                     item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
@@ -429,18 +423,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
                     item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
                     section(R.string.section_widgets)
-                    if (!filesGranted) item { LockedNote(stringResource(R.string.permission_needs_blur), ::requestFiles) }
                     item {
-                        Gated(!filesGranted, ::requestFiles) {
-                            SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
-                                commit(s.copy(widgetTranslucent = it))
-                            }
+                        SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
+                            commit(s.copy(widgetTranslucent = it))
                         }
                     }
                     if (s.widgetTranslucent) {
                         // 適用率（大きいほど透ける）= 100 - 背景の不透明度。保存は不透明度のまま
                         item {
-                          Gated(!filesGranted, ::requestFiles) {
                             StepSlider(
                                 stringResource(R.string.widget_opacity),
                                 100 - s.widgetOpacity,
@@ -450,30 +440,24 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 { commit() },
                                 suffix = "%",
                             )
-                          }
                         }
                     }
 
                     section(R.string.section_wallpaper)
                     item { ActionRow(stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action)) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
-                    // 壁紙のぼかしは壁紙の絵が要る。許可が無ければ触れなくし、押したら許可を頼む。ライブ壁紙などで描けないときは理由を出す
-                    item {
-                        Gated(!filesGranted, ::requestFiles) {
-                            StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = !filesGranted || wallpaper is WallpaperState.Ready)
-                        }
-                    }
-                    if (filesGranted && wallpaper !is WallpaperState.Ready) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
+                    // 壁紙のぼかしは OS のぼかし（ライブ壁紙もぼける）。OS が切っているときは触れなくし、理由を出す
+                    item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = windowBlur) }
+                    if (!windowBlur) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
 
                     }
                     SettingsPage.Dock -> {
-                    previewHeader("dock") { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withCommon(s.glassKind, s.glassStrength), isDock = true, iconSpec = iconSpec, apps = dockApps) }
-                    surfaceControls(s.dockSurface, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
+                    surfaceControls(s.dockSurface, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) })
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
 
                     }
                     SettingsPage.Drawer -> {
-                    // アプリ一覧の透過効果は見た目の種類・強さに従い、角丸 48dp・不透明度 0% は固定なので、ここで調整する物は無い
+                    // アプリ一覧の透過効果は見た目の種類・強さに従い、角丸 48dp・不透明度 0% は固定なので、ここで調整する物は無い（見本だけ出す）
 
                         item { Spacer(Modifier.height(Spacing.m)) }
                         item(key = "page:HiddenApps") {
@@ -520,6 +504,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }
                 item { Spacer(Modifier.height(Spacing.xxl)) }
+            }
             }
         }
     }
@@ -569,8 +554,6 @@ private fun LazyListScope.surfaceControls(
     style: SurfaceStyle,
     onPreview: (SurfaceStyle) -> Unit,
     onCommit: (SurfaceStyle) -> Unit,
-    /** 強さを変えた（許可が無ければ聞く）。 */
-    onBlurUsed: () -> Unit,
     /** 不透明度・角丸のスライダーを出すか（アプリ一覧は 0%・48dp に固定。マスター指定 2026-12-18）。 */
     showOpacity: Boolean = true,
     showCorner: Boolean = true,
@@ -584,7 +567,7 @@ private fun LazyListScope.surfaceControls(
 /** 今の壁紙の上に載せた、その面の見本（FR-039）。 */
 @Composable
 private fun SurfacePreview(
-    wallpaper: WallpaperState,
+    wallpaper: WallpaperLook?,
     powerSave: Boolean,
     settings: LauncherSettings,
     style: SurfaceStyle,
@@ -593,21 +576,18 @@ private fun SurfacePreview(
     /** 見本に描く実際のアプリ（ドックは並びどおり、空きは null）。 */
     apps: List<AppEntry?>,
 ) {
-    val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = image != null && !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
                 .fillMaxWidth()
                 .height(if (isDock) 160.dp else DRAWER_PREVIEW_HEIGHT)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                .clip(shape),
         ) {
-            if (image != null) {
-                Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().glassSource(haze, HAZE_KEY_WALLPAPER, 0f))
-            }
+            // アプリ一覧は、開いたときの後ろの壁紙のぼけ（OS のぼかし）を見せる
+            WallpaperStandIn(wallpaper, blur = if (isDock) 0.dp else drawerBackdropRadius(settings.glassStrength) * PREVIEW_SCALE)
             val corner = if (isDock) style.cornerDp.dp else DRAWER_CORNER
             if (isDock) {
                 // ホームのドックと同じ決め方: 数で割った幅に入る大きさを上限に、アイコンの大きさを掛ける
@@ -628,13 +608,12 @@ private fun SurfacePreview(
                     }
                 }
             } else {
-                // アプリ一覧のシート（持ち手・検索欄・4 列のアイコンと名前）。下は見本の外へ続いて見える
+                // アプリ一覧（持ち手・検索欄・4 列のアイコンと名前）。面は描かず、後ろの壁紙がぼける。下は見本の外へ続いて見える
                 Column(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(DRAWER_PREVIEW_SHEET)
-                        .glassSurface(style.toDrawerSpec(), RoundedCornerShape(topStart = corner, topEnd = corner))
                         .padding(horizontal = Spacing.m),
                 ) {
                     Box(
@@ -642,33 +621,29 @@ private fun SurfacePreview(
                             .padding(top = Spacing.s)
                             .align(Alignment.CenterHorizontally)
                             .size(width = 28.dp, height = 3.dp)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(2.dp)),
+                            .background(OnWallpaper.copy(alpha = 0.6f), RoundedCornerShape(2.dp)),
                     )
                     Box(
                         Modifier
                             .padding(top = Spacing.s)
                             .fillMaxWidth()
                             .height(32.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f), CircleShape),
+                            .searchBarSurface(CircleShape),
                     )
                     repeat(2) { rowIndex ->
                         Row(Modifier.fillMaxWidth().padding(top = Spacing.m), horizontalArrangement = Arrangement.SpaceEvenly) {
                             repeat(4) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                                     PreviewAppIcon(apps.getOrNull(it + rowIndex * 4), iconSpec, settings, 40.dp)
-                                    Box(Modifier.size(width = 32.dp, height = 6.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
+                                    // 一覧の名前は壁紙の上の文字（白）
+                                    Box(Modifier.size(width = 32.dp, height = 6.dp).background(OnWallpaper.copy(alpha = 0.7f), CircleShape))
                                 }
                             }
                         }
                     }
                 }
             }
-            Text(
-                stringResource(R.string.preview),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            PreviewTag()
         }
     }
 }
@@ -838,28 +813,6 @@ private fun Gated(locked: Boolean, onLockedTap: () -> Unit, content: @Composable
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onLockedTap),
             )
         }
-    }
-}
-
-/** ほかのページの許可が要る項目の上に出す 1 行（鍵の印と、押すと許可を頼む）。 */
-@Composable
-private fun LockedNote(text: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .padding(horizontal = Spacing.l, vertical = Spacing.xs)
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(colors.tertiaryContainer)
-            .clickable(onClick = onClick)
-            .heightIn(min = Dimens.minTouchTarget)
-            .padding(horizontal = Spacing.l),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-    ) {
-        Icon(painterResource(R.drawable.ic_huge_lock), contentDescription = null, tint = colors.onTertiaryContainer, modifier = Modifier.size(16.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, color = colors.onTertiaryContainer, modifier = Modifier.weight(1f))
-        Text(stringResource(R.string.permission_allow), style = MaterialTheme.typography.labelLarge, color = colors.tertiary)
     }
 }
 
@@ -1101,28 +1054,50 @@ private fun PreviewIcon(settings: LauncherSettings, size: Dp) {
 
 private const val ICON_PREVIEW_COUNT = 8
 
+/** 見本はホームより小さいので、ぼかしの半径もこの割合で縮める。 */
+private const val PREVIEW_SCALE = 0.5f
+
+/**
+ * 見本の背景。ランチャーは壁紙の絵を読まないので（読むには決済アプリが嫌う許可が要る）、壁紙の色
+ * （WallpaperColors。許可は要らない）で壁紙の代わりを描く。ぼかしが見て分かるよう、色の丸を 2 つ置く。
+ * [blur] は OS のぼかしの見本、ダークのときはホームと同じく暗くする。読めなければテーマの面の色。
+ */
+@Composable
+private fun BoxScope.WallpaperStandIn(look: WallpaperLook?, blur: Dp = 0.dp) {
+    val colors = MaterialTheme.colorScheme
+    val dim = if (androidx.compose.foundation.isSystemInDarkTheme()) WALLPAPER_DIM_DARK else 0f
+    Canvas(Modifier.matchParentSize().then(if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Rectangle) else Modifier)) {
+        if (look == null) {
+            drawRect(colors.surfaceContainerHighest)
+        } else {
+            drawRect(Brush.linearGradient(listOf(Color(look.primary), Color(look.secondary), Color(look.tertiary))))
+            drawCircle(Color(look.tertiary), radius = size.minDimension * 0.32f, center = Offset(size.width * 0.78f, size.height * 0.28f))
+            drawCircle(Color(look.secondary), radius = size.minDimension * 0.22f, center = Offset(size.width * 0.2f, size.height * 0.7f))
+        }
+        if (dim > 0f) drawRect(colors.scrim.copy(alpha = dim))
+    }
+}
+
 /**
  * 見た目の見本（1 つにまとめる。マスター指定 2026-12-18）。今の壁紙の上に、ホームの実際のアプリ 8 つ（形・ミニマルアイコン）、
  * それに重なる長押しのメニューと、下の検索欄（共通の透過効果）を描く。テーマ・透過効果・形を変えた瞬間に変わる。
  */
 @Composable
-private fun LookPreview(wallpaper: WallpaperState, powerSave: Boolean, settings: LauncherSettings, spec: IconSpec, entries: List<AppEntry>) {
-    val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
+private fun LookPreview(wallpaper: WallpaperLook?, powerSave: Boolean, settings: LauncherSettings, spec: IconSpec, entries: List<AppEntry>) {
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
     val label = labelStyle(settings.home, shadow = true)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = image != null && !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
                 .fillMaxWidth()
                 .height(LOOK_PREVIEW_HEIGHT)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                .clip(shape),
         ) {
-            // 透かす元（壁紙とアイコン）
-            Box(Modifier.matchParentSize().glassSource(haze, HAZE_KEY_WALLPAPER, 0f)) {
-                if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            WallpaperStandIn(wallpaper)
+            // 透かす元（アイコン。ホームと同じく、壁紙の代わりの色は透かす元に入れない）
+            Box(Modifier.matchParentSize().glassSource(haze, HAZE_KEY_PAGE, 1f)) {
                 Column(Modifier.fillMaxWidth().padding(top = Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                     entries.chunked(4).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -1172,13 +1147,122 @@ private fun LookPreview(wallpaper: WallpaperState, powerSave: Boolean, settings:
 
 private val LOOK_PREVIEW_HEIGHT = 300.dp
 
+private val HOME_PREVIEW_HEIGHT = 320.dp
+
 /**
- * ページの一番上に固定する見本（スクロールしても残り、見ながら数値を変えられる。マスター指定 2026-12-18）。
- * 下を流れる項目が透けないよう、画面の面の色を敷く。
+ * ホームの見本（マスター指定 2026-12-18）。1 ページ目の実際の配置（アプリ・ウィジェット・フォルダ）を今の格子の数で並べ、
+ * ウィジェットの透過効果と適用率、壁紙のぼかし、検索のピル、ドックを描く。格子を減らして入らなくなった物は見本から外れる
+ * （ホームでは消さずに移す。FR-040）。
  */
-@OptIn(ExperimentalFoundationApi::class)
-private fun LazyListScope.previewHeader(key: String, content: @Composable () -> Unit) {
-    stickyHeader(key = "preview:$key") {
-        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) { content() }
+@Composable
+private fun HomePreview(
+    wallpaper: WallpaperLook?,
+    powerSave: Boolean,
+    settings: LauncherSettings,
+    spec: IconSpec,
+    layout: HomeLayout?,
+    apps: List<AppEntry>,
+    dockApps: List<AppEntry?>,
+) {
+    val haze = rememberHazeState()
+    val shape = RoundedCornerShape(24.dp)
+    val items = layout?.pages?.firstOrNull()?.items.orEmpty()
+    val dock = settings.dockSurface.withCommon(settings.glassKind, settings.glassStrength)
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
+        Box(
+            Modifier
+                .padding(horizontal = Spacing.l, vertical = Spacing.s)
+                .fillMaxWidth()
+                .height(HOME_PREVIEW_HEIGHT)
+                .clip(shape),
+        ) {
+            WallpaperStandIn(wallpaper, blur = WALLPAPER_BLUR_STEP * settings.wallpaperBlur * PREVIEW_SCALE)
+            Column(Modifier.matchParentSize().padding(Spacing.s)) {
+                BoxWithConstraints(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = Spacing.l)
+                        .glassSource(haze, HAZE_KEY_PAGE, 1f),
+                ) {
+                    val cellW = maxWidth / settings.columns
+                    val cellH = maxHeight / settings.rows
+                    val icon = minOf(Dimens.iconBase * (settings.home.iconScale / 100f) * PREVIEW_SCALE, cellW - Spacing.xs, cellH - Spacing.xs)
+                    for (item in items) {
+                        if (item.cell.x + item.span.w > settings.columns || item.cell.y + item.span.h > settings.rows) continue
+                        Box(
+                            Modifier
+                                .offset(cellW * item.cell.x, cellH * item.cell.y)
+                                .size(cellW * item.span.w, cellH * item.span.h),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when (item) {
+                                is WidgetItem -> PreviewWidget(settings)
+                                is AppItem -> PreviewAppIcon(
+                                    apps.firstOrNull { it.component.packageName == item.app.packageName && it.component.className == item.app.className },
+                                    spec, settings, icon,
+                                )
+                                else -> PreviewIcon(settings, icon)
+                            }
+                        }
+                    }
+                }
+                // ドック（ホームと同じ並び。名前は出さない）
+                val dockIcon = Dimens.iconBase * (settings.home.iconScale / 100f) * PREVIEW_SCALE
+                Row(
+                    Modifier
+                        .padding(top = Spacing.s)
+                        .fillMaxWidth()
+                        .height(dockIcon + Dimens.dockVerticalPadding)
+                        .glassSurface(dock.toSpec(), RoundedCornerShape(dock.cornerDp.dp * PREVIEW_SCALE))
+                        .padding(horizontal = Spacing.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    dockApps.forEach { entry -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { PreviewAppIcon(entry, spec, settings, dockIcon) } }
+                }
+                if (settings.showSearchPill) {
+                    Row(
+                        Modifier
+                            .padding(top = Spacing.s)
+                            .fillMaxWidth()
+                            .height(Dimens.searchPillHeight * PREVIEW_SCALE)
+                            .searchBarSurface(CircleShape)
+                            .padding(horizontal = Spacing.m),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+            PreviewTag()
+        }
     }
 }
+
+/** ウィジェットの見本。透過効果を適用するときは、ホームと同じく色味の台を敷き、背景を適用率のぶん薄くする。中身は文字の代わりの線。 */
+@Composable
+private fun PreviewWidget(settings: LauncherSettings) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    Box(Modifier.fillMaxSize().padding(Spacing.xs)) {
+        if (settings.widgetTranslucent) Box(Modifier.matchParentSize().glassSurface(commonSpec(CommonOpacity.menu, GlassSource.None), shape))
+        val alpha = if (settings.widgetTranslucent) settings.widgetOpacity / 100f else 1f
+        Box(Modifier.matchParentSize().background(colors.surfaceContainer.copy(alpha = alpha), shape))
+        Column(Modifier.align(Alignment.CenterStart).padding(horizontal = Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Box(Modifier.fillMaxWidth(0.6f).height(8.dp).background(colors.onSurface.copy(alpha = 0.7f), CircleShape))
+            Box(Modifier.fillMaxWidth(0.4f).height(6.dp).background(colors.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
+        }
+    }
+}
+
+/** 見本の左上の「見本」の札。 */
+@Composable
+private fun BoxScope.PreviewTag() {
+    Text(
+        stringResource(R.string.preview),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+

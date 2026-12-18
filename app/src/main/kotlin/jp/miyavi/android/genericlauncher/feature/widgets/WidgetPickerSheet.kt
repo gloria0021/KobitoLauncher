@@ -82,6 +82,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.LargeMotionScheme
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
+import jp.miyavi.android.genericlauncher.core.designsystem.ReportWindowDepth
 import jp.miyavi.android.genericlauncher.core.designsystem.backdropBlur
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
@@ -166,6 +167,8 @@ fun WidgetPickerSheet(
     }
     val dismissVelocity = with(density) { DISMISS_VELOCITY_DP.dp.toPx() }
 
+    // 後ろの壁紙は開く割合で OS がぼかす（ページの中身は backdropBlur）
+    ReportWindowDepth { progress.value }
     Box(Modifier.fillMaxSize()) {
         // 後ろのぼけ（開く割合に比例。押すと閉じる）
         Box(
