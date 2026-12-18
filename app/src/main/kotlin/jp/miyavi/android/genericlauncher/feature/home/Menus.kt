@@ -86,7 +86,7 @@ fun GlassMenu(
     visible: MutableTransitionState<Boolean>,
     onDismiss: () -> Unit,
     actions: List<MenuAction>,
-    /** 操作の面の上に、左から並べる丸いボタン（印だけ。マスター指定 2026-12-18）。 */
+    /** 操作の面の下に、左から並べる丸いボタン（印だけ。マスター指定 2026-12-18）。 */
     quickActions: List<MenuAction> = emptyList(),
     shortcuts: List<ShortcutInfo> = emptyList(),
     shortcutSpec: IconSpec? = null,
@@ -109,10 +109,10 @@ fun GlassMenu(
             ) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     val actionCard: @Composable () -> Unit = {
+                        if (actions.isNotEmpty()) MenuCard(shape) { actions.forEach { ActionRow(it) } }
                         if (quickActions.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) { quickActions.forEach { QuickButton(it) } }
                         }
-                        if (actions.isNotEmpty()) MenuCard(shape) { actions.forEach { ActionRow(it) } }
                     }
                     val shortcutCard: @Composable () -> Unit = {
                         if (shortcuts.isNotEmpty()) {

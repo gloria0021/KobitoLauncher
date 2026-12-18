@@ -14,7 +14,6 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.provider.Settings
 import android.util.Log
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -34,7 +33,7 @@ import kotlinx.coroutines.withContext
 private const val CHANNEL = "app_bubbles"
 private const val ICON_PX = 128
 private const val HEIGHT_DP = 580
-private enum class Gate { Notify, Bubbles, Channel, Conversation, Refused, Ready }
+private enum class Gate { Notify, Bubbles, Channel, Conversation, Ready }
 
 /**
  * 通知を出したのにバブルにならなかったときの理由。バブルの許可は通知カテゴリの画面には無く、アプリ全体（バブルの設定）と
@@ -64,7 +63,12 @@ private fun NotificationManager.gate(): Gate {
 }
 
 @Composable
-internal fun BubbleRequest(entry: AppEntry, close: () -> Unit) {
+internal fun BubbleRequest(
+    entry: AppEntry,
+    /** お知らせ（スナックバー）に出す文言。ダイアログを閉じたあとも出し続けられるよう、ホームが出す。 */
+    notify: (Int) -> Unit,
+    close: () -> Unit,
+) {
     val context = LocalContext.current
     val nm = remember { context.getSystemService(NotificationManager::class.java)!! }
     var gate by remember { mutableStateOf<Gate?>(null) }
@@ -73,7 +77,7 @@ internal fun BubbleRequest(entry: AppEntry, close: () -> Unit) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { asked = true; check++ }
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { check++ }
     fun failed() {
-        Toast.makeText(context, R.string.bubble_failed, Toast.LENGTH_SHORT).show()
+        notify(R.string.bubble_failed)
         close()
     }
     LaunchedEffect(check) {
@@ -97,7 +101,13 @@ internal fun BubbleRequest(entry: AppEntry, close: () -> Unit) {
                     // 理由だけを残す（アプリ名・通知の中身は出さない。憲章 IV）
                     Log.i(TAG, "bubble refused: $reason conversation=${verdict?.isConversation} canBubble=${verdict?.canBubble}")
                     nm.cancel(id, 1)
-                    gate = if (reason == "Conversation") Gate.Conversation else Gate.Refused
+                    if (reason == "Conversation") {
+                        gate = Gate.Conversation
+                    } else {
+                        // 大きさを変えられないアプリは設定で直せないので、ダイアログではなくお知らせで伝えて閉じる（マスター指定 2026-12-18）
+                        notify(R.string.bubble_refused)
+                        close()
+                    }
                     return@LaunchedEffect
                 }
                 close()
@@ -114,19 +124,13 @@ internal fun BubbleRequest(entry: AppEntry, close: () -> Unit) {
                 Gate.Notify -> R.string.bubble_notify
                 Gate.Channel -> R.string.bubble_channel
                 Gate.Conversation -> R.string.bubble_conversation
-                Gate.Refused -> R.string.bubble_refused
                 else -> R.string.bubble_enable
             }),
             state = PermissionState.Needed, status = null,
-            actionLabel = when {
-                request -> null
-                step == Gate.Refused -> stringResource(R.string.bubble_close)
-                else -> stringResource(R.string.bubble_settings)
-            },
+            actionLabel = if (request) null else stringResource(R.string.bubble_settings),
             onRequest = {
                 try {
-                    if (step == Gate.Refused) close()
-                    else if (request) permission.launch(POST_NOTIFICATIONS) else {
+                    if (request) permission.launch(POST_NOTIFICATIONS) else {
                         val action = when (step) {
                             Gate.Notify -> Settings.ACTION_APP_NOTIFICATION_SETTINGS
                             Gate.Channel, Gate.Conversation -> Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS

@@ -1467,7 +1467,7 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
                 }
             }
             // 長押しのメニュー（アイコンに重ねて、透過効果の効き方を見せる）
-            // バブルとランチャーの設定は、アプリ情報の面の上に左から並ぶ丸いボタン（ホームのメニューと同じ並び）
+            // バブルとランチャーの設定は、アプリ情報の面の下に左から並ぶ丸いボタン（ホームのメニューと同じ並び）
             Column(
                 Modifier
                     .align(Alignment.CenterEnd)
@@ -1475,6 +1475,10 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
                     .width(150.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                Text(
+                    stringResource(R.string.menu_app_info), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                    modifier = Modifier.fillMaxWidth().glassSurface(menuSpec(), RoundedCornerShape(20.dp)).padding(horizontal = Spacing.m, vertical = Spacing.s + Spacing.xs),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(R.drawable.ic_huge_layers, R.drawable.ic_huge_settings).forEach {
                         Box(Modifier.size(36.dp).glassSurface(menuSpec(), CircleShape), contentAlignment = Alignment.Center) {
@@ -1482,10 +1486,6 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
                         }
                     }
                 }
-                Text(
-                    stringResource(R.string.menu_app_info), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
-                    modifier = Modifier.fillMaxWidth().glassSurface(menuSpec(), RoundedCornerShape(20.dp)).padding(horizontal = Spacing.m, vertical = Spacing.s + Spacing.xs),
-                )
             }
             // 検索欄
             Row(

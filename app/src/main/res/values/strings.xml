@@ -200,8 +200,7 @@
     <string name="bubble_enable">端末のバブルをオンにし、このランチャーの「すべての会話」を許可してください。</string>
     <string name="bubble_channel">通知カテゴリ「バブル」の「通知を表示」をオンにしてください。</string>
     <string name="bubble_conversation">このアプリの会話でバブルがオフになっています。開いた画面の「バブル」をオンにしてください。</string>
-    <string name="bubble_refused">このアプリは画面の大きさを変えられない作りのため、バブルでは開けません。</string>
-    <string name="bubble_close">閉じる</string>
+    <string name="bubble_refused">アプリのリサイズが許可されていないためバブルを利用できません</string>
     <string name="bubble_settings">設定を開く</string>
     <string name="bubble_failed">バブルを開けませんでした</string>
 </resources>

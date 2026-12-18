@@ -155,6 +155,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.material3.SnackbarHostState
+import jp.miyavi.android.genericlauncher.core.designsystem.LauncherSnackbarHost
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.DisposableEffect
 import android.os.SystemClock
@@ -223,7 +225,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val drawer = remember { DrawerController(scope, { hapticsRef.value }, { removed }) }
     var menu by remember { mutableStateOf<MenuRequest?>(null) }
     var bubble by remember { mutableStateOf<AppEntry?>(null) }
-    bubble?.let { BubbleRequest(it) { bubble = null } }
+    val snackbar = remember { SnackbarHostState() }
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    bubble?.let { BubbleRequest(it, notify = { res -> scope.launch { snackbar.showSnackbar(resources.getString(res)) } }) { bubble = null } }
     var folder by remember { mutableStateOf<OpenFolder?>(null) }
     var resizing by remember { mutableStateOf<Long?>(null) }
     var showPicker by remember { mutableStateOf(false) }
@@ -761,6 +765,17 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 
+            // お知らせ（ドックの上に出す）
+            val windowHeight = LocalWindowInfo.current.containerSize.height
+            LauncherSnackbarHost(
+                snackbar,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = with(LocalDensity.current) {
+                        (windowHeight - geometry.dock.top).coerceAtLeast(0f).takeIf { geometry.dock != Rect.Zero }?.toDp() ?: 0.dp
+                    }),
+            )
+
             // アイコンが中央へ飛び込む動き
             LaunchFlightLayer(flight)
             // ドラッグ中の項目（いちばん上の層）
@@ -1029,7 +1044,7 @@ private fun MenuOverlay(
             val shortcuts by produceState(emptyList<android.content.pm.ShortcutInfo>(), entry) {
                 if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
             }
-            // アプリの長押し: 面の行はアプリ情報だけ。バブルとランチャーの設定は、その上に左から並ぶ丸いボタン（マスター指定 2026-12-18）。
+            // アプリの長押し: 面の行はアプリ情報だけ。バブルとランチャーの設定は、その下に左から並ぶ丸いボタン（マスター指定 2026-12-18）。
             // ホームから外すのは上端の × へドラッグ、隠すのはアプリ一覧の置き場から、壁紙はホームの何も無い所の長押しから
             val list = buildList {
                 if (entry != null) add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
