@@ -138,10 +138,18 @@ object GridPlacement {
     }
 
     /** 要素をどこからでも取り除く（ページ・ドック。フォルダの中は [FolderRules]）。 */
-    fun removeItem(layout: HomeLayout, id: Long): HomeLayout = layout.copy(
-        pages = layout.pages.map { p -> p.copy(items = p.items.filterNot { it.id == id }) },
-        dock = layout.dock.map { if (it?.id == id) null else it },
-    )
+    /** ページ・ドック・フォルダの中から外す（フォルダの中が 1 つになればアイコンに戻す。× へ落としたとき。マスター指摘 2026-12-18）。 */
+    fun removeItem(layout: HomeLayout, id: Long): HomeLayout {
+        fun HomeItem.without(): HomeItem? = when {
+            this.id == id -> null
+            this is FolderItem && contents.any { it.id == id } -> FolderRules.normalize(copy(contents = contents.filterNot { it.id == id }))
+            else -> this
+        }
+        return layout.copy(
+            pages = layout.pages.map { p -> p.copy(items = p.items.mapNotNull { it.without() }) },
+            dock = layout.dock.map { it?.without() },
+        )
+    }
 
     fun findItem(layout: HomeLayout, id: Long): HomeItem? = layout.allItems().firstOrNull { it.id == id }
 

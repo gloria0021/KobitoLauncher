@@ -63,10 +63,11 @@ class FolderBackShape(
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
         val w = size.width
         val h = size.height
-        val step = stepHeight.toPx().coerceAtMost(h / 4)
-        val r = corner.toPx().coerceAtMost(minOf(w, h - step) / 2)
-        val sw = shoulderWidth.toPx().coerceIn(r, w - r * 2)
-        val k = rampWidth.toPx().coerceAtMost(w - sw - r)
+        // どの大きさでも範囲が逆転しないようにそろえる（狭く描くと肩が入らず、coerceIn で落ちていた。2026-12-18）
+        val step = stepHeight.toPx().coerceIn(0f, h / 4)
+        val r = corner.toPx().coerceIn(0f, (minOf(w, h - step) / 2).coerceAtLeast(0f))
+        val sw = shoulderWidth.toPx().coerceIn(r, (w - r * 2).coerceAtLeast(r))
+        val k = rampWidth.toPx().coerceIn(0f, (w - sw - r).coerceAtLeast(0f))
         val p = Path().apply {
             moveTo(0f, r)
             arcTo(Rect(0f, 0f, r * 2, r * 2), 180f, 90f, false)

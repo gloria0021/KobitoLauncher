@@ -83,6 +83,8 @@ fun FolderSheet(
     state: HomeUiState,
     spec: IconSpec,
     hiddenLeafId: Long?,
+    /** 並べ替えのドラッグで置こうとしている番号（見せる並びをその場で変える）。 */
+    dropIndex: Int? = null,
     onClosed: () -> Unit,
     onDismiss: () -> Unit,
     onRename: (String) -> Unit,
@@ -102,7 +104,13 @@ fun FolderSheet(
     val shape = MaterialTheme.shapes.extraLarge as? RoundedCornerShape ?: RoundedCornerShape(28.dp)
     // 1 ページ 12 個。超えたら横へめくる（マスター指定 2026-12-18）。9 個までは 3 列、それより多ければ 4 列 × 3 行
     val cols = if (folder.contents.size > 9) 4 else 3
-    val pages = folder.contents.chunked(FOLDER_PAGE_SIZE).ifEmpty { listOf(emptyList()) }
+    // 並べ替えの途中は、持ち上げたアイコンを置こうとしている所へ移した並びで見せる（離すと同じ並びで確定する）
+    val shown = remember(folder.contents, hiddenLeafId, dropIndex) {
+        val from = folder.contents.indexOfFirst { it.id == hiddenLeafId }
+        if (from < 0 || dropIndex == null) folder.contents
+        else folder.contents.toMutableList().apply { add(dropIndex.coerceIn(0, lastIndex), removeAt(from)) }
+    }
+    val pages = shown.chunked(FOLDER_PAGE_SIZE).ifEmpty { listOf(emptyList()) }
     val pager = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
     val style = labelStyle(state.settings.home, shadow = false)

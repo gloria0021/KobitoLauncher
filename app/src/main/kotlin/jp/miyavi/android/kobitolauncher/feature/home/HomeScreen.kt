@@ -685,6 +685,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         state = state,
                         spec = iconSpec,
                         hiddenLeafId = drag.item?.id?.takeIf { drag.origin is DragOrigin.Folder },
+                        dropIndex = (drag.target as? DropTarget.FolderSlot)?.takeIf { it.folderId == f.id }?.index,
                         onClosed = { folder = null; geometry.folder = null },
                         onDismiss = { folder = open.copy(open = false); geometry.folder = null },
                         onRename = { viewModel.renameFolder(f.id, it) },

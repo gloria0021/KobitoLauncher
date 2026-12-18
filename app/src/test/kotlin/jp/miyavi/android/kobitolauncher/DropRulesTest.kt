@@ -83,6 +83,16 @@ class DropRulesTest {
         assertEquals(14, g.indexAt(androidx.compose.ui.geometry.Offset(390f, 290f)))
     }
 
+    @Test fun removeFromFolderByDroppingOnX() {
+        val folder = FolderItem(9, "", listOf(app(1), app(2), app(3)), Cell(0, 0))
+        val layout = HomeLayout(pages = listOf(Page(1, listOf(folder))))
+        val next = jp.miyavi.android.kobitolauncher.feature.home.GridPlacement.removeItem(layout, 2)
+        assertEquals(listOf(1L, 3L), (next.pages[0].items.single() as FolderItem).contents.map { it.id })
+        // 残り 1 つならアイコンに戻る
+        val last = jp.miyavi.android.kobitolauncher.feature.home.GridPlacement.removeItem(next, 3)
+        assertTrue(last.pages[0].items.single() !is FolderItem)
+    }
+
     @Test fun takeOutOfFolderUnwrapsLastOne() {
         val folder = FolderItem(9, "", listOf(app(1), app(2)), Cell(0, 0))
         val layout = HomeLayout(pages = listOf(Page(1, listOf(folder))))
