@@ -425,7 +425,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     section(R.string.section_home_screen)
                     item { StepSlider(stringResource(R.string.grid_columns), s.columns, LauncherSettings.COLUMNS, 1, { preview(s.copy(columns = it)) }, { commit() }) }
                     item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
-                    item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
                     section(R.string.section_widgets)
                     item {
                         SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
@@ -463,6 +462,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     SettingsPage.Dock -> {
                     surfaceControls(s.dockSurface, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) })
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
+                    // 検索のピルはドックの面と同じ作りなので、ドックに置く（マスター指定 2026-12-18）
+                    item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
 
                     }
                     SettingsPage.Drawer -> {
@@ -617,7 +618,7 @@ private fun SurfacePreview(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
                 .fillMaxWidth()
-                .height(if (isDock) 160.dp else DRAWER_PREVIEW_HEIGHT)
+                .height(if (isDock) (if (settings.showSearchPill) 200.dp else 160.dp) else DRAWER_PREVIEW_HEIGHT)
                 .clip(shape),
         ) {
             // アプリ一覧は、開いたときの後ろの壁紙のぼけ（OS のぼかし）を見せる
@@ -628,6 +629,7 @@ private fun SurfacePreview(
                 BoxWithConstraints(Modifier.align(Alignment.BottomCenter).padding(Spacing.l).fillMaxWidth()) {
                     val slot = (maxWidth - Spacing.l * 2) / settings.dockSize
                     val icon = minOf(Dimens.iconBase * (settings.home.iconScale / 100f), slot - Spacing.xs * 2)
+                    Column {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -639,6 +641,19 @@ private fun SurfacePreview(
                         apps.forEach { entry ->
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { PreviewAppIcon(entry, iconSpec, settings, icon) }
                         }
+                    }
+                    // 検索のピル（ドックと同じ面）
+                    if (settings.showSearchPill) {
+                        Row(
+                            Modifier
+                                .padding(top = Dimens.searchPillToDock * PREVIEW_SCALE)
+                                .fillMaxWidth()
+                                .height(Dimens.searchPillHeight * 0.7f)
+                                .glassSurface(style.toSpec(), CircleShape)
+                                .padding(horizontal = Spacing.l),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { GoogleMark(20.dp, contentDescription = null) }
+                    }
                     }
                 }
             } else {
@@ -1420,7 +1435,7 @@ private fun HomePreview(
                             .padding(top = Spacing.s)
                             .fillMaxWidth()
                             .height(Dimens.searchPillHeight * PREVIEW_SCALE)
-                            .searchBarSurface(CircleShape)
+                            .glassSurface(dock.toSpec(), CircleShape)
                             .padding(horizontal = Spacing.m),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

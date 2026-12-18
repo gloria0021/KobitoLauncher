@@ -86,6 +86,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
+import jp.miyavi.android.genericlauncher.core.designsystem.SurfaceSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.GoogleMark
 import jp.miyavi.android.genericlauncher.core.designsystem.SEARCH_MARK_SIZE
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
@@ -297,6 +298,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
+    // ホームでは「戻る」を何もしない（予測型「戻る」のホームへ戻る動きも出さない。マスター指定 2026-12-18）。
+    // 先に登録した受け手は後のものより後回しになるので、メニュー・フォルダ・アプリ一覧の「戻る」はそちらが受ける
+    BackHandler(enabled = true) { }
     BackHandler(enabled = menu != null || folder != null || resizing != null) {
         when {
             menu != null -> dismissMenu()
@@ -597,7 +601,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
                 if (settings.showSearchPill) {
                     Spacer(Modifier.height(Dimens.searchPillToDock))
-                    SearchPill(onClick = { drawer.open(focus = true) }, modifier = Modifier.padding(horizontal = Dimens.screenHorizontal))
+                    SearchPill(spec = settings.dockSurface.withCommon(settings.glassKind, settings.glassStrength).toSpec(), onClick = { drawer.open(focus = true) }, modifier = Modifier.padding(horizontal = Dimens.screenHorizontal))
                 }
                 Spacer(Modifier.height(Spacing.s))
             }
@@ -900,15 +904,18 @@ private fun Dock(
     }
 }
 
-/** 検索のピル（FR-035）。左にテーマの色の G（GoogleMark）。文字は置かない（マスター指定 2026-12-18）。 */
+/**
+ * 検索のピル（FR-035）。左にテーマの色の G（GoogleMark）。文字は置かない（マスター指定 2026-12-18）。
+ * 面はドックと同じ（ドックの不透明度・共通の透過効果。見た目をそろえる。マスター指定 2026-12-18）。
+ */
 @Composable
-private fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SearchPill(spec: SurfaceSpec, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(50)
     Row(
         modifier
             .fillMaxWidth()
             .height(Dimens.searchPillHeight)
-            .searchBarSurface(shape)
+            .glassSurface(spec, shape)
             .pointerInput(Unit) { detectTapGestures { onClick() } }
             .padding(horizontal = Spacing.l),
         verticalAlignment = Alignment.CenterVertically,

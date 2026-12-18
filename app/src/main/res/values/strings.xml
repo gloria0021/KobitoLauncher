@@ -111,7 +111,7 @@
     <string name="widget_opacity">透過効果の適用率</string>
     <string name="wallpaper_scroll">ページに合わせて壁紙を動かす</string>
     <string name="wallpaper_scroll_summary">ページを送ると、壁紙も横にずれます</string>
-    <string name="show_search_pill_summary">ドックの下の検索欄。消しても、アプリ一覧の上の検索欄は使えます</string>
+    <string name="show_search_pill_summary">ドックの下の検索。面はドックと同じ不透明度で描きます</string>
     <string name="scale_capped">セルに入る大きさで止めています</string>
     <string name="preview">見本</string>
 
