@@ -292,6 +292,13 @@ fun LargeFolder(
     onOpen: (Rect) -> Unit,
     onLongPress: (Rect, Offset) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 中のアイコンの長押し: そのアプリを持ち上げる（フォルダの外へ動かせる）。フォルダごと持ち上げていて、フォルダが
+     * アイコンの大きさに縮んで消えたように見えていた（マスター指摘 2026-12-19）。フォルダを動かすのは空いた所・名前の長押し。
+     */
+    onLeafLongPress: (LeafItem, Rect, Offset) -> Unit = { _, b, p -> onLongPress(b, p) },
+    /** 持ち上げている中のアイコン（その場所は空けて見せる）。 */
+    hiddenLeafId: Long? = null,
 ) {
     val colors = folderColors()
     val motion = MaterialTheme.motionScheme
@@ -348,7 +355,9 @@ fun LargeFolder(
                             val i = r * 2 + c
                             Box(Modifier.size(cellW, cellH), contentAlignment = Alignment.Center) {
                                 when {
-                                    i < shown.size -> LargeFolderIcon(shown[i], state, spec, iconSize, onLaunch, onLongPress)
+                                    i < shown.size -> Box(Modifier.graphicsLayer { alpha = if (shown[i].id == hiddenLeafId) 0f else 1f }) {
+                                        LargeFolderIcon(shown[i], state, spec, iconSize, onLaunch) { b, p -> onLeafLongPress(shown[i], b, p) }
+                                    }
                                     i == 3 && rest.isNotEmpty() -> MoreTile(rest, state, spec, iconSize, colors)
                                 }
                             }

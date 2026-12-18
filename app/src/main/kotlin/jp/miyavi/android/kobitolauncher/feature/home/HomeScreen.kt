@@ -681,6 +681,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                         startItemDrag(item, entry, DragOrigin.Page(index, item.cell), bounds, pointer)
                                     },
                                     onLaunchLeaf = { leaf, b -> launchLeaf(leaf, b) },
+                                    onLeafLongPress = { leaf, b, p ->
+                                        startItemDrag(leaf, (leaf as? AppItem)?.let { state.app(it.app) }, DragOrigin.Folder(item.id), b, p)
+                                    },
+                                    hiddenLeafId = drag.item?.id?.takeIf { (drag.origin as? DragOrigin.Folder)?.folderId == item.id },
                                     lift = { liftOf(item.id) },
                                     onWidgetTap = { widgetTapId = item.id; widgetTapAt = SystemClock.uptimeMillis() },
                                     launching = { if (launchingWidget == item.id) launchDepth.value else 0f },
@@ -902,6 +906,10 @@ private fun HomeItemView(
     lift: () -> Float = { 0f },
     /** 大のフォルダの中のアイコンを押した。 */
     onLaunchLeaf: (LeafItem, Rect) -> Unit = { _, _ -> },
+    /** 大のフォルダの中のアイコンを長押しした（そのアプリを持ち上げる）。 */
+    onLeafLongPress: ((LeafItem, Rect, Offset) -> Unit)? = null,
+    /** 持ち上げている、大のフォルダの中のアイコン。 */
+    hiddenLeafId: Long? = null,
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var pressed by remember { mutableStateOf(false) }
@@ -916,6 +924,8 @@ private fun HomeItemView(
                 onLaunch = onLaunchLeaf,
                 onOpen = onTap,
                 onLongPress = onLongPress,
+                onLeafLongPress = onLeafLongPress ?: { _, b, p -> onLongPress(b, p) },
+                hiddenLeafId = hiddenLeafId,
             )
         }
         return
