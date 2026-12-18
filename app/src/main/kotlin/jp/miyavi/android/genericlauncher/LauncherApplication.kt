@@ -1,6 +1,8 @@
 package jp.miyavi.android.genericlauncher
 
 import android.app.Application
+import android.app.UiModeManager
+import jp.miyavi.android.genericlauncher.core.model.DarkMode
 import android.content.Context
 import jp.miyavi.android.genericlauncher.core.apps.AppRepository
 import jp.miyavi.android.genericlauncher.core.icons.IconCache
@@ -31,6 +33,19 @@ class LauncherApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 明暗（自動・ライト・ダーク）。アプリ単位の夜のモードにすると、ランチャーの画面もウィジェットも同じ明暗になる。
+        // 自動は端末の設定に従う（MODE_NIGHT_AUTO はアプリ単位では「端末に従う」）。値が変われば画面は作り直される
+        scope.launch {
+            store.settings.map { it.darkMode }.distinctUntilChanged().collect { mode ->
+                val ui = getSystemService(UiModeManager::class.java)
+                val target = when (mode) {
+                    DarkMode.Auto -> UiModeManager.MODE_NIGHT_AUTO
+                    DarkMode.Light -> UiModeManager.MODE_NIGHT_NO
+                    DarkMode.Dark -> UiModeManager.MODE_NIGHT_YES
+                }
+                runCatching { ui.setApplicationNightMode(target) }
+            }
+        }
         // 格子とドックの数が変わったら、入らなくなった要素を消さずに移す（FR-040）
         scope.launch {
             store.settings.map { Triple(it.columns, it.rows, it.dockSize) }.distinctUntilChanged().collect { (cols, rows, dock) ->

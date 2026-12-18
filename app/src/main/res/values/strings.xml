@@ -5,8 +5,6 @@
     <string name="badge_listener_label">GenericLauncher の通知ドット</string>
     <string name="gesture_service_label">GenericLauncher のジェスチャー</string>
     <string name="gesture_service_description">ホームで下へスワイプしたときに通知を開き、ダブルタップしたときに画面を消すためだけに使います。画面の中身は読みません。</string>
-
-    <string name="search_hint">アプリを検索</string>
     <string name="search_google">「%1$s」を Google アプリで検索</string>
     <string name="search_none">見つかりません</string>
     <string name="search_cd">検索</string>
@@ -161,6 +159,10 @@
     <string name="color_theme_dynamic">ダイナミック</string>
     <string name="color_theme_standard">標準</string>
     <string name="color_theme_custom">カスタム</string>
+    <string name="dark_mode">ダークモード</string>
+    <string name="dark_mode_auto">自動</string>
+    <string name="dark_mode_light">ライト</string>
+    <string name="dark_mode_dark">ダーク</string>
     <string name="custom_color">カスタムの色</string>
     <string name="custom_color_hint">#RRGGBB</string>
     <string name="custom_color_invalid">#RRGGBB の形で入れてください</string>

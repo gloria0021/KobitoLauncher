@@ -86,6 +86,8 @@ import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
+import jp.miyavi.android.genericlauncher.core.designsystem.GoogleMark
+import jp.miyavi.android.genericlauncher.core.designsystem.SEARCH_MARK_SIZE
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.wallpaper.rememberWallpaperPicker
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
@@ -876,7 +878,7 @@ private fun Dock(
     }
 }
 
-/** 検索のピル（FR-035）。G のロゴは置かない（AGENTS.md 2.1）。 */
+/** 検索のピル（FR-035）。左にテーマの色の G（GoogleMark）。文字は置かない（マスター指定 2026-12-18）。 */
 @Composable
 private fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(50)
@@ -890,9 +892,8 @@ private fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        // Pixel のホームと同じくテーマの面の色で塗り、検索の印だけテーマの色（G のロゴは置かない）
-        Icon(painterResource(R.drawable.ic_huge_search), contentDescription = stringResource(R.string.search_cd), tint = MaterialTheme.colorScheme.primary)
-        Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Pixel のホームと同じく、テーマの面の色に、テーマの色の G
+        GoogleMark(SEARCH_MARK_SIZE, contentDescription = stringResource(R.string.search_cd))
     }
 }
 

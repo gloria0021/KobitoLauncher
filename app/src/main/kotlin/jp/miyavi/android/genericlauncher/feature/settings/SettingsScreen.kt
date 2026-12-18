@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import jp.miyavi.android.genericlauncher.feature.drawer.searchBarSurface
 import jp.miyavi.android.genericlauncher.feature.home.labelStyle
 import jp.miyavi.android.genericlauncher.core.designsystem.OnWallpaper
+import jp.miyavi.android.genericlauncher.core.designsystem.GoogleMark
 import jp.miyavi.android.genericlauncher.core.model.AppItem
 import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_CORNER
 import jp.miyavi.android.genericlauncher.feature.home.rememberIconSpec
@@ -166,6 +167,7 @@ import jp.miyavi.android.genericlauncher.core.model.GlassKind
 import jp.miyavi.android.genericlauncher.core.model.IconShape
 import jp.miyavi.android.genericlauncher.core.model.LauncherSettings
 import jp.miyavi.android.genericlauncher.core.model.HapticSettings
+import jp.miyavi.android.genericlauncher.core.model.DarkMode
 import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
 import jp.miyavi.android.genericlauncher.core.store.BackupCodec
@@ -387,6 +389,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                         item {
                             CustomColorRow(s.customSeedArgb ?: DefaultCustomSeed.toArgb()) { customColorDialog = true }
                         }
+                    }
+                    // テーマの下に明暗（マスター指定 2026-12-18）
+                    item {
+                        Choice(
+                            stringResource(R.string.dark_mode),
+                            listOf(DarkMode.Auto to R.string.dark_mode_auto, DarkMode.Light to R.string.dark_mode_light, DarkMode.Dark to R.string.dark_mode_dark),
+                            s.darkMode,
+                        ) { commit(s.copy(darkMode = it)) }
                     }
                     // 省電力モードなどで効かないときだけ、理由を添える
                     if (powerSave || (!windowBlur && wallpaper.image == null)) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
@@ -1325,8 +1335,7 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {
-                Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                GoogleMark(18.dp, contentDescription = null)
             }
         }
     }
@@ -1415,7 +1424,7 @@ private fun HomePreview(
                             .padding(horizontal = Spacing.m),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                        GoogleMark(14.dp, contentDescription = null)
                     }
                 }
             }

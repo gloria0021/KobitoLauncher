@@ -45,6 +45,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_CORNER
+import jp.miyavi.android.genericlauncher.core.designsystem.GoogleMark
+import jp.miyavi.android.genericlauncher.core.designsystem.SEARCH_MARK_SIZE
 import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import androidx.compose.foundation.text.BasicTextField
@@ -309,6 +311,7 @@ fun AppDrawerSheet(
                         results.firstOrNull()?.let { onLaunch(it, Rect.Zero) } ?: if (query.isNotBlank()) onWebSearch?.invoke(query) else Unit
                     },
                     modifier = Modifier.padding(horizontal = Spacing.l).padding(bottom = Spacing.s),
+                    googleMark = true,
                 )
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -393,7 +396,10 @@ internal fun SearchField(
     focus: FocusRequester,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
-    hint: String = stringResource(R.string.search_hint),
+    /** 中身が空のときの文字。アプリ一覧では出さない（マスター指定 2026-12-18）。 */
+    hint: String? = null,
+    /** 左の印を G（GoogleMark）にするか。アプリ一覧の検索だけ。ウィジェットの検索は検索の印のまま。 */
+    googleMark: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
@@ -431,9 +437,10 @@ internal fun SearchField(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
-                Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.primary)
+                if (googleMark) GoogleMark(SEARCH_MARK_SIZE, contentDescription = null)
+                else Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.primary)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    if (query.isEmpty() && hint != null) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                     inner()
                 }
                 if (query.isNotEmpty()) {

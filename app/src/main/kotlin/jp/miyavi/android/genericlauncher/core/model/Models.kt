@@ -125,9 +125,15 @@ data class HapticSettings(
 @Serializable
 enum class ColorTheme { Dynamic, Standard, Custom }
 
+/** ダークモード（マスター指定 2026-12-18）。自動は端末の設定に従う。 */
+@Serializable
+enum class DarkMode { Auto, Light, Dark }
+
 @Serializable
 data class LauncherSettings(
     val colorTheme: ColorTheme = ColorTheme.Dynamic,
+    /** ランチャーの明暗。ウィジェットもこの明暗で描かれる（アプリ単位の夜のモード）。 */
+    val darkMode: DarkMode = DarkMode.Auto,
     /** カスタムの種の色（ARGB）。まだ選んでいなければ null。 */
     val customSeedArgb: Int? = null,
     val glassKind: GlassKind = GlassKind.Glass,
