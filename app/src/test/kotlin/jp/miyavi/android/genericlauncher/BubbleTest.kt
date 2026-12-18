@@ -3,6 +3,7 @@ package jp.miyavi.android.genericlauncher
 import android.content.ComponentName
 import android.content.Intent
 import jp.miyavi.android.genericlauncher.feature.home.bubbleIntent
+import jp.miyavi.android.genericlauncher.feature.home.refusalGate
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,5 +24,14 @@ class BubbleTest {
         val b = ComponentName("sample", "sample.B")
         assertTrue(bubbleIntent(a).filterEquals(bubbleIntent(a)))
         assertFalse(bubbleIntent(a).filterEquals(bubbleIntent(b)))
+    }
+
+    /** 断られた理由: 会話のバブルがオフなら会話の設定へ、それ以外は設定では直せない（通知カテゴリには案内しない）。 */
+    @Test fun refusalPointsToTheRealSetting() {
+        assertEquals("Conversation", refusalGate(conversationBubbleOff = true, isConversation = null, canBubble = null))
+        assertEquals("Conversation", refusalGate(false, isConversation = true, canBubble = false))
+        assertEquals("NotConversation", refusalGate(false, isConversation = false, canBubble = true))
+        assertEquals("Refused", refusalGate(false, isConversation = true, canBubble = true))
+        assertEquals("Refused", refusalGate(false, null, null))
     }
 }

@@ -198,7 +198,10 @@
     <string name="menu_bubble">バブル</string>
     <string name="bubble_notify">小窓を表示するために通知を使います。ほかのアプリの通知は読みません。</string>
     <string name="bubble_enable">端末のバブルをオンにし、このランチャーの「すべての会話」を許可してください。</string>
-    <string name="bubble_channel">「バブル」の通知カテゴリで通知とバブルを許可してください。</string>
+    <string name="bubble_channel">通知カテゴリ「バブル」の「通知を表示」をオンにしてください。</string>
+    <string name="bubble_conversation">このアプリの会話でバブルがオフになっています。開いた画面の「バブル」をオンにしてください。</string>
+    <string name="bubble_refused">Android がこのアプリをバブルで開くのを断りました。許可の設定では直せません。</string>
+    <string name="bubble_close">閉じる</string>
     <string name="bubble_settings">設定を開く</string>
     <string name="bubble_failed">バブルを開けませんでした</string>
 </resources>

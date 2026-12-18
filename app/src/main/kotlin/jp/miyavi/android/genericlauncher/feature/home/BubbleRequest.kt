@@ -13,6 +13,7 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
 import jp.miyavi.android.genericlauncher.R
 import jp.miyavi.android.genericlauncher.core.apps.AppEntry
+import jp.miyavi.android.genericlauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.genericlauncher.feature.settings.PermissionCard
 import jp.miyavi.android.genericlauncher.feature.settings.PermissionState
 import kotlinx.coroutines.CancellationException
@@ -32,7 +34,17 @@ import kotlinx.coroutines.withContext
 private const val CHANNEL = "app_bubbles"
 private const val ICON_PX = 128
 private const val HEIGHT_DP = 580
-private enum class Gate { Notify, Bubbles, Channel, Ready }
+private enum class Gate { Notify, Bubbles, Channel, Conversation, Refused, Ready }
+
+/**
+ * 通知を出したのにバブルにならなかったときの理由。バブルの許可は通知カテゴリの画面には無く、アプリ全体（バブルの設定）と
+ * 会話ごと（会話の設定の「バブル」）にある。通知へのアクセスがあれば OS の判定（Ranking）で見分ける。
+ */
+internal fun refusalGate(conversationBubbleOff: Boolean, isConversation: Boolean?, canBubble: Boolean?): String = when {
+    conversationBubbleOff || canBubble == false -> "Conversation"
+    isConversation == false -> "NotConversation"
+    else -> "Refused"
+}
 
 private fun NotificationManager.gate(): Gate {
     createNotificationChannel(NotificationChannel(CHANNEL, "バブル", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -69,11 +81,20 @@ internal fun BubbleRequest(entry: AppEntry, close: () -> Unit) {
                 val id = withContext(Dispatchers.IO) { context.postBubble(entry, nm) }
                 kotlinx.coroutines.delay(900)
                 val rejected = withContext(Dispatchers.IO) {
-                    nm.activeNotifications.any { it.tag == id && it.notification.flags and Notification.FLAG_BUBBLE == 0 }
+                    nm.activeNotifications.firstOrNull { it.tag == id && it.notification.flags and Notification.FLAG_BUBBLE == 0 }?.key
                 }
-                if (rejected) {
+                if (rejected != null) {
+                    // 会話ごとのバブルがオフか（利用者がその会話の設定で切った）
+                    val conversationOff = withContext(Dispatchers.IO) {
+                        runCatching { nm.getNotificationChannel(CHANNEL, id) }.getOrNull()
+                            ?.let { it.conversationId == id && !it.canBubble() } == true
+                    }
+                    val verdict = BadgeListenerService.bubbleVerdict(rejected)
+                    val reason = refusalGate(conversationOff, verdict?.isConversation, verdict?.canBubble)
+                    // 理由だけを残す（アプリ名・通知の中身は出さない。憲章 IV）
+                    Log.i(TAG, "bubble refused: $reason conversation=${verdict?.isConversation} canBubble=${verdict?.canBubble}")
                     nm.cancel(id, 1)
-                    gate = Gate.Channel
+                    gate = if (reason == "Conversation") Gate.Conversation else Gate.Refused
                     return@LaunchedEffect
                 }
                 close()
@@ -89,20 +110,30 @@ internal fun BubbleRequest(entry: AppEntry, close: () -> Unit) {
             summary = stringResource(when (step) {
                 Gate.Notify -> R.string.bubble_notify
                 Gate.Channel -> R.string.bubble_channel
+                Gate.Conversation -> R.string.bubble_conversation
+                Gate.Refused -> R.string.bubble_refused
                 else -> R.string.bubble_enable
             }),
             state = PermissionState.Needed, status = null,
-            actionLabel = if (request) null else stringResource(R.string.bubble_settings),
+            actionLabel = when {
+                request -> null
+                step == Gate.Refused -> stringResource(R.string.bubble_close)
+                else -> stringResource(R.string.bubble_settings)
+            },
             onRequest = {
                 try {
-                    if (request) permission.launch(POST_NOTIFICATIONS) else {
+                    if (step == Gate.Refused) close()
+                    else if (request) permission.launch(POST_NOTIFICATIONS) else {
                         val action = when (step) {
                             Gate.Notify -> Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                            Gate.Channel -> Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                            Gate.Channel, Gate.Conversation -> Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
                             else -> Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS
                         }
-                        settings.launch(Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL))
+                        val intent = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL)
+                        // 会話の設定（「バブル」のスイッチがある画面）を開く
+                        if (step == Gate.Conversation) intent.putExtra(Settings.EXTRA_CONVERSATION_ID, bubbleId(entry))
+                        settings.launch(intent)
                     }
                 } catch (_: RuntimeException) { failed() }
             },
@@ -110,12 +141,16 @@ internal fun BubbleRequest(entry: AppEntry, close: () -> Unit) {
     }
 }
 
+private const val TAG = "LauncherBubble"
+
+private fun bubbleId(entry: AppEntry) = "bubble:" + entry.component.flattenToString()
+
 internal fun bubbleIntent(component: android.content.ComponentName): Intent =
     Intent.makeMainActivity(component).setFlags(0)
 
 private fun Context.postBubble(entry: AppEntry, nm: NotificationManager): String {
     check(checkSelfPermission(POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
-    val id = "bubble:" + entry.component.flattenToString()
+    val id = bubbleId(entry)
     val icon = Icon.createWithBitmap(entry.info.getIcon(0).toBitmap(ICON_PX, ICON_PX))
     val person = Person.Builder().setKey(id).setName(entry.label).setIcon(icon).build()
     val intent = bubbleIntent(entry.component)
@@ -134,6 +169,8 @@ private fun Context.postBubble(entry: AppEntry, nm: NotificationManager): String
     val notification = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_huge_layers)
         .setStyle(style).setShortcutId(id).setCategory(Notification.CATEGORY_MESSAGE)
         .setOnlyAlertOnce(true).setBubbleMetadata(metadata).setVisibility(Notification.VISIBILITY_SECRET).build()
+    // 前の通知を消してから出し直す。前に小窓を閉じた通知を更新すると、OS は「閉じられた」ままにしてバブルにしない
+    nm.cancel(id, 1)
     nm.notify(id, 1, notification)
     return id
 }

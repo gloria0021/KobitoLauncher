@@ -40,14 +40,42 @@ object BadgeRepository {
     }
 }
 
+/** OS がバブルの通知をどう判定したか（[BadgeListenerService.bubbleVerdict]）。 */
+data class BubbleVerdict(val isConversation: Boolean, val canBubble: Boolean)
+
 /** 通知へのアクセス（FR-029）。件数だけを数え、中身は読まずに捨てる。ログにも出さない。 */
 class BadgeListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
+        current = this
         BadgeRepository.setConnected(true)
         recount()
     }
 
-    override fun onListenerDisconnected() = BadgeRepository.setConnected(false)
+    override fun onListenerDisconnected() {
+        current = null
+        BadgeRepository.setConnected(false)
+    }
+
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile private var current: BadgeListenerService? = null
+
+        /**
+         * 自分の通知（バブル）を OS がどう判定したか。会話として扱われたか・バブルが許されたか。
+         * 通知へのアクセスが無ければ null。中身は読まない。
+         */
+        fun bubbleVerdict(key: String): BubbleVerdict? {
+            val service = current ?: return null
+            val ranking = runCatching { service.currentRanking }.getOrNull() ?: return null
+            val r = Ranking()
+            if (!ranking.getRanking(key, r)) return null
+            return BubbleVerdict(isConversation = r.isConversation, canBubble = r.canBubble())
+        }
+    }
     override fun onNotificationPosted(sbn: StatusBarNotification?) = recount()
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = recount()
     override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = recount()
