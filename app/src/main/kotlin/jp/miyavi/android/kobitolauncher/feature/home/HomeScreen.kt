@@ -2,6 +2,7 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.wallpaper.wallpaperPickerIntent
 import jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetProviderInfo
@@ -336,7 +337,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     }
 
     val wallpaperImage = state.wallpaperImage
-    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.glassStrength, wallpaper = wallpaperImage != null)
+    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.glassStrength, opacity = settings.commonOpacity, wallpaper = wallpaperImage != null)
     val wallpaperPicker = rememberWallpaperPicker()
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
@@ -1127,6 +1128,11 @@ private fun MenuOverlay(
                 if (LayoutLock.allows(locked, LayoutLock.Action.Add)) add(MenuAction(R.drawable.ic_huge_widgets, stringResource(R.string.menu_widgets), onClick = onWidgets))
                 // 壁紙はランチャーで選ぶ（透過効果が壁紙まで届く。案 A）。端末のスタイルは設定から（マスター指定 2026-12-18）
                 add(MenuAction(R.drawable.ic_huge_image, stringResource(R.string.menu_pick_wallpaper), onClick = onPickWallpaper))
+                // 端末のスタイル（色・ロック画面・時計）。壁紙の下に置く（マスター指定 2026-12-18）
+                add(MenuAction(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change)) {
+                    onDismiss()
+                    runCatching { context.startActivity(context.wallpaperPickerIntent()) }
+                })
                 add(MenuAction(if (locked) R.drawable.ic_huge_unlock else R.drawable.ic_huge_lock, stringResource(if (locked) R.string.menu_unlock else R.string.menu_lock), onClick = onLockToggle))
                 add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
             }

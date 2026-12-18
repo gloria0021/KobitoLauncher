@@ -1,5 +1,9 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassSource
+import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
+import jp.miyavi.android.kobitolauncher.core.designsystem.commonSpec
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
 import android.content.pm.ShortcutInfo
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -246,8 +250,8 @@ fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp
                     .fillMaxWidth()
                     .height(flapH)
                     .align(Alignment.BottomCenter)
-                    .clip(flapShape)
-                    .background(colors.flap, flapShape)
+                    // 前の板は壁紙を映すガラス（ほかの面と同じ透過効果。マスター指摘 2026-12-18）
+                    .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape)
                     .border(FolderDimens.rimWidth, Brush.verticalGradient(listOf(colors.rim, colors.rim.copy(alpha = 0f))), flapShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -321,8 +325,7 @@ fun LargeFolder(
             Modifier
                 .fillMaxSize()
                 .padding(top = FolderDimens.tabHeight + FolderDimens.flapDrop)
-                .clip(flapShape)
-                .background(colors.flap, flapShape)
+                .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape)
                 .border(FolderDimens.rimWidth, Brush.verticalGradient(listOf(colors.rim, colors.rim.copy(alpha = 0f))), flapShape)
                 .padding(FolderDimens.flapPadding),
         ) {

@@ -110,6 +110,18 @@ internal fun BubbleRequest(
                     }
                     return@LaunchedEffect
                 }
+                // バブルになったか、通知ごと消えたか（行き先のアプリが小窓の中で開けず、別の窓へ移ると OS はバブルを片付ける。
+                // そのときは何も出ずに終わっていた。マスター指摘 2026-12-18: Slack でスナックバーも出ない）
+                kotlinx.coroutines.delay(BUBBLE_SETTLE_MS)
+                val alive = withContext(Dispatchers.IO) {
+                    nm.activeNotifications.firstOrNull { it.tag == id }?.let { it.notification.flags and Notification.FLAG_BUBBLE != 0 }
+                }
+                // 理由だけを残す（アプリ名は出さない。憲章 IV）
+                Log.i(TAG, "bubble posted: alive=$alive")
+                if (alive != true) {
+                    nm.cancel(id, 1)
+                    notify(R.string.bubble_vanished)
+                }
                 close()
             }
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { failed() }
@@ -149,6 +161,9 @@ internal fun BubbleRequest(
 }
 
 private const val TAG = "LauncherBubble"
+
+/** バブルを出してから、消えていないかを確かめるまでの時間（小窓が開いて、行き先のアプリが動き出すまで）。 */
+private const val BUBBLE_SETTLE_MS = 2500L
 
 private fun bubbleId(entry: AppEntry) = "bubble:" + entry.component.flattenToString()
 

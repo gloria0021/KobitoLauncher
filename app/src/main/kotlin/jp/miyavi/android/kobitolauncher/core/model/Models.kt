@@ -165,6 +165,9 @@ data class LauncherSettings(
      * （既定 80 で AGENTS.md 2.7 の表どおり。マスター指定 2026-12-18）。
      */
     val glassOpacity: Int = DEFAULT_GLASS_OPACITY,
+    /** 透過効果の不透明度（%。メニューの値。種類ごと。マスター指定 2026-12-18）。 */
+    val glassKindOpacity: Int = DEFAULT_GLASS_KIND_OPACITY,
+    val blurKindOpacity: Int = DEFAULT_BLUR_KIND_OPACITY,
     val iconShape: IconShape = IconShape.Circle,
     /** 古い保存を読むために残す（[iconStyle] が無いときだけ使う）。 */
     val themedIcons: Boolean = false,
@@ -206,17 +209,25 @@ data class LauncherSettings(
         val CORNER = 0..48
         val OPACITY = 0..100
         const val DEFAULT_GLASS_OPACITY = 80
+        /** 種類ごとの不透明度の既定（今まで固定にしていた値）。 */
+        const val DEFAULT_GLASS_KIND_OPACITY = 30
+        const val DEFAULT_BLUR_KIND_OPACITY = 60
         val WALLPAPER_DIM = 0..60
         val WALLPAPER_BLUR = 0..10
     }
 
     /** 範囲の外の値（古いバックアップなど）を丸める。 */
+    /** 今の種類の透過効果の不透明度（%）。 */
+    val commonOpacity: Int get() = if (glassKind == GlassKind.Glass) glassKindOpacity else blurKindOpacity
+
     /** 今のアイコンの見た目（古い保存は「ミニマルアイコン」のスイッチから）。 */
     val effectiveIconStyle: IconStyle get() = iconStyle ?: if (themedIcons) IconStyle.Minimal else IconStyle.Normal
 
     fun sanitized(): LauncherSettings = copy(
         glassStrength = glassStrength.coerceIn(STRENGTH),
         glassOpacity = glassOpacity.coerceIn(OPACITY),
+        glassKindOpacity = glassKindOpacity.coerceIn(OPACITY),
+        blurKindOpacity = blurKindOpacity.coerceIn(OPACITY),
         widgetOpacity = widgetOpacity.coerceIn(OPACITY),
         columns = columns.coerceIn(COLUMNS),
         rows = rows.coerceIn(ROWS),

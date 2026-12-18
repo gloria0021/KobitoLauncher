@@ -131,17 +131,17 @@ private val BLUR_RADIUS_MAX = 48.dp
 const val DRAWER_LABEL_SHADOW_BELOW = 0.5f
 
 /**
- * 共通の面の不透明度（種類ごとに固定。マスター指定 2026-12-18）。メニューの値で、ほかの面（検索欄・フォルダ・シート）は決めた比のまま一緒に決まる。
- * 強さは「見た目」の 1 つのスライダーで、ドック・アプリ一覧も含めて全部の面に効く。
+ * 共通の面の不透明度の既定（種類ごと）。メニューの値で、ほかの面（検索欄・フォルダ・シート）は決めた比のまま一緒に決まる。
+ * 「見た目」の不透明度のスライダーで種類ごとに変えられる（マスター指定 2026-12-18。一度固定にしたのを戻した）。
  */
 fun fixedCommonOpacity(kind: GlassKind): Int = when (kind) {
-    GlassKind.Glass -> 30
-    GlassKind.Blur -> 60
+    GlassKind.Glass -> LauncherSettings.DEFAULT_GLASS_KIND_OPACITY
+    GlassKind.Blur -> LauncherSettings.DEFAULT_BLUR_KIND_OPACITY
 }
 
-/** 共通の透過効果の環境（種類と、見た目の強さ。不透明度は種類ごとの固定）。 */
-fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind, strength: Int, wallpaper: Boolean = false): GlassEnvironment =
-    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = strength, commonOpacity = fixedCommonOpacity(kind), wallpaper = wallpaper)
+/** 共通の透過効果の環境（種類と、見た目の強さ・不透明度）。[opacity] は今の種類の値（%）。 */
+fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind, strength: Int, wallpaper: Boolean = false, opacity: Int = fixedCommonOpacity(kind)): GlassEnvironment =
+    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = strength, commonOpacity = opacity, wallpaper = wallpaper)
 
 /**
  * 面を描く環境。[real] が false（省電力モード）のときは、どの面も代わりの面で描く。

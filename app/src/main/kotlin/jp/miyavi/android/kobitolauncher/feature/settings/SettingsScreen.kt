@@ -432,6 +432,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                         ) { commit(s.copy(glassKind = it)) }
                     }
                     item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit() }) }
+                    // 不透明度（今の種類の値。ガラスとぼかしで別に覚える。マスター指定 2026-12-18）
+                    item {
+                        val value = s.commonOpacity
+                        StepSlider(stringResource(R.string.glass_opacity), value, LauncherSettings.OPACITY, 5, {
+                            preview(if (s.glassKind == GlassKind.Glass) s.copy(glassKindOpacity = it) else s.copy(blurKindOpacity = it))
+                        }, { commit() }, suffix = "%")
+                    }
                     // アイコンと名前の大きさ（ホーム・ドック・アプリ一覧で共通）
                     item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
                     item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
@@ -689,7 +696,7 @@ private fun SurfacePreview(
 ) {
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, wallpaper = wallpaper.image != null)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -1464,7 +1471,7 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
     val label = labelStyle(settings.home, shadow = true)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, wallpaper = wallpaper.image != null)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -1557,7 +1564,7 @@ private fun HomePreview(
             .mapNotNull { item -> apps.firstOrNull { it.component.packageName == item.app.packageName && it.component.className == item.app.className } }
         (onHome + apps).distinctBy { it.component }.take(settings.columns * HOME_PREVIEW_APP_ROWS)
     }
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, wallpaper = wallpaper.image != null)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
