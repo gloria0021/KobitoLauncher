@@ -1,7 +1,6 @@
 package jp.miyavi.android.genericlauncher.feature.widgets
 
 import android.appwidget.AppWidgetProviderInfo
-import android.os.Bundle
 import android.util.SizeF
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.getValue
@@ -90,7 +89,7 @@ fun WidgetFrame(
                     hv.onLongPress = { x, y -> onLongPress(bounds, Offset(bounds.left + x, bounds.top + y)) }
                     val w = (widthDp - Spacing.xs * 2).value
                     val h = (heightDp - Spacing.xs * 2).value
-                    hv.updateAppWidgetSize(Bundle(), listOf(SizeF(w, h)))
+                    hv.setSizeIfChanged(SizeF(w, h))
                 }
             },
         )

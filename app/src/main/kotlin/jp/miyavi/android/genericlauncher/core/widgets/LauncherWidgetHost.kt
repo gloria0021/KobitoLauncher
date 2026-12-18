@@ -95,7 +95,22 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        reportBackgroundBounds()
+        // 大きさに合わせた別のレイアウトへの組み直し（updateAppWidgetSize）は updateAppWidget を通らないので、
+        // 背景のビューが入れ替わっていたらここでかけ直す（かけ直さず、ときどき元の濃さに戻っていた。2026-12-18）
+        val bg = backgroundView()
+        if (bg !== appliedTo) applyTranslucency() else reportBackgroundBounds()
+    }
+
+    /** 透過効果をかけた背景のビュー（入れ替わりを見分ける）。 */
+    private var appliedTo: android.view.View? = null
+
+    /** 大きさが変わったときだけ伝える（同じ大きさで何度も伝えると、そのたびに中身を組み直していた）。 */
+    private var lastSize: android.util.SizeF? = null
+
+    fun setSizeIfChanged(size: android.util.SizeF) {
+        if (size == lastSize) return
+        lastSize = size
+        updateAppWidgetSize(android.os.Bundle(), listOf(size))
     }
 
     private fun backgroundView(): android.view.View? = findViewById(android.R.id.background)
@@ -115,6 +130,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     private fun applyTranslucency() {
         val bg = backgroundView() ?: return
+        appliedTo = bg
         val target = if (translucent) translucentAlpha else -1
         setDrawableAlpha(bg.background, bg, target)
         // Glance などは背景を、背景のビューいっぱいの画像として子に持つ
