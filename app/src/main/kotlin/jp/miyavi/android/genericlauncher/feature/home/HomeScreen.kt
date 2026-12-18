@@ -159,7 +159,8 @@ import kotlin.math.roundToInt
 
 /** ホームから頼む、Activity でしかできない操作。 */
 interface LauncherActions {
-    fun launchApp(entry: AppEntry, bounds: Rect, icon: ImageBitmap? = null)
+    /** [systemAnimation] が true なら、アイコンから広がる指定を OS に渡す（効くのは古い Android だけ）。飛び込む動きを使うときは false。 */
+    fun launchApp(entry: AppEntry, bounds: Rect, icon: ImageBitmap? = null, systemAnimation: Boolean = true)
     fun startShortcut(packageName: String, id: String, bounds: Rect): Boolean
     fun openAppInfo(entry: AppEntry, bounds: Rect)
     fun uninstall(packageName: String)
@@ -337,6 +338,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val launchDepth = remember { Animatable(0f) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var launchingWidget by remember { mutableStateOf<Long?>(null) }
+    // アイコンが画面の中央へ飛び込む動き（案 A）
+    val flight = remember { LaunchFlight() }
     var widgetTapAt by remember { mutableLongStateOf(0L) }
     var widgetTapId by remember { mutableStateOf<Long?>(null) }
     fun recede() {
@@ -349,6 +352,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             delay(LAUNCH_SETTLE_MS)
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 launchingWidget = null
+                flight.clear(scope)
                 launchDepth.animateTo(0f, LargeMotionScheme.defaultSpatialSpec())
             }
         }
@@ -365,7 +369,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     }
                     widgetTapId = null
                 }
-                Lifecycle.Event.ON_RESUME -> if (launchDepth.value > 0f || launchDepth.targetValue > 0f) {
+                Lifecycle.Event.ON_RESUME -> if (launchDepth.value > 0f || launchDepth.targetValue > 0f || flight.itemId != null) {
+                    flight.clear(scope)
                     scope.launch {
                         if (removed) launchDepth.snapTo(0f) else launchDepth.animateTo(0f, LargeMotionScheme.defaultSpatialSpec())
                         launchingWidget = null
@@ -378,15 +383,19 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun launchEntry(entry: AppEntry, bounds: Rect) {
+    fun launchEntry(entry: AppEntry, bounds: Rect, itemId: Long? = null) {
         val icon = context.launcherApp.icons.peek(appIconKey(entry), iconSpec)
+        // アイコンが中央へ飛び込み、OS の窓がそこへ重なる（押した瞬間にアプリを開く。待たせない）
+        val flying = icon != null && !removed && !bounds.isEmpty
+        if (flying) flight.start(scope, icon!!, bounds, settings.iconShape, itemId, motion.defaultSpatialSpec())
         recede()
-        actions.launchApp(entry, bounds, icon)
+        // 飛び込む動きのときは、OS にアイコンから広がる指定を渡さない（古い Android で動きが二重にならないように）
+        actions.launchApp(entry, bounds, icon, systemAnimation = !flying)
     }
 
     fun launchLeaf(item: HomeItem, bounds: Rect) {
         when (item) {
-            is AppItem -> state.app(item.app)?.let { launchEntry(it, bounds) }
+            is AppItem -> state.app(item.app)?.let { launchEntry(it, bounds, item.id) }
             is ShortcutItem -> {
                 if (!actions.startShortcut(item.packageName, item.shortcutId, bounds)) {
                     Toast.makeText(context, R.string.shortcut_disabled, Toast.LENGTH_SHORT).show()
@@ -531,7 +540,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     cellW = cellW,
                                     cellH = cellH,
                                     // 運んでいる間と、離してセルへ吸い込まれる間は、置いた側を隠す（一覧・メニューから来たものも。二重に見えない）
-                                    hidden = drag.item?.id == item.id,
+                                    hidden = drag.item?.id == item.id || flight.itemId == item.id,
                                     mergeTarget = drag.mergeTargetId() == item.id,
                                     onTap = { bounds ->
                                         when (item) {
@@ -568,6 +577,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     layout = layout,
                     spec = iconSpec,
                     drag = drag,
+                    flight = flight,
                     onGeometry = { geometry.dock = it },
                     onTap = { item, bounds ->
                         if (item is FolderItem) folder = OpenFolder(item.id, bounds, open = true) else launchLeaf(item, bounds)
@@ -713,6 +723,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 
+            // アイコンが中央へ飛び込む動き
+            LaunchFlightLayer(flight)
             // ドラッグ中の項目（いちばん上の層）
             drag.item?.let { item ->
                 DraggedItem(item, state, iconSpec, drag)
@@ -831,6 +843,7 @@ private fun Dock(
     layout: HomeLayout,
     spec: IconSpec,
     drag: DragController,
+    flight: LaunchFlight,
     onGeometry: (Rect) -> Unit,
     onTap: (HomeItem, Rect) -> Unit,
     onLongPress: (Int, HomeItem, Rect, Offset) -> Unit,
@@ -866,7 +879,7 @@ private fun Dock(
                             spec = spec,
                             cellW = maxWidth,
                             cellH = maxHeight,
-                            hidden = drag.item?.id == item.id,
+                            hidden = drag.item?.id == item.id || flight.itemId == item.id,
                             mergeTarget = drag.mergeTargetId() == item.id,
                             onTap = { onTap(item, it) },
                             onLongPress = { b, p -> onLongPress(index, item, b, p) },

@@ -209,3 +209,11 @@
 - **決めたこと**: `AccessibilityService` を 1 つ宣言し、設定の XML ではイベントを何も購読しない（`accessibilityEventTypes` を空、`canRetrieveWindowContent=false`）。ランチャーが下へのスワイプ（何も無い所で縦に一定以上、アプリ一覧・フォルダ・メニューが閉じているとき）とダブルタップ（何も無い所）を判定し、同じプロセスのサービスに `performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS / GLOBAL_ACTION_LOCK_SCREEN)` を頼む。サービスが動いていない（許可が無い）ときは何もしない。
 - **理由**: 公開の方法はこれだけ。画面の中身を読まない設定にして、FR-066 を作りで守る。
 - **比べた案**: `StatusBarManager` のリフレクション（憲章 III に反する）、`DevicePolicyManager.lockNow`（端末管理者の有効化が要り、解除に生体認証が使えなくなる）。
+
+## R21. アプリを開く動き（FR-043）
+
+- **分かったこと**: Android 17（AOSP main の `Transition.overrideAnimationOptionsToInfoIfNecessary`、`moveAnimationOptionsToChange`）では、`ActivityOptions` のアイコンから広がる指定（`makeThumbnailScaleUpAnimation`・`makeScaleUpAnimation`）は、アクティビティの変化にだけ付き、新しいタスクの変化には付かない。タスクに付くのは `getOverrideTaskTransition` のとき（`makeCustomTaskAnimation`。`@hide` で `START_TASKS_FROM_RECENTS` が要る）だけ。そのためホームからアプリを開くと、OS の既定の動き（中央から四角）になる（マスターの実機で確認 2026-12-18）。Pixel Launcher はシステムだけが使える遠隔の動き（remote transition）で作っている。
+- **決めたこと（案 A、マスター選択）**: ランチャーの画面の中で、押したアイコンを膨らませながら画面の中央（窓が出始める大きさ＝画面の 86%）へ飛ばし、アイコンの地の色の角丸の四角（真ん中にアイコン。起動画面と同じ並び）に変え、進み具合 75% から消して OS の窓に引き継ぐ（`feature/home/LaunchFlight.kt`）。動きは `defaultSpatialSpec()`（Expressive のばね）。アプリは押した瞬間に開く（待たせない）。飛び込む間は、置いた側のアイコンを隠す。ホームの奥行き（`LAUNCH_DEPTH_SCALE`）はそのまま。
+- このときは OS にアイコンから広がる指定を渡さない（古い Android で効くと動きが二重になるため）。押した所（`sourceBounds`）は渡す。
+- **比べた案**: 案 B（その場で膨らんで消える。つながりが弱い）。アイコンの動きを終えてから開く（待たせる。憲章 I に反する）。
+- **要実機**: OS の窓が出始める時刻と大きさに、飛び込む動きの重なりを合わせる（`LAUNCH_FLIGHT_TARGET`・`LAUNCH_FLIGHT_FADE_FROM`）。

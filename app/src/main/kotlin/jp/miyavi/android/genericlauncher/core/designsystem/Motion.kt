@@ -29,6 +29,14 @@ const val LAUNCH_WIDGET_SCALE = 1.12f
 const val LAUNCH_WIDGET_PULL = 0.35f
 /** 押してから、アプリが開かなかったとみなすまでの時間（ホームを元へ戻す）。 */
 const val LAUNCH_SETTLE_MS = 700L
+/**
+ * アイコンが画面の中央へ飛び込む動き（案 A。LaunchFlight.kt）。行き先は画面の [LAUNCH_FLIGHT_TARGET]（OS の窓が出始める大きさ）、
+ * 真ん中のアイコンは [LAUNCH_FLIGHT_ICON_GROW] 倍まで大きくなり、進み具合が [LAUNCH_FLIGHT_FADE_FROM] を越えたら消えて OS の窓に引き継ぐ。
+ */
+const val LAUNCH_FLIGHT_TARGET = 0.86f
+const val LAUNCH_FLIGHT_ICON_GROW = 1.6f
+const val LAUNCH_FLIGHT_FADE_FROM = 0.75f
+
 /** ウィジェットを押してから、この時間のうちにホームが隠れたら「ウィジェットからアプリを開いた」とみなす。 */
 const val WIDGET_LAUNCH_WINDOW_MS = 600L
 

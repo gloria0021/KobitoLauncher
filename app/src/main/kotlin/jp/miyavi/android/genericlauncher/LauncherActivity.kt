@@ -132,8 +132,9 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     private fun androidx.compose.ui.geometry.Rect.toAndroid(): Rect? =
         if (isEmpty) null else Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
 
-    override fun launchApp(entry: AppEntry, bounds: androidx.compose.ui.geometry.Rect, icon: androidx.compose.ui.graphics.ImageBitmap?) {
-        runCatching { launcherApp.apps.launch(entry, bounds.toAndroid(), options(bounds, icon)) }
+    override fun launchApp(entry: AppEntry, bounds: androidx.compose.ui.geometry.Rect, icon: androidx.compose.ui.graphics.ImageBitmap?, systemAnimation: Boolean) {
+        // 押した所（sourceBounds）はいつも渡す。動きの指定は、ランチャー側で飛び込む動きをしないときだけ
+        runCatching { launcherApp.apps.launch(entry, bounds.toAndroid(), if (systemAnimation) options(bounds, icon) else null) }
     }
 
     override fun startShortcut(packageName: String, id: String, bounds: androidx.compose.ui.geometry.Rect): Boolean =
