@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -289,6 +294,8 @@ fun LargeFolder(
     folder: FolderItem,
     state: HomeUiState,
     spec: IconSpec,
+    /** セルの縁からフォルダまでの余白（ホームのアイコンの格子にそろえる）。 */
+    inset: PaddingValues,
     iconLimit: Dp,
     mergeTarget: Boolean,
     onLaunch: (LeafItem, Rect) -> Unit,
@@ -304,6 +311,8 @@ fun LargeFolder(
     hiddenLeafId: Long? = null,
     /** 持ち上げた中のアイコンを、このフォルダの中で置こうとしている番号（ほかのアイコンがばねで場所を空ける）。 */
     dropIndex: Int? = null,
+    /** 前の板の 2×2 の区画の範囲（px。[inset] を含む外の縁の左上から）。中へ置くときの吸い込み先に使う。 */
+    onSlotArea: (Rect) -> Unit = {},
 ) {
     val colors = folderColors()
     val motion = MaterialTheme.motionScheme
@@ -318,7 +327,7 @@ fun LargeFolder(
     Box(
         modifier
             .fillMaxSize()
-            .padding(Spacing.xs)
+            .padding(inset)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .semantics { contentDescription = description }
@@ -348,9 +357,24 @@ fun LargeFolder(
                 Text(folder.contents.size.toString(), style = nameStyle, color = colors.onBack.copy(alpha = FolderDimens.COUNT_ALPHA), maxLines = 1)
             }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val cellW = maxWidth / 2
-            val cellH = maxHeight / 2
-            val iconSize = min(min(cellW, cellH) * FolderDimens.ICON_FILL, iconLimit)
+            // 区画は正方形で真ん中に寄せる（アイコンの間と縁までの間を縦横ともそろえる）
+            val cellW = min(maxWidth, maxHeight) / 2
+            val cellH = cellW
+            val originX = (maxWidth - cellW * 2) / 2
+            val originY = (maxHeight - cellH * 2) / 2
+            val iconSize = min(cellW * FolderDimens.ICON_FILL, iconLimit)
+            val layoutDirection = LocalLayoutDirection.current
+            val area = with(LocalDensity.current) {
+                Rect(
+                    Offset(
+                        (inset.calculateLeftPadding(layoutDirection) + FolderDimens.flapPadding + originX).toPx(),
+                        (inset.calculateTopPadding() + FolderDimens.flapTop + FolderDimens.flapPadding + FolderDimens.nameHeight + originY).toPx(),
+                    ),
+                    Size((cellW * 2).toPx(), (cellH * 2).toPx()),
+                )
+            }
+            val reportArea by rememberUpdatedState(onSlotArea)
+            LaunchedEffect(area) { reportArea(area) }
             // 並べ替えの途中は、置こうとしている所へ移した並びで見せる（離すと同じ並びで確定する。マスター指摘 2026-12-19）
             val order = remember(folder.contents, hiddenLeafId, dropIndex) {
                 val from = folder.contents.indexOfFirst { it.id == hiddenLeafId }
@@ -365,7 +389,7 @@ fun LargeFolder(
                 shown.forEachIndexed { i, leaf ->
                     key(leaf.id) {
                         // 場所が変わったアイコンは、ばねで新しい区画へ動く
-                        val target = with(density) { IntOffset((cellW * (i % 2)).roundToPx(), (cellH * (i / 2)).roundToPx()) }
+                        val target = with(density) { IntOffset((originX + cellW * (i % 2)).roundToPx(), (originY + cellH * (i / 2)).roundToPx()) }
                         val pos by animateIntOffsetAsState(target, motion.defaultSpatialSpec(), label = "largeFolderSlot")
                         Box(
                             Modifier
@@ -379,7 +403,7 @@ fun LargeFolder(
                     }
                 }
                 if (rest.isNotEmpty()) {
-                    Box(Modifier.offset(cellW, cellH).size(cellW, cellH), contentAlignment = Alignment.Center) {
+                    Box(Modifier.offset(originX + cellW, originY + cellH).size(cellW, cellH), contentAlignment = Alignment.Center) {
                         MoreTile(rest, state, spec, iconSize, colors)
                     }
                 }

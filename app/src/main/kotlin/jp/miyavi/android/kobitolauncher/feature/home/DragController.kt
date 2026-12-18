@@ -41,6 +41,8 @@ class HomeGeometry {
     var actionTargets by mutableStateOf<Map<DragAction, Rect>>(emptyMap())
     /** 開いているフォルダの中の格子（並べ替え用）。閉じていれば null。 */
     var folder by mutableStateOf<FolderGeometry?>(null)
+    /** 大のフォルダの前の板の 2×2 の区画の範囲（2×2 のセルの左上から。描いた大のフォルダが知らせる。まだなければ空）。 */
+    var largeFolderSlots by mutableStateOf(Rect.Zero)
 
     val cellSize: Size get() = Size(workspace.width / cols, workspace.height / rows)
 
@@ -353,9 +355,11 @@ class DragController(
         // 「+n」の区画には並べない（5 個以上なら前の 3 つの中で）
         val last = (if (f.contents.size > LARGE_FOLDER_SLOTS) LARGE_FOLDER_SLOTS - 2 else f.contents.size - 1).coerceAtLeast(0)
         val index = (row * 2 + col).coerceAtMost(last)
+        // 吸い込む先は、実際に描いている区画（外側の余白・名前の行の分だけ内側）。知らされていなければ 2×2 のセルを 4 つに分ける
+        val area = g.largeFolderSlots.takeUnless { it.isEmpty }?.translate(rect.topLeft) ?: rect
         val slot = Rect(
-            Offset(rect.left + rect.width / 2 * (index % 2), rect.top + rect.height / 2 * (index / 2)),
-            Size(rect.width / 2, rect.height / 2),
+            Offset(area.left + area.width / 2 * (index % 2), area.top + area.height / 2 * (index / 2)),
+            Size(area.width / 2, area.height / 2),
         )
         return slot to index
     }

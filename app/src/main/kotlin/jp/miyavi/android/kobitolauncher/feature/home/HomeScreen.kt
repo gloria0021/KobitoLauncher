@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -686,6 +687,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     },
                                     hiddenLeafId = drag.item?.id?.takeIf { (drag.origin as? DragOrigin.Folder)?.folderId == item.id },
                                     dropIndex = (drag.target as? DropTarget.FolderSlot)?.takeIf { it.folderId == item.id }?.index,
+                                    onLargeFolderSlots = { geometry.largeFolderSlots = it },
                                     lift = { liftOf(item.id) },
                                     onWidgetTap = { widgetTapId = item.id; widgetTapAt = SystemClock.uptimeMillis() },
                                     launching = { if (launchingWidget == item.id) launchDepth.value else 0f },
@@ -913,15 +915,32 @@ private fun HomeItemView(
     hiddenLeafId: Long? = null,
     /** 大のフォルダの中で置こうとしている番号。 */
     dropIndex: Int? = null,
+    /** 指に付いて動いている（ドラッグ中の見た目）。大のフォルダは持ち上げたときの大きさのまま描き、外側の余白を取り直さない。 */
+    floating: Boolean = false,
+    /** 大のフォルダの前の板の区画の範囲（2×2 のセルの左上から。px）。 */
+    onLargeFolderSlots: (Rect) -> Unit = {},
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var pressed by remember { mutableStateOf(false) }
     if (item is FolderItem && item.large) {
+        // 外側の余白はアイコンの格子にそろえる（左右はアイコンの縁、上下はアイコンの上と名前の下）。隣のフォルダ・アイコンとの
+        // 間がアイコンどうしの間と同じになる（4dp だけで、並べると隙間がほぼ無かった。マスター指摘 2026-12-19）
+        val inset = if (floating) PaddingValues(0.dp) else {
+            val style = labelStyle(appearance, shadow = shadowLabel)
+            val labelH = labelHeightFor(style)
+            val iconSize = iconSizeFor(appearance, cellW, cellH, labelH)
+            val block = if (appearance.showLabel) iconSize + Dimens.iconLabelGap + labelH else iconSize
+            PaddingValues(
+                horizontal = ((cellW - iconSize) / 2).coerceAtLeast(Spacing.xs),
+                vertical = ((cellH - block) / 2).coerceAtLeast(Spacing.xs),
+            )
+        }
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }) {
             LargeFolder(
                 folder = item,
                 state = state,
                 spec = spec,
+                inset = inset,
                 iconLimit = Dimens.iconBase * (appearance.iconScale / 100f),
                 mergeTarget = mergeTarget,
                 onLaunch = onLaunchLeaf,
@@ -930,6 +949,7 @@ private fun HomeItemView(
                 onLeafLongPress = onLeafLongPress ?: { _, b, p -> onLongPress(b, p) },
                 hiddenLeafId = hiddenLeafId,
                 dropIndex = dropIndex,
+                onSlotArea = onLargeFolderSlots,
             )
         }
         return
@@ -1141,6 +1161,7 @@ private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag
                 mergeTarget = false,
                 onTap = {},
                 onLongPress = { _, _ -> },
+                floating = true,
             )
         }
     }
