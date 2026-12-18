@@ -54,7 +54,7 @@ private const val SQRT_HALF = 0.70710677f
 fun CountBadge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
     val motion = MaterialTheme.motionScheme
     val visible = count > 0 && style != BadgeStyle.None
-    val colors = MaterialTheme.colorScheme
+    val colors = LocalBadgeColors.current
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -63,19 +63,19 @@ fun CountBadge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
         label = "badgeVisibility",
     ) {
         if (style == BadgeStyle.Dot) {
-            Box(Modifier.size(BADGE_DOT).background(colors.error, CircleShape))
+            Box(Modifier.size(BADGE_DOT).background(colors.container, CircleShape))
         } else {
             Box(
                 Modifier
                     .height(BADGE_HEIGHT)
                     .widthIn(min = BADGE_HEIGHT)
-                    .background(colors.error, CircleShape)
+                    .background(colors.container, CircleShape)
                     .padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     badgeText(count).orEmpty(),
-                    color = colors.onError,
+                    color = colors.content,
                     style = TextStyle(fontSize = BadgeTextSize, fontWeight = FontWeight.Medium, lineHeight = BadgeTextSize),
                     maxLines = 1,
                 )

@@ -134,6 +134,8 @@ data class LauncherSettings(
     val colorTheme: ColorTheme = ColorTheme.Dynamic,
     /** ランチャーの明暗。ウィジェットもこの明暗で描かれる（アプリ単位の夜のモード）。 */
     val darkMode: DarkMode = DarkMode.Auto,
+    /** ランチャーの文字のフォント（Google Fonts の名前）。null は端末のフォント（マスター指定 2026-12-18）。 */
+    val fontFamily: String? = null,
     /** カスタムの種の色（ARGB）。まだ選んでいなければ null。 */
     val customSeedArgb: Int? = null,
     val glassKind: GlassKind = GlassKind.Glass,

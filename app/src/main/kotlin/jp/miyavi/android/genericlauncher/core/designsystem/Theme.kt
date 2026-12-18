@@ -6,6 +6,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.font.createFontFamilyResolver
 import com.materialkolor.PaletteStyle
 import com.materialkolor.material3.rememberDynamicColorScheme
 import jp.miyavi.android.genericlauncher.core.model.ColorTheme
@@ -42,15 +47,37 @@ private const val CUSTOM_SECONDARY_CONTRAST = 0.5
 fun LauncherTheme(
     theme: ColorTheme = ColorTheme.Dynamic,
     customSeedArgb: Int? = null,
+    /** Google Fonts の名前。null は端末のフォント（Fonts.kt）。 */
+    fontFamily: String? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
-    MaterialTheme(
-        colorScheme = colorSchemeFor(theme, customSeedArgb, dark),
-        motionScheme = LauncherMotionScheme,
-        content = content,
-    )
+    val scheme = colorSchemeFor(theme, customSeedArgb, dark)
+    val base = MaterialTheme.typography
+    val typography = remember(fontFamily, base) { if (fontFamily == null) base else base.withFamily(googleFontFamily(fontFamily)) }
+    // 通知ドットの色: ダイナミック・カスタムはテーマの色（primary）、標準は赤（error）（マスター指定 2026-12-18）
+    val badge = when (theme) {
+        ColorTheme.Standard -> BadgeColors(scheme.error, scheme.onError)
+        ColorTheme.Dynamic, ColorTheme.Custom -> BadgeColors(scheme.primary, scheme.onPrimary)
+    }
+    // フォントの取得に失敗してもアプリを止めない（端末のフォントのまま）
+    val context = LocalContext.current
+    val resolver = remember(context) { createFontFamilyResolver(context, FontLoadErrorHandler) }
+    CompositionLocalProvider(LocalFontFamilyResolver provides resolver, LocalBadgeColors provides badge) {
+        MaterialTheme(
+            colorScheme = scheme,
+            motionScheme = LauncherMotionScheme,
+            typography = typography,
+            content = content,
+        )
+    }
 }
+
+/** 通知ドットの色（テーマごと）。 */
+@Immutable
+data class BadgeColors(val container: Color, val content: Color)
+
+val LocalBadgeColors = staticCompositionLocalOf { BadgeColors(Color(0xFFB3261E), Color.White) }
 
 @Composable
 private fun colorSchemeFor(theme: ColorTheme, customSeedArgb: Int?, dark: Boolean): ColorScheme = when (theme) {

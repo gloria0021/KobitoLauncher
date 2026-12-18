@@ -31,7 +31,6 @@ import jp.miyavi.android.genericlauncher.core.icons.IconSpec
 import jp.miyavi.android.genericlauncher.core.apps.AppEntry
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,6 +70,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.focus.FocusRequester
+import jp.miyavi.android.genericlauncher.core.designsystem.FontCatalog
+import jp.miyavi.android.genericlauncher.core.designsystem.googleFontFamily
+import jp.miyavi.android.genericlauncher.feature.drawer.SearchField
 import androidx.compose.ui.graphics.Color
 import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperLook
 import jp.miyavi.android.genericlauncher.core.designsystem.rememberCrossWindowBlurEnabled
@@ -275,6 +281,8 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     // 階層（最初の画面は項目の一覧、押すとその項目のページ。非表示のアプリはアプリ一覧の下の 3 階層目。マスター指定 2026-12-18）
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    var fontQuery by rememberSaveable { mutableStateOf("") }
+    val fontFocus = remember { FocusRequester() }
     val backProgress = remember { Animatable(0f) }
     PredictiveBackHandler(enabled = page != null) { events ->
         try {
@@ -319,6 +327,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SettingsPage.Look -> { { LookPreview(wallpaper, powerSave, s, iconSpec, previewApps) } }
                 SettingsPage.Home -> { { HomePreview(wallpaper, powerSave, s, iconSpec, layout, apps.orEmpty(), dockApps) } }
                 SettingsPage.Dock -> { { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withCommon(s.glassKind, s.glassStrength), isDock = true, iconSpec = iconSpec, apps = dockApps) } }
+                // フォントは上に検索欄を固定する（項目だけがスクロールする）
+                SettingsPage.Fonts -> { {
+                    SearchField(
+                        query = fontQuery,
+                        onQuery = { fontQuery = it },
+                        focus = fontFocus,
+                        onSubmit = {},
+                        modifier = Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
+                        hint = stringResource(R.string.font_search_hint),
+                    )
+                } }
                 SettingsPage.Drawer -> { { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface.withCommon(s.glassKind, s.glassStrength), isDock = false, iconSpec = iconSpec, apps = previewApps) } }
                 else -> null
             }
@@ -419,6 +438,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                         ) { commit(s.copy(iconShape = it)) }
                     }
                     item { SwitchRow(stringResource(R.string.themed_icons), stringResource(R.string.themed_icons_summary), s.themedIcons) { commit(s.copy(themedIcons = it)) } }
+                    // フォント（ミニマルアイコンの下。押すとフォントの一覧へ。マスター指定 2026-12-18）
+                    section(R.string.section_font)
+                    item {
+                        ActionRow(R.drawable.ic_huge_text_font, stringResource(R.string.font_setting), s.fontFamily ?: stringResource(R.string.font_device)) { page = SettingsPage.Fonts }
+                    }
 
                     }
                     SettingsPage.Home -> {
@@ -477,6 +501,22 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 RoundedCornerShape(GROUP_OUTER),
                                 summary = if (count == 0) stringResource(R.string.hidden_none) else stringResource(R.string.hidden_count, count),
                             ) { page = SettingsPage.HiddenApps }
+                        }
+                    }
+                    SettingsPage.Fonts -> {
+                        val q = fontQuery.trim()
+                        val matches = if (q.isEmpty()) FontCatalog else FontCatalog.filter { it.name.contains(q, ignoreCase = true) }
+                        item(key = "font:device") {
+                            FontRow(null, stringResource(R.string.font_device), japanese = true, selected = s.fontFamily == null) { commit(s.copy(fontFamily = null)) }
+                        }
+                        items(matches, key = { "font:" + it.name }) { choice ->
+                            FontRow(choice.name, choice.name, choice.japanese, selected = s.fontFamily == choice.name) { commit(s.copy(fontFamily = choice.name)) }
+                        }
+                        // 一覧に無い名前でも、Google Fonts の名前どおりなら使える
+                        if (q.isNotEmpty() && FontCatalog.none { it.name.equals(q, ignoreCase = true) }) {
+                            item(key = "font:custom") {
+                                FontRow(q, stringResource(R.string.font_try_name, q), japanese = false, selected = s.fontFamily == q, unknown = true) { commit(s.copy(fontFamily = q)) }
+                            }
                         }
                     }
                     SettingsPage.HiddenApps -> {
@@ -920,6 +960,50 @@ private fun Gated(locked: Boolean, onLockedTap: () -> Unit, content: @Composable
 /** 許可が無いときの項目の濃さ（M3 の使えない部品と同じ 38%）。 */
 private const val LOCKED_ALPHA = 0.38f
 
+/**
+ * フォントの 1 行（マスター指定 2026-12-18: フォント名＋見本）。名前と見本をそのフォントで描く（見えている行だけ取りに行く）。
+ * 英字だけのフォントは、その旨を添える（日本語は端末のフォントで描かれる）。
+ */
+@Composable
+private fun FontRow(name: String?, title: String, japanese: Boolean, selected: Boolean, unknown: Boolean = false, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val family = remember(name) { name?.let { googleFontFamily(it) } ?: FontFamily.Default }
+    val container by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, motion.defaultEffectsSpec(), label = "fontRowContainer")
+    val corner by animateDpAsState(if (selected) GROUP_OUTER else FONT_ROW_CORNER, motion.fastSpatialSpec(), label = "fontRowCorner")
+    Row(
+        Modifier
+            .padding(horizontal = Spacing.l, vertical = 2.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(corner))
+            .background(container)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .heightIn(min = 72.dp)
+            .padding(horizontal = Spacing.l, vertical = Spacing.m),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontFamily = family), color = colors.onSurface, maxLines = 1)
+            Text(
+                stringResource(if (japanese) R.string.font_sample else R.string.font_sample_latin),
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = family),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+            if (!japanese && !unknown) Text(stringResource(R.string.font_latin_only), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        }
+        if (selected) {
+            Box(Modifier.size(28.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+/** 選んでいないフォントの行の角。 */
+private val FONT_ROW_CORNER = 12.dp
+
 /** つながったグループの [index] 番目（全 [count]）の形。外側の角を大きく、内側を小さく（M3 Expressive のリスト）。 */
 private fun groupShape(index: Int, count: Int): RoundedCornerShape {
     val top = if (index == 0) GROUP_OUTER else GROUP_INNER
@@ -1119,6 +1203,8 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     Gestures(R.string.section_gestures, R.string.page_gestures_summary, R.drawable.ic_huge_drag),
     /** 3 階層目（アプリ一覧の下）。 */
     HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off, parent = Drawer),
+    /** 3 階層目（見た目の下）。 */
+    Fonts(R.string.font_setting, R.string.font_page_summary, R.drawable.ic_huge_text_font, parent = Look),
 }
 
 /** 階層の深さ（一覧 0・ページ 1・その下 2）。進む向きのアニメーションに使う。 */

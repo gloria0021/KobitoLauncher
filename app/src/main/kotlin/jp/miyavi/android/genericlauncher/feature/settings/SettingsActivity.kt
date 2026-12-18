@@ -20,7 +20,7 @@ class SettingsActivity : ComponentActivity() {
             // 読み込むまでは描かない（テーマの色が一瞬だけ違って見えないように）
             val settings by launcherApp.store.settings.collectAsStateWithLifecycle(null)
             settings?.let { s ->
-                LauncherTheme(s.colorTheme, s.customSeedArgb) {
+                LauncherTheme(s.colorTheme, s.customSeedArgb, s.fontFamily) {
                     ProvideLauncherHaptics(s.haptics) {
                         SettingsScreen(onBack = ::finish)
                     }

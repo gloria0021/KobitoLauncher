@@ -1,0 +1,60 @@
+package jp.miyavi.android.genericlauncher.core.designsystem
+
+import android.util.Log
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.googlefonts.Font
+import androidx.compose.ui.text.googlefonts.GoogleFont
+import jp.miyavi.android.genericlauncher.R
+import kotlinx.coroutines.CoroutineExceptionHandler
+
+// ランチャーの文字のフォント（マスター指定 2026-12-18。案 A）。Google Fonts の名前を Google Play 開発者サービスのフォントの
+// 提供元に頼んで取る（ダウンロード可能なフォント）。ランチャー自身は通信しない（INTERNET 権限は使わない。憲章 IV）。
+// 取れるまで・取れないときは端末のフォントで描く。一度取ったフォントは端末に残る。
+
+/** Google Play 開発者サービスのフォントの提供元。 */
+val GoogleFontProvider = GoogleFont.Provider(
+    providerAuthority = "com.google.android.gms.fonts",
+    providerPackage = "com.google.android.gms",
+    certificates = R.array.com_google_android_gms_fonts_certs,
+)
+
+/** 選べるフォント（日本語が読めるものを先に。英字だけのフォントは、日本語の文字は端末のフォントで描かれる）。 */
+data class FontChoice(val name: String, val japanese: Boolean)
+
+val FontCatalog: List<FontChoice> = listOf(
+    // 日本語（ゴシック・丸ゴシック）
+    "Noto Sans JP", "M PLUS 1p", "M PLUS 1", "M PLUS 2", "M PLUS Rounded 1c", "Zen Maru Gothic", "Zen Kaku Gothic New",
+    "Zen Kaku Gothic Antique", "BIZ UDPGothic", "BIZ UDGothic", "IBM Plex Sans JP", "Murecho", "Sawarabi Gothic", "Kosugi",
+    "Kosugi Maru", "Kiwi Maru", "Mochiy Pop One", "Mochiy Pop P One", "Hachi Maru Pop", "Dela Gothic One", "DotGothic16",
+    "RocknRoll One", "Reggae One", "Stick", "Train One", "Rampart One", "Potta One",
+    // 日本語（明朝・手書き）
+    "Noto Serif JP", "Shippori Mincho", "Shippori Mincho B1", "Zen Old Mincho", "BIZ UDPMincho", "Sawarabi Mincho",
+    "Kaisei Opti", "Kaisei Decol", "Kaisei Tokumin", "Kaisei HarunoUmi", "Zen Antique", "Zen Antique Soft", "Shippori Antique",
+    "Klee One", "Zen Kurenaido", "Yomogi", "Yusei Magic", "Yuji Syuku", "Yuji Boku", "Yuji Mai",
+).map { FontChoice(it, japanese = true) } + listOf(
+    // 英字だけ
+    "Roboto", "Roboto Flex", "Inter", "Figtree", "Outfit", "Manrope", "Plus Jakarta Sans", "DM Sans", "Lexend", "Rubik",
+    "Nunito", "Quicksand", "Poppins", "Montserrat", "Space Grotesk", "Work Sans", "Lato", "Open Sans", "Noto Sans",
+).map { FontChoice(it, japanese = false) }
+
+/** 名前のフォント。1 つの太さだけ頼み、太字は合成する（太さを持たないフォントで取得に失敗しないように）。 */
+fun googleFontFamily(name: String): FontFamily =
+    FontFamily(Font(googleFont = GoogleFont(name), fontProvider = GoogleFontProvider, weight = FontWeight.Normal))
+
+/** フォントの取得の失敗はアプリを止めず、端末のフォントのままにする。 */
+val FontLoadErrorHandler = CoroutineExceptionHandler { _, e -> Log.w("LauncherFonts", "font load failed: ${e.javaClass.simpleName}") }
+
+/** M3 の文字の階層はそのまま、フォントだけ差し替える。 */
+fun Typography.withFamily(family: FontFamily): Typography {
+    fun TextStyle.f() = copy(fontFamily = family)
+    return Typography(
+        displayLarge = displayLarge.f(), displayMedium = displayMedium.f(), displaySmall = displaySmall.f(),
+        headlineLarge = headlineLarge.f(), headlineMedium = headlineMedium.f(), headlineSmall = headlineSmall.f(),
+        titleLarge = titleLarge.f(), titleMedium = titleMedium.f(), titleSmall = titleSmall.f(),
+        bodyLarge = bodyLarge.f(), bodyMedium = bodyMedium.f(), bodySmall = bodySmall.f(),
+        labelLarge = labelLarge.f(), labelMedium = labelMedium.f(), labelSmall = labelSmall.f(),
+    )
+}

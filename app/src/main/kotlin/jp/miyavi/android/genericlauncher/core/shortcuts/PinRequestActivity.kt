@@ -43,7 +43,7 @@ class PinRequestActivity : ComponentActivity() {
         setContent {
             val settings by launcherApp.store.settings.collectAsStateWithLifecycle(null)
             val s = settings ?: return@setContent
-            LauncherTheme(s.colorTheme, s.customSeedArgb) {
+            LauncherTheme(s.colorTheme, s.customSeedArgb, s.fontFamily) {
                 AlertDialog(
                     onDismissRequest = { finish() },
                     title = { Text(stringResource(R.string.pin_title)) },

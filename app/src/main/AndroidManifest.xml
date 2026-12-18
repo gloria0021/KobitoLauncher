@@ -28,6 +28,8 @@
             <action android:name="android.intent.action.WEB_SEARCH" />
         </intent>
         <package android:name="com.google.android.googlequicksearchbox" />
+        <!-- フォント（Google Play 開発者サービスのフォントの提供元に頼む。ランチャー自身は通信しない） -->
+        <provider android:authorities="com.google.android.gms.fonts" />
     </queries>
 
     <application

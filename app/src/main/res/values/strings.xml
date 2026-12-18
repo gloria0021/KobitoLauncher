@@ -179,4 +179,13 @@
     <string name="page_badges_summary">アイコンに出す通知の数・ドット</string>
     <string name="backup_summary">ホームの並び・非表示のアプリ・設定を 1 つのファイルにまとめます。入れ直しや別の端末で元に戻せます</string>
     <string name="default_home_summary">押すと、このランチャーをホームアプリに選べます</string>
+    <string name="section_font">フォント</string>
+    <string name="font_setting">フォント</string>
+    <string name="font_page_summary">Google Fonts から選ぶ</string>
+    <string name="font_device">端末のフォント</string>
+    <string name="font_search_hint">フォント名で検索</string>
+    <string name="font_sample">あいうえお 漢字 Aa 0123</string>
+    <string name="font_sample_latin">The quick brown fox 0123</string>
+    <string name="font_latin_only">英字のみ（日本語は端末のフォント）</string>
+    <string name="font_try_name">「%1$s」を使う</string>
 </resources>
