@@ -592,6 +592,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 WallpaperLayer(
                     wallpaperImage, pager, dim, scroll = settings.wallpaperScroll,
                     modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f),
+                    revealKey = (state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id,
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 state.wallpaperDepth?.let { depth ->

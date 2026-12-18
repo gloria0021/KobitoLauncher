@@ -1,5 +1,12 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.background
@@ -39,25 +46,72 @@ import kotlin.math.roundToInt
  * 面の外の絵がずれない（SC-005）。毎フレームの値は描画の中で読む。
  */
 @Composable
-fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Boolean, modifier: Modifier = Modifier) {
+fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Boolean, modifier: Modifier = Modifier, revealKey: Any? = null) {
     val scrim = MaterialTheme.colorScheme.scrim
+    val removed = rememberAnimationsRemoved()
+    // 壁紙が変わったら（壁紙の ID が変わったとき。ぼかしの段を変えただけでは出さない）、新しい壁紙が画面の真ん中から
+    // 円く広がりながら、ふわっと濃くなって入れ替わる（マスター指定 2026-12-19）。大きい面なので弾ませない（AGENTS.md 2.8）
+    var base by remember { mutableStateOf(image) }
+    var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
+    var shownKey by remember { mutableStateOf(revealKey) }
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(image, revealKey) {
+        // ID が先に変わり、ぼかした絵が後から届く。絵が届くまで待つ（古い絵で広げない）
+        if (revealKey != shownKey && image === base && !removed) return@LaunchedEffect
+        if (revealKey == shownKey || removed) {
+            shownKey = revealKey; base = image; incoming = null
+            return@LaunchedEffect
+        }
+        shownKey = revealKey
+        incoming = image
+        reveal.snapTo(0f)
+        reveal.animateTo(1f, LargeMotionScheme.slowSpatialSpec())
+        base = image
+        incoming = null
+    }
     Spacer(
         modifier.fillMaxSize().drawWithCache {
-            val scale = size.height / image.height
-            val drawW = image.width * scale
+            fun ImageBitmap.drawWidth() = width * (size.height / height)
+            val maxRadius = kotlin.math.hypot(size.width, size.height) / 2f
+            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+            val layerPaint = androidx.compose.ui.graphics.Paint()
             onDrawBehind {
                 val fraction = wallpaperFraction(pager, scroll)
-                val dx = if (drawW > size.width) -(drawW - size.width) * fraction else (size.width - drawW) / 2f
-                drawImage(
-                    image,
-                    dstOffset = IntOffset(dx.roundToInt(), 0),
-                    dstSize = IntSize(drawW.roundToInt(), size.height.roundToInt()),
-                )
+                fun drawWallpaper(img: ImageBitmap, alpha: Float = 1f) {
+                    val drawW = img.drawWidth()
+                    val dx = if (drawW > size.width) -(drawW - size.width) * fraction else (size.width - drawW) / 2f
+                    drawImage(img, dstOffset = IntOffset(dx.roundToInt(), 0), dstSize = IntSize(drawW.roundToInt(), size.height.roundToInt()), alpha = alpha)
+                }
+                drawWallpaper(base)
+                val next = incoming
+                if (next != null) {
+                    val p = reveal.value.coerceIn(0f, 1f)
+                    // 広がる円の縁はぼかして柔らかく（くっきりした輪にしない）。円の中だけを残す
+                    drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), layerPaint)
+                    drawWallpaper(next, alpha = (p * REVEAL_FADE_SPEED).coerceAtMost(1f))
+                    val r = (maxRadius * p * REVEAL_OVERSHOOT).coerceAtLeast(1f)
+                    drawCircle(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            0f to androidx.compose.ui.graphics.Color.Black,
+                            REVEAL_SOFT_EDGE to androidx.compose.ui.graphics.Color.Black,
+                            1f to androidx.compose.ui.graphics.Color.Transparent,
+                            center = center, radius = r,
+                        ),
+                        radius = r, center = center,
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                    drawContext.canvas.restore()
+                }
                 if (dim > 0f) drawRect(scrim.copy(alpha = dim))
             }
         },
     )
 }
+
+/** 新しい壁紙が濃くなる速さ（広がる割合に対する倍率）と、円の縁の柔らかい所・広げきる大きさ（縁のぼけの分だけ大きく）。 */
+private const val REVEAL_FADE_SPEED = 1.6f
+private const val REVEAL_SOFT_EDGE = 0.8f
+private const val REVEAL_OVERSHOOT = 1.25f
 
 /**
  * アプリ一覧の後ろのぼけた壁紙。ぼかし済みの絵を開く割合 [progress] の濃さで重ねるだけ（毎フレームぼかさない）。
@@ -144,18 +198,50 @@ fun HomeGrid(
 /** ページの点。今のページは横に長い形で示す（色だけに頼らない。AGENTS.md 2.2）。 */
 @Composable
 fun PageIndicator(pager: PagerState, modifier: Modifier = Modifier) {
-    if (pager.pageCount <= 1) return
-    val current = pager.currentPage
+    val count = pager.pageCount
+    if (count <= 1) return
     val colors = MaterialTheme.colorScheme
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(pager.pageCount) { i ->
-            val active = i == current
-            Box(
-                Modifier
-                    .size(width = if (active) Dimens.pageIndicatorDot * 3 else Dimens.pageIndicatorDot, height = Dimens.pageIndicatorDot)
-                    .graphicsLayer { alpha = if (active) 1f else 0.6f }
-                    .background(colors.onSurface.copy(alpha = if (active) 0.9f else 0.5f), CircleShape),
-            )
-        }
-    }
+    val active = colors.onSurface.copy(alpha = INDICATOR_ACTIVE_ALPHA)
+    val idle = colors.onSurface.copy(alpha = INDICATOR_IDLE_ALPHA)
+    val d = Dimens.pageIndicatorDot
+    val pill = d * INDICATOR_PILL
+    val step = d * INDICATOR_STEP
+    val width = step * (count - 1) + pill
+    val description = androidx.compose.ui.res.stringResource(jp.miyavi.android.kobitolauncher.R.string.page_indicator_cd, pager.currentPage + 1, count)
+    // 今のページは横に長い形（色だけに頼らない。AGENTS.md 2.2）。指に付いて動き、ページの間では前を先に伸ばしてから
+    // 後ろを引き寄せる（尺取り虫のように。M3 Expressive。マスター指定 2026-12-19）。値は描く所で読み、再構成しない
+    Spacer(
+        modifier
+            .size(width, d)
+            .semantics { contentDescription = description }
+            .drawBehind {
+                val dotR = d.toPx() / 2f
+                val stepPx = step.toPx()
+                val half = pill.toPx() / 2f
+                val y = size.height / 2f
+                fun centerOf(i: Float) = half + i * stepPx
+                val pos = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, (count - 1).toFloat())
+                val from = kotlin.math.floor(pos)
+                val f = pos - from
+                // 前の端は前半で、後ろの端は後半で次のページへ
+                val head = centerOf(from + (f * 2f).coerceAtMost(1f))
+                val tail = centerOf(from + (f * 2f - 1f).coerceAtLeast(0f))
+                for (i in 0 until count) {
+                    val c = centerOf(i.toFloat())
+                    if (c < tail - half || c > head + half) drawCircle(idle, dotR, androidx.compose.ui.geometry.Offset(c, y))
+                }
+                drawRoundRect(
+                    active,
+                    topLeft = androidx.compose.ui.geometry.Offset(tail - half, 0f),
+                    size = androidx.compose.ui.geometry.Size(head - tail + half * 2f, size.height),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(dotR, dotR),
+                )
+            },
+    )
 }
+
+/** 点の濃さと、今のページの長さ・点の間隔（点の大きさに対する倍率）。 */
+private const val INDICATOR_ACTIVE_ALPHA = 0.9f
+private const val INDICATOR_IDLE_ALPHA = 0.35f
+private const val INDICATOR_PILL = 3f
+private const val INDICATOR_STEP = 2.6f
