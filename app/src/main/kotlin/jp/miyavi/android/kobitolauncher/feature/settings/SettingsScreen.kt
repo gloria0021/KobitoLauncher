@@ -266,7 +266,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    val iconSpec = rememberIconSpec(s.iconShape, s.effectiveIconStyle)
+    val iconSpec = rememberIconSpec(s.iconShape, s.effectiveIconStyle, wallpaper.look?.primary?.let { androidx.compose.ui.graphics.Color(it) })
     // アイコンの見本に出すアプリ（ホームの 1 ページ目から 8 つ。足りなければアプリ一覧の頭から）
     val layout by app.store.layout.collectAsStateWithLifecycle(null)
     val previewApps = remember(layout, apps) {
@@ -331,7 +331,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             val header: (@Composable () -> Unit)? = when (current) {
                 SettingsPage.Look -> { { LookPreview(wallpaper, powerSave, s, iconSpec, previewApps) } }
                 SettingsPage.Home -> { { HomePreview(wallpaper, powerSave, s, iconSpec, layout, apps.orEmpty(), dockApps) } }
-                SettingsPage.Dock -> { { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withCommon(s.glassKind, s.glassStrength), isDock = true, iconSpec = iconSpec, apps = dockApps) } }
+                SettingsPage.Dock -> { { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withCommon(s.glassKind, s.commonStrength), isDock = true, iconSpec = iconSpec, apps = dockApps) } }
                 // フォントは上に検索欄を固定する（項目だけがスクロールする）
                 SettingsPage.Fonts -> { {
                     SearchField(
@@ -343,7 +343,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         hint = stringResource(R.string.font_search_hint),
                     )
                 } }
-                SettingsPage.Drawer -> { { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface.withCommon(s.glassKind, s.glassStrength), isDock = false, iconSpec = iconSpec, apps = previewApps) } }
+                SettingsPage.Drawer -> { { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface.withCommon(s.glassKind, s.commonStrength), isDock = false, iconSpec = iconSpec, apps = previewApps) } }
                 else -> null
             }
             Column(
@@ -431,7 +431,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             s.glassKind,
                         ) { commit(s.copy(glassKind = it)) }
                     }
-                    item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit() }) }
+                    item { StepSlider(stringResource(R.string.glass_strength), s.commonStrength, LauncherSettings.STRENGTH, 1, { preview(if (s.glassKind == GlassKind.Glass) s.copy(glassStrength = it) else s.copy(blurKindStrength = it)) }, { commit() }) }
                     // 不透明度（今の種類の値。ガラスとぼかしで別に覚える。マスター指定 2026-12-18）
                     item {
                         val value = s.commonOpacity
@@ -696,7 +696,7 @@ private fun SurfacePreview(
 ) {
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -705,7 +705,7 @@ private fun SurfacePreview(
                 .clip(shape),
         ) {
             // アプリ一覧は、開いたときの後ろの壁紙のぼけ（OS のぼかし）を見せる
-            WallpaperStandIn(wallpaper, haze, blur = if (isDock) 0.dp else drawerBackdropRadius(settings.glassStrength) * PREVIEW_SCALE)
+            WallpaperStandIn(wallpaper, haze, blur = if (isDock) 0.dp else drawerBackdropRadius(settings.commonStrength) * PREVIEW_SCALE)
             val corner = if (isDock) style.cornerDp.dp else DRAWER_CORNER
             if (isDock) {
                 // ホームのドックと同じ決め方: 数で割った幅に入る大きさを上限に、アイコンの大きさを掛ける
@@ -1471,7 +1471,7 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
     val label = labelStyle(settings.home, shadow = true)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -1557,14 +1557,14 @@ private fun HomePreview(
 ) {
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    val dock = settings.dockSurface.withCommon(settings.glassKind, settings.glassStrength)
+    val dock = settings.dockSurface.withCommon(settings.glassKind, settings.commonStrength)
     // 1 ページ目のアプリを先に、足りなければほかのアプリで埋める
     val homeApps = remember(layout, apps, settings.columns) {
         val onHome = layout?.pages?.firstOrNull()?.items.orEmpty().filterIsInstance<AppItem>()
             .mapNotNull { item -> apps.firstOrNull { it.component.packageName == item.app.packageName && it.component.className == item.app.className } }
         (onHome + apps).distinctBy { it.component }.take(settings.columns * HOME_PREVIEW_APP_ROWS)
     }
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)

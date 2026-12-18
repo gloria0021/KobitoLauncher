@@ -158,7 +158,10 @@ data class LauncherSettings(
     val customSeedArgb: Int? = null,
     val glassKind: GlassKind = GlassKind.Glass,
     /** 透過効果の強さ（0〜10）。全部の面（ドック・アプリ一覧を含む）で共通（マスター指定 2026-12-18）。 */
-    val glassStrength: Int = 6,
+    /** ガラスの強さ（0〜10。既定 8。マスター指定 2026-12-18）。 */
+    val glassStrength: Int = DEFAULT_GLASS_KIND_STRENGTH,
+    /** ぼかしの強さ（0〜10。既定 5。種類ごとに覚える。マスター指定 2026-12-18）。 */
+    val blurKindStrength: Int = DEFAULT_BLUR_KIND_STRENGTH,
     /**
      * 使っていない（種類ごとに固定。Glass.kt の fixedCommonOpacity）。古い保存を読めるように残す。
      * 共通の面（検索のピル・メニュー・フォルダ・シート）の不透明度（%）。メニューの値で、ほかの面は決めた比のまま一緒に変わる
@@ -210,13 +213,19 @@ data class LauncherSettings(
         val OPACITY = 0..100
         const val DEFAULT_GLASS_OPACITY = 80
         /** 種類ごとの不透明度の既定（今まで固定にしていた値）。 */
-        const val DEFAULT_GLASS_KIND_OPACITY = 30
-        const val DEFAULT_BLUR_KIND_OPACITY = 60
+        const val DEFAULT_GLASS_KIND_OPACITY = 10
+        const val DEFAULT_BLUR_KIND_OPACITY = 30
+        /** 種類ごとの強さの既定（マスター指定 2026-12-18: ガラス 8・10%、ぼかし 5・30%）。 */
+        const val DEFAULT_GLASS_KIND_STRENGTH = 8
+        const val DEFAULT_BLUR_KIND_STRENGTH = 5
         val WALLPAPER_DIM = 0..60
         val WALLPAPER_BLUR = 0..10
     }
 
     /** 範囲の外の値（古いバックアップなど）を丸める。 */
+    /** 今の種類の透過効果の強さ（0〜10）。 */
+    val commonStrength: Int get() = if (glassKind == GlassKind.Glass) glassStrength else blurKindStrength
+
     /** 今の種類の透過効果の不透明度（%）。 */
     val commonOpacity: Int get() = if (glassKind == GlassKind.Glass) glassKindOpacity else blurKindOpacity
 
@@ -225,6 +234,7 @@ data class LauncherSettings(
 
     fun sanitized(): LauncherSettings = copy(
         glassStrength = glassStrength.coerceIn(STRENGTH),
+        blurKindStrength = blurKindStrength.coerceIn(STRENGTH),
         glassOpacity = glassOpacity.coerceIn(OPACITY),
         glassKindOpacity = glassKindOpacity.coerceIn(OPACITY),
         blurKindOpacity = blurKindOpacity.coerceIn(OPACITY),

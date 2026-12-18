@@ -219,7 +219,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     geometry.cols = settings.columns
     geometry.rows = settings.rows
     geometry.dockSize = settings.dockSize
-    val iconSpec = rememberIconSpec(settings.iconShape, settings.effectiveIconStyle)
+    // 透過効果のアイコンの印の明暗は、ページ全体の壁紙の主な色で決める
+    val iconWallpaper = (state.wallpaperLook?.primary ?: state.wallpaperBottom)?.let { androidx.compose.ui.graphics.Color(it) }
+    val iconSpec = rememberIconSpec(settings.iconShape, settings.effectiveIconStyle, iconWallpaper)
     val flingPx = with(density) { FLING_VELOCITY_DP.dp.toPx() }
 
     val pageCount = remember { mutableIntStateOf(1) }
@@ -337,7 +339,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     }
 
     val wallpaperImage = state.wallpaperImage
-    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.glassStrength, opacity = settings.commonOpacity, wallpaper = wallpaperImage != null)
+    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaperImage != null)
     val wallpaperPicker = rememberWallpaperPicker()
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
@@ -348,7 +350,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val windowBlur = rememberCrossWindowBlurEnabled()
     WindowBehindBlur(
         base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
-        max = drawerBackdropRadius(settings.glassStrength),
+        max = drawerBackdropRadius(settings.commonStrength),
         enabled = windowBlur && wallpaperImage == null,
         depth = { maxOf(drawer.progress.value, windowDepth.value()) },
     )
@@ -637,7 +639,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
                 if (settings.showSearchPill) {
                     Spacer(Modifier.height(Dimens.searchPillToDock))
-                    SearchPill(spec = settings.dockSurface.withCommon(settings.glassKind, settings.glassStrength).toSpec(), onClick = { drawer.open(focus = true) }, modifier = Modifier.padding(horizontal = Dimens.screenHorizontal))
+                    SearchPill(spec = settings.dockSurface.withCommon(settings.glassKind, settings.commonStrength).toSpec(), onClick = { drawer.open(focus = true) }, modifier = Modifier.padding(horizontal = Dimens.screenHorizontal))
                 }
                 Spacer(Modifier.height(Spacing.s))
             }
@@ -945,7 +947,7 @@ private fun Dock(
             .padding(horizontal = Dimens.screenHorizontal)
             .fillMaxWidth()
             .height(height)
-            .glassSurface(s.dockSurface.withCommon(s.glassKind, s.glassStrength).toSpec(), shape)
+            .glassSurface(s.dockSurface.withCommon(s.glassKind, s.commonStrength).toSpec(), shape)
             .onGloballyPositioned { onGeometry(it.boundsInRoot()) },
         verticalAlignment = Alignment.CenterVertically,
     ) {

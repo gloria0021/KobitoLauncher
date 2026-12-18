@@ -89,19 +89,26 @@ import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** 壁紙の明るさがこれより低ければ、透過効果の印を明るい色にする。 */
+private const val GLYPH_WALLPAPER_SPLIT = 0.4f
+
 /** 絵は一番大きい設定（130%）の大きさで 1 回だけ描き、表示の大きさは縮めて合わせる。 */
 private val ICON_RENDER_SIZE = Dimens.iconBase * 1.3f
 
 @Composable
-fun rememberIconSpec(shape: IconShape, style: IconStyle): IconSpec {
+fun rememberIconSpec(shape: IconShape, style: IconStyle, wallpaper: androidx.compose.ui.graphics.Color? = null): IconSpec {
     val px = with(LocalDensity.current) { ICON_RENDER_SIZE.roundToPx() }
     // テーマアイコンの色は Pixel のホームに合わせる（ライト: 淡い面に灰色の線、ダーク: 暗い面にテーマの淡い色の線）
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
     val bg = colors.surfaceContainerHighest.toArgb()
-    // 透過効果のアイコンの印: ガラスの台の上で読める色（ダークは明るい面の文字の色、ライトは濃い文字の色）
+    // 透過効果のアイコンの印: 台は壁紙を映すので、テーマの明暗ではなく後ろの壁紙の明るさで明暗を選ぶ
+    // （ライトで暗い壁紙のとき、濃い印が沈んだ。マスター指摘 2026-12-18）。色はテーマの文字の色とその反転
+    val lightGlyph = if (dark) colors.onSurface else colors.inverseOnSurface
+    val darkGlyph = if (dark) colors.inverseOnSurface else colors.onSurface
+    val behindDark = wallpaper?.let { it.luminance() < GLYPH_WALLPAPER_SPLIT } ?: dark
     val fg = when (style) {
-        IconStyle.Glass -> colors.onSurface.toArgb()
+        IconStyle.Glass -> (if (behindDark) lightGlyph else darkGlyph).toArgb()
         else -> (if (dark) colors.primary else colors.onSurfaceVariant).toArgb()
     }
     val themed = style == IconStyle.Minimal

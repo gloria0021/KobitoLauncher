@@ -275,7 +275,7 @@ fun AppDrawerSheet(
     // 面の透過効果は中身と別の層に置く（スクロールのたびに透過効果を描き直さない）。
     // ランチャーで選んだ壁紙を描けていないときは面を描かず、後ろの壁紙を開く割合で OS がぼかす（WindowBehindBlur）。
     // ぼかしのときは後ろの壁紙がもうぼけている（WallpaperDepthLayer）ので、面では何もしない
-    val surface = settings.drawerSurface.withCommon(settings.glassKind, settings.glassStrength)
+    val surface = settings.drawerSurface.withCommon(settings.glassKind, settings.commonStrength)
     if (state.wallpaperImage != null && surface.kind != SurfaceKind.Blur) {
         Box(modifier.fillMaxSize().glassSurface(surface.toDrawerSpec(), RoundedCornerShape(topStart = DRAWER_CORNER, topEnd = DRAWER_CORNER)))
     }
