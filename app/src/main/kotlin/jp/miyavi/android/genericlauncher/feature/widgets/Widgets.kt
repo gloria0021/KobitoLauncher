@@ -74,7 +74,8 @@ fun WidgetFrame(
                     Modifier
                         .offset { IntOffset(bg.left.toInt(), bg.top.toInt()) }
                         .size(bg.width().toDp(), bg.height().toDp())
-                        .glassSurface(commonSpec(CommonOpacity.widgetPlate, GlassSource.WallpaperOnly, fixed = true), shape),
+                        // メニューと同じ作り（壁紙だけを映し、メニューと同じ濃さの色味。マスター評価 2026-12-18「メニューのガラスは 120 点」）
+                        .glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape),
                 )
             }
         }
