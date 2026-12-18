@@ -251,15 +251,17 @@ fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp
     val flapShape = RoundedCornerShape(size * SmallFolderRatio.FLAP_CORNER)
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Box(Modifier.size(size, h)) {
-            Box(Modifier.matchParentSize().background(colors.back, back))
+            // 後ろの板は上の肩の部分だけ。前の板の下へ入る所は薄れて消える（下や横から覗かない。マスター指摘 2026-12-18）
+            val topH = h - flapH
+            val stripH = topH + size * SmallFolderRatio.FLAP_CORNER
+            Box(Modifier.fillMaxWidth().height(stripH).background(backStrip(colors.back, topH / stripH), back))
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(flapH)
                     .align(Alignment.BottomCenter)
                     // 前の板は壁紙を映すガラス（ほかの面と同じ透過効果。マスター指摘 2026-12-18）
-                    .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape)
-                    .border(FolderDimens.rimWidth, Brush.verticalGradient(listOf(colors.rim, colors.rim.copy(alpha = 0f))), flapShape),
+                    .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -317,13 +319,14 @@ fun LargeFolder(
             },
     ) {
         // 後ろの板（左の肩だけ少し持ち上がる。案 B）と、少し下げて重ねた前の板。名前と件数は前の板の左上に小さく
-        Box(Modifier.matchParentSize().background(colors.back, back))
+        // 後ろの板は上の肩の部分だけ（前の板の下で薄れて消える。下や横から覗かない）
+        val stripH = FolderDimens.flapTop + FolderDimens.flapCorner
+        Box(Modifier.fillMaxWidth().height(stripH).background(backStrip(colors.back, FolderDimens.flapTop / stripH), back))
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(top = FolderDimens.flapTop)
                 .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape)
-                .border(FolderDimens.rimWidth, Brush.verticalGradient(listOf(colors.rim, colors.rim.copy(alpha = 0f))), flapShape)
                 .padding(FolderDimens.flapPadding),
         ) {
             Row(
@@ -443,3 +446,7 @@ fun LauncherSettings.homeAppearance() = home
 
 /** アプリのアイコンの絵のキャッシュの鍵（版が変われば変わる）。 */
 fun appIconKey(entry: AppEntry): String = "${entry.componentKey()}@${entry.versionStamp}"
+
+/** 後ろの板の色: 上から [solidUntil]（割合）までは色のまま、そこから下は消える。 */
+private fun backStrip(color: androidx.compose.ui.graphics.Color, solidUntil: Float): Brush =
+    Brush.verticalGradient(0f to color, solidUntil.coerceIn(0f, 1f) to color, 1f to color.copy(alpha = 0f))

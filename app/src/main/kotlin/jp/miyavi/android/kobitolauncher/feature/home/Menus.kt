@@ -119,7 +119,10 @@ fun GlassMenu(
                     }
                     val quickRow: @Composable () -> Unit = {
                         if (quickActions.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) { quickActions.forEach { QuickButton(it) } }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) {
+                                // 名前の長いほうを少し広く（「ランチャー設定」が 1 行に入るように）
+                                quickActions.forEach { QuickButton(it, Modifier.weight(if ((it.shortLabel ?: it.label).length > QUICK_LONG_LABEL) QUICK_LONG_WEIGHT else 1f)) }
+                            }
                         }
                     }
                     val shortcutCard: @Composable () -> Unit = {
@@ -215,41 +218,25 @@ private fun AnchoredLayout(anchor: Rect, onPlaced: (Boolean) -> Unit, content: @
 }
 
 /**
- * 丸いボタンと、その下の短い名前（マスター指定 2026-12-18）。面はメニューと同じ透過効果。名前は壁紙の上に直接載るので、
- * ホームの名前と同じく白に弱い影。
+ * メニューの一番下に並ぶ横長のピル（案 A。マスター選択 2026-12-18。モック kobitolauncher-quick-labels）。印と短い名前を
+ * 面の中に入れるので、どの壁紙の上でも読める。面はメニューと同じ透過効果。
  */
 @Composable
-private fun QuickButton(action: MenuAction) {
+private fun QuickButton(action: MenuAction, modifier: Modifier = Modifier) {
     val text = action.shortLabel ?: action.label
-    Column(
-        Modifier
-            .width(QUICK_WIDTH)
-            .clip(RoundedCornerShape(QUICK_CORNER))
+    Row(
+        modifier
+            .heightIn(min = QUICK_HEIGHT)
+            .glassSurface(menuSpec(), CircleShape)
+            .clip(CircleShape)
             .clickable(onClickLabel = action.label, role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
-            .semantics(mergeDescendants = true) { contentDescription = action.label },
-        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            .semantics(mergeDescendants = true) { contentDescription = action.label }
+            .padding(horizontal = Spacing.m),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s, androidx.compose.ui.Alignment.CenterHorizontally),
     ) {
-        Box(
-            Modifier.size(MENU_ROW_HEIGHT).glassSurface(menuSpec(), CircleShape),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-        ) {
-            Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(20.dp))
-        }
-        Text(
-            text,
-            style = MaterialTheme.typography.labelSmall.copy(
-                shadow = androidx.compose.ui.graphics.Shadow(
-                    MaterialTheme.colorScheme.scrim.copy(alpha = jp.miyavi.android.kobitolauncher.core.designsystem.LabelShadow.ALPHA),
-                    jp.miyavi.android.kobitolauncher.core.designsystem.LabelShadow.offset,
-                    jp.miyavi.android.kobitolauncher.core.designsystem.LabelShadow.BLUR,
-                ),
-            ),
-            color = jp.miyavi.android.kobitolauncher.core.designsystem.OnWallpaper,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(top = Spacing.xs),
-        )
+        Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -332,10 +319,12 @@ private val MENU_CORNER = 28.dp
 private val MENU_CARD_GAP = 4.dp
 private val MENU_ROW_HEIGHT = 52.dp
 /** 丸いボタンどうしの間。 */
-private val QUICK_GAP = 4.dp
-/** 丸いボタンと名前の幅（名前が入る幅）と、押した反応の角丸。 */
-private val QUICK_WIDTH = 76.dp
-private val QUICK_CORNER = 16.dp
+private val QUICK_GAP = 6.dp
+/** ピルの高さ（押せる所 48dp 以上）。 */
+private val QUICK_HEIGHT = 48.dp
+/** 名前がこの文字数より長いピルは、幅を [QUICK_LONG_WEIGHT] 倍に。 */
+private const val QUICK_LONG_LABEL = 4
+private const val QUICK_LONG_WEIGHT = 1.35f
 /** これより多いショートカットは畳む。 */
 private const val COLLAPSE_SHORTCUTS_OVER = 3
 
