@@ -25,15 +25,18 @@ val GoogleFontProvider = GoogleFont.Provider(
 data class FontChoice(val name: String, val japanese: Boolean)
 
 val FontCatalog: List<FontChoice> = listOf(
-    // 日本語（ゴシック・丸ゴシック）
-    "Noto Sans JP", "M PLUS 1p", "M PLUS 1", "M PLUS 2", "M PLUS Rounded 1c", "Zen Maru Gothic", "Zen Kaku Gothic New",
-    "Zen Kaku Gothic Antique", "BIZ UDPGothic", "BIZ UDGothic", "IBM Plex Sans JP", "Murecho", "Sawarabi Gothic", "Kosugi",
-    "Kosugi Maru", "Kiwi Maru", "Mochiy Pop One", "Mochiy Pop P One", "Hachi Maru Pop", "Dela Gothic One", "DotGothic16",
-    "RocknRoll One", "Reggae One", "Stick", "Train One", "Rampart One", "Potta One",
-    // 日本語（明朝・手書き）
-    "Noto Serif JP", "Shippori Mincho", "Shippori Mincho B1", "Zen Old Mincho", "BIZ UDPMincho", "Sawarabi Mincho",
-    "Kaisei Opti", "Kaisei Decol", "Kaisei Tokumin", "Kaisei HarunoUmi", "Zen Antique", "Zen Antique Soft", "Shippori Antique",
-    "Klee One", "Zen Kurenaido", "Yomogi", "Yusei Magic", "Yuji Syuku", "Yuji Boku", "Yuji Mai",
+    // 日本語（Google Fonts の日本語のフォント全部。よく使う読みやすいものを先に、あとは名前の順。2026-12-18 時点）
+    "LINE Seed JP", "Noto Sans JP", "M PLUS Rounded 1c", "Zen Maru Gothic", "Zen Kaku Gothic New", "BIZ UDPGothic",
+    "IBM Plex Sans JP", "M PLUS 2", "Murecho", "Kiwi Maru", "Klee One", "Noto Serif JP", "Shippori Mincho",
+    "Aoboshi One", "BIZ UDGothic", "BIZ UDMincho", "BIZ UDPMincho", "Cherry Bomb One", "Chokokutai", "Darumadrop One",
+    "Dela Gothic One", "DotGothic16", "Hachi Maru Pop", "Hina Mincho", "Kaisei Decol", "Kaisei HarunoUmi",
+    "Kaisei Opti", "Kaisei Tokumin", "Kapakana", "Kosugi", "Kosugi Maru", "M PLUS 1", "M PLUS 1 Code", "M PLUS 1p",
+    "M PLUS U", "Mochiy Pop One", "Mochiy Pop P One", "Monomaniac One", "New Tegomin", "Palette Mosaic", "Potta One",
+    "Rampart One", "Reggae One", "Rock 3D", "RocknRoll One", "Sawarabi Gothic", "Sawarabi Mincho", "Shippori Antique",
+    "Shippori Antique B1", "Shippori Mincho B1", "Shizuru", "Slackside One", "Stick", "Train One", "Tsukimi Rounded",
+    "WDXL Lubrifont JP N", "Yomogi", "Yuji Boku", "Yuji Hentaigana Akari", "Yuji Hentaigana Akebono", "Yuji Mai",
+    "Yuji Syuku", "Yusei Magic", "Zen Antique", "Zen Antique Soft", "Zen Kaku Gothic Antique", "Zen Kurenaido",
+    "Zen Old Mincho",
 ).map { FontChoice(it, japanese = true) } + listOf(
     // 英字だけ
     "Roboto", "Roboto Flex", "Inter", "Figtree", "Outfit", "Manrope", "Plus Jakarta Sans", "DM Sans", "Lexend", "Rubik",
