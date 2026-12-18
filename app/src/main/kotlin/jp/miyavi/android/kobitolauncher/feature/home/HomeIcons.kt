@@ -38,6 +38,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.material3.LocalContentColor
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Size
@@ -341,20 +346,27 @@ fun LargeFolder(
         // 後ろの板（左の肩だけ少し持ち上がる。案 B）と、少し下げて重ねた前の板。名前と件数は前の板の左上に小さく
         // 後ろの板は上の肩の部分だけ（前の板の下で薄れて消える。下や横から覗かない）
         Box(Modifier.matchParentSize().background(backStrip(colors.back, FolderDimens.flapTop, FolderDimens.flapTop * BACK_FADE_RATIO), back))
+        val flapSpec = commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly)
+        val nameBand = rememberGlassBand()
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(top = FolderDimens.flapTop)
-                .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape)
+                .glassSurface(flapSpec, flapShape)
                 .padding(FolderDimens.flapPadding),
         ) {
             Row(
-                Modifier.height(FolderDimens.nameHeight).padding(horizontal = FolderDimens.namePadding),
+                Modifier.height(FolderDimens.nameHeight).padding(horizontal = FolderDimens.namePadding).glassBand(nameBand),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(name, style = nameStyle, color = colors.onBack.copy(alpha = FolderDimens.NAME_ALPHA), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Spacer(Modifier.width(FolderDimens.nameGap))
-                Text(folder.contents.size.toString(), style = nameStyle, color = colors.onBack.copy(alpha = FolderDimens.COUNT_ALPHA), maxLines = 1)
+                // 名前の明暗は、前の板の後ろに実際に見える色で決める（ライトで暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）
+                GlassInk(flapSpec, nameBand) {
+                    val ink = LocalContentColor.current
+                    val style = nameStyle.onGlass()
+                    Text(name, style = style, color = ink.copy(alpha = FolderDimens.NAME_ALPHA), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(FolderDimens.nameGap))
+                    Text(folder.contents.size.toString(), style = style, color = ink.copy(alpha = FolderDimens.COUNT_ALPHA), maxLines = 1)
+                }
             }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // 区画は正方形で真ん中に寄せる（アイコンの間と縁までの間を縦横ともそろえる）

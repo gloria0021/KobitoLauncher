@@ -54,6 +54,8 @@ data class HomeUiState(
     val wallpaperDepth: ImageBitmap? = null,
     /** ランチャーで選んだ壁紙の一番下あたり（検索のピルの後ろ）の色。 */
     val wallpaperBottom: Int? = null,
+    /** ランチャーで選んだ壁紙の、上から下への色の帯（透過効果の面の上の文字の明暗を決める）。 */
+    val wallpaperBands: jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands? = null,
     /** 壁紙の主な色（許可は要らない）。 */
     val wallpaperLook: jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperLook? = null,
     val powerSave: Boolean = false,
@@ -102,6 +104,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** 壁紙の上から下への色の帯（1 回だけ数える）。 */
+    private val wallpaperBands = blurredWallpaper.map { image ->
+        image?.let { jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands.of(it.asAndroidBitmap()) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** アプリの索引と一覧。アプリか非表示が変わったときだけ、画面の処理の外で作る（通知の件数の変化では作り直さない）。 */
     private class AppIndex(val byComponent: Map<String, AppEntry>, val drawer: List<AppEntry>, val all: List<AppEntry>, val hidden: Set<String>, val loaded: Boolean)
 
@@ -130,8 +137,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             s.copy(wallpaper = wp, wallpaperImage = img, wallpaperDepth = depth, powerSave = ps)
         },
         wallpaperBottom,
+        wallpaperBands,
         app.wallpaper.look,
-    ) { s, bottom, look -> s.copy(wallpaperBottom = bottom, wallpaperLook = look) }
+    ) { s, bottom, bands, look -> s.copy(wallpaperBottom = bottom, wallpaperBands = bands, wallpaperLook = look) }
         // ホームが見えている間だけ作る（ほかのアプリを使っている間に、通知やショートカットの変化で作り直し続けていた。コードレビュー 2026-12-19）。
         // 壁紙の絵は上で覚えているので、戻ったときに作り直すのは軽いものだけ
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_KEEP_MS), HomeUiState())

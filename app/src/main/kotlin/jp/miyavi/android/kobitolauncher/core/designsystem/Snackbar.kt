@@ -27,24 +27,29 @@ private val SNACKBAR_MAX_WIDTH = 560.dp
 @Composable
 fun LauncherSnackbarHost(host: SnackbarHostState, modifier: Modifier = Modifier) {
     SnackbarHost(host, modifier) { data ->
+        val spec = menuSpec()
+        val band = rememberGlassBand()
         Row(
             modifier = Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
                 .widthIn(max = SNACKBAR_MAX_WIDTH)
-                .glassSurface(menuSpec(), CircleShape)
+                .glassSurface(spec, CircleShape)
+                .glassBand(band)
                 .heightIn(min = Dimens.minTouchTarget)
                 .padding(start = Spacing.xl, end = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start,
         ) {
-            Text(
-                data.visuals.message,
-                modifier = Modifier.weight(1f, fill = false).padding(vertical = Spacing.m),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            val action = data.visuals.actionLabel
-            if (action != null) TextButton(onClick = data::performAction) { Text(action) } else Spacer(Modifier.width(Spacing.m))
+            GlassInk(spec, band) {
+                Text(
+                    data.visuals.message,
+                    modifier = Modifier.weight(1f, fill = false).padding(vertical = Spacing.m),
+                    style = MaterialTheme.typography.bodyMedium.onGlass(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val action = data.visuals.actionLabel
+                if (action != null) TextButton(onClick = data::performAction) { Text(action) } else Spacer(Modifier.width(Spacing.m))
+            }
         }
     }
 }

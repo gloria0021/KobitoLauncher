@@ -1,0 +1,51 @@
+package jp.miyavi.android.kobitolauncher
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands
+import jp.miyavi.android.kobitolauncher.core.designsystem.shouldInvertInk
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** 透過効果の面の上の文字の明暗（マスター指摘 2026-12-19: ライトで暗い壁紙の上のメニューが沈んだ）。 */
+@RunWith(RobolectricTestRunner::class)
+class GlassInkTest {
+    // ライトのテーマの文字の色とその反転、ライトの色味（薄いガラス）
+    private val ink = Color(0xFF1B1C17)
+    private val inverse = Color(0xFFF2F1E9)
+    private val lightTint = Color(0xFFFBFAF2).copy(alpha = 0.1f)
+
+    @Test
+    fun lightThemeOnDarkWallpaperTurnsInkLight() {
+        val darkHills = Color(0xFF34371F)
+        assertTrue(shouldInvertInk(ink, inverse, lightTint.compositeOver(darkHills)))
+    }
+
+    @Test
+    fun lightThemeOnLightWallpaperKeepsThemeInk() {
+        val sky = Color(0xFFC9C6A8)
+        assertFalse(shouldInvertInk(ink, inverse, lightTint.compositeOver(sky)))
+    }
+
+    @Test
+    fun thickLightSurfaceKeepsThemeInkEvenOnDarkWallpaper() {
+        val darkHills = Color(0xFF34371F)
+        val thick = Color(0xFFFBFAF2).copy(alpha = 0.9f)
+        assertFalse(shouldInvertInk(ink, inverse, thick.compositeOver(darkHills)))
+    }
+
+    @Test
+    fun bandsFollowTheHeightOnScreen() {
+        // 上半分が明るく、下半分が暗い壁紙
+        val bmp = Bitmap.createBitmap(40, 200, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 200) for (x in 0 until 40) bmp.setPixel(x, y, if (y < 100) 0xFFE0E0D0.toInt() else 0xFF202010.toInt())
+        val bands = WallpaperBands.of(bmp)
+        assertTrue(bands.average(0f, 0.3f).luminance() > 0.5f)
+        assertTrue(bands.average(0.7f, 1f).luminance() < 0.1f)
+    }
+}

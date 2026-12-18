@@ -44,6 +44,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
@@ -111,14 +114,19 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
         label = "dragActionBar",
     ) {
         Box(Modifier.fillMaxWidth().padding(top = TOOLBAR_TOP), contentAlignment = Alignment.TopCenter) {
+            val barSpec = menuSpec()
+            val band = rememberGlassBand()
             Row(
                 Modifier
-                    .glassSurface(menuSpec(), RoundedCornerShape(OUTER_CORNER + TOOLBAR_PADDING))
+                    .glassSurface(barSpec, RoundedCornerShape(OUTER_CORNER + TOOLBAR_PADDING))
+                    .glassBand(band)
                     .padding(TOOLBAR_PADDING)
                     .animateContentSize(motion.defaultSpatialSpec()),
                 horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // 印の明暗は、面の後ろに実際に見える色で決める（マスター指摘 2026-12-19）
+                GlassInk(barSpec, band) {
                 actions.forEachIndexed { index, action ->
                     ToolbarSlot(
                         action = action,
@@ -134,6 +142,7 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
                             drag.geometry.actionTargets = drag.geometry.actionTargets + (action to hit)
                         },
                     )
+                }
                 }
             }
         }

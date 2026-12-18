@@ -68,6 +68,10 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.commonSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import jp.miyavi.android.kobitolauncher.core.designsystem.menuSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.withToggleHaptics
 import jp.miyavi.android.kobitolauncher.core.icons.IconSpec
@@ -160,13 +164,17 @@ fun GlassMenu(
 
 @Composable
 internal fun MenuCard(shape: RoundedCornerShape, content: @Composable () -> Unit) {
+    // 文字と印の明暗は、面の後ろに実際に見える色で決める（ライトで暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）
+    val spec = menuSpec()
+    val band = rememberGlassBand()
     Column(
         Modifier
             .fillMaxWidth()
-            .glassSurface(menuSpec(), shape)
+            .glassSurface(spec, shape)
+            .glassBand(band)
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(vertical = Spacing.xs),
-    ) { content() }
+    ) { GlassInk(spec, band) { content() } }
 }
 
 @Composable
@@ -240,10 +248,13 @@ private fun AnchoredLayout(anchor: Rect, onPlaced: (Boolean) -> Unit, content: @
 @Composable
 private fun QuickButton(action: MenuAction, modifier: Modifier = Modifier) {
     val text = action.shortLabel ?: action.label
+    val spec = menuSpec()
+    val band = rememberGlassBand()
     Row(
         modifier
             .heightIn(min = QUICK_HEIGHT)
-            .glassSurface(menuSpec(), CircleShape)
+            .glassSurface(spec, CircleShape)
+            .glassBand(band)
             .clip(CircleShape)
             .clickable(onClickLabel = action.label, role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
             .semantics(mergeDescendants = true) { contentDescription = action.label }
@@ -251,8 +262,10 @@ private fun QuickButton(action: MenuAction, modifier: Modifier = Modifier) {
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s, androidx.compose.ui.Alignment.CenterHorizontally),
     ) {
-        Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(18.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        GlassInk(spec, band) {
+            Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge.onGlass(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -346,7 +359,7 @@ fun rememberMenuVisibility(key: Any?, onGone: () -> Unit): MutableTransitionStat
 
 private val MENU_WIDTH = 232.dp
 /** メニューの文字（14sp。Pixel のランチャーのメニューと同じ大きさ。マスター指摘 2026-12-18: 16sp は大きい）。 */
-private val MenuTextStyle @Composable get() = MaterialTheme.typography.bodyMedium
+private val MenuTextStyle @Composable get() = MaterialTheme.typography.bodyMedium.onGlass()
 
 /** 面の角丸・面どうしの間・行の高さ（Pixel のメニューに合わせる）。 */
 private val MENU_CORNER = 28.dp
@@ -377,7 +390,6 @@ fun FolderMenuCards(
     onSize: (Boolean) -> Unit,
 ) {
     val shape = RoundedCornerShape(MENU_CORNER)
-    val colors = MaterialTheme.colorScheme
     var editing by remember { mutableStateOf(false) }
     var text by remember(name) { mutableStateOf(name) }
     val latestText = androidx.compose.runtime.rememberUpdatedState(text)
@@ -388,6 +400,8 @@ fun FolderMenuCards(
     }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     MenuCard(shape) {
+        // 色は面の中で読む（面の後ろが暗いと明暗の役割が反転する）
+        val colors = MaterialTheme.colorScheme
         if (!editing) {
             ActionRow(MenuAction(R.drawable.ic_huge_edit, stringResource(R.string.folder_rename)) { editing = true })
         } else {
@@ -434,6 +448,7 @@ fun FolderMenuCards(
     }
     if (showSize) {
         MenuCard(shape) {
+            val colors = MaterialTheme.colorScheme
             Text(
                 stringResource(R.string.folder_size),
                 style = MaterialTheme.typography.labelMedium,

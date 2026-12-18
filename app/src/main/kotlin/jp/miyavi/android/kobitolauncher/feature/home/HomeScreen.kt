@@ -98,6 +98,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.withCommon
 import jp.miyavi.android.kobitolauncher.core.designsystem.HAZE_KEY_PAGE
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperBackdrop
 import jp.miyavi.android.kobitolauncher.core.designsystem.effectiveColor
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
 import androidx.compose.ui.graphics.compositeOver
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_FLIGHT_LEAD_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_FLIGHT_DAMPING
@@ -526,7 +527,17 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             if (dim > 0f) scrimColor.copy(alpha = dim).compositeOver(c) else c
         }
     }
-    CompositionLocalProvider(LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop) {
+    // 透過効果の面の上の文字の明暗を決める、その高さの壁紙の色（ランチャーで選んだ壁紙なら帯、無ければ主な色）
+    val wallpaperTone = remember(state.wallpaperBands, state.wallpaperLook, dim, scrimColor) {
+        val bands = state.wallpaperBands
+        val flat = state.wallpaperLook?.primary?.let { androidx.compose.ui.graphics.Color(it) }
+        if (bands == null && flat == null) null
+        else jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { top, bottom ->
+            val c = bands?.average(top, bottom) ?: flat!!
+            if (dim > 0f) scrimColor.copy(alpha = dim).compositeOver(c) else c
+        }
+    }
+    CompositionLocalProvider(LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides wallpaperTone) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -1118,15 +1129,18 @@ private fun SearchPill(spec: SurfaceSpec, onClick: () -> Unit, modifier: Modifie
 @Composable
 private fun DefaultHomeBanner(onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
+    val spec = menuSpec()
+    val band = jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand()
     Row(
         Modifier
             .padding(horizontal = Dimens.screenHorizontal, vertical = Spacing.s)
             .fillMaxWidth()
-            .glassSurface(menuSpec(), shape)
+            .glassSurface(spec, shape)
+            .glassBand(band)
             .padding(start = Spacing.l),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk(spec, band) {
             Text(stringResource(R.string.default_home_title), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = onClick) { Text(stringResource(R.string.default_home_action)) }
         }

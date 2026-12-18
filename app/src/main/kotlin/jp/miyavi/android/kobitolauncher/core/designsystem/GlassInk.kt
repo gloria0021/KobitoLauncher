@@ -1,0 +1,171 @@
+package jp.miyavi.android.kobitolauncher.core.designsystem
+
+import android.graphics.Bitmap
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextStyle
+import androidx.core.graphics.ColorUtils
+
+/**
+ * 透過効果の面の上の文字と印の色（マスター指摘 2026-12-19: ライトで暗い壁紙の上のメニュー・バブル・フォルダの名前が沈んだ）。
+ * 面は薄いので、後ろに実際に見える色（面の色味を、その高さの壁紙の色に重ねた色）で、テーマの文字の色とその反転の
+ * 読める方を選ぶ。テーマの明暗では決めない（検索欄の G と同じ考え方）。
+ */
+
+/** 壁紙の上から下への色の帯（各帯は横いっぱいの平均）。ランチャーで選んだ壁紙から 1 回だけ作る。 */
+@Immutable
+class WallpaperBands(private val colors: IntArray) {
+    /** 画面の高さに対する割合 [top]〜[bottom] の平均の色（壁紙は画面の高さいっぱいに描く）。 */
+    fun average(top: Float, bottom: Float): Color {
+        val n = colors.size
+        val from = (top.coerceIn(0f, 1f) * n).toInt().coerceIn(0, n - 1)
+        val to = (bottom.coerceIn(0f, 1f) * n).toInt().coerceIn(from, n - 1)
+        var r = 0f
+        var g = 0f
+        var b = 0f
+        for (i in from..to) {
+            val c = colors[i]
+            r += android.graphics.Color.red(c)
+            g += android.graphics.Color.green(c)
+            b += android.graphics.Color.blue(c)
+        }
+        val k = (to - from + 1) * 255f
+        return Color(r / k, g / k, b / k)
+    }
+
+    companion object {
+        const val COUNT = 24
+        private const val SAMPLE_WIDTH = 16
+
+        /** 小さく縮めてから帯ごとに平均する（一気に 1 画素へ縮めると、数か所しか拾わない）。 */
+        fun of(bitmap: Bitmap): WallpaperBands {
+            val rowsPerBand = 4
+            val small = Bitmap.createScaledBitmap(bitmap, SAMPLE_WIDTH, COUNT * rowsPerBand, true)
+            val px = IntArray(SAMPLE_WIDTH * COUNT * rowsPerBand)
+            small.getPixels(px, 0, SAMPLE_WIDTH, 0, 0, SAMPLE_WIDTH, COUNT * rowsPerBand)
+            if (small !== bitmap) small.recycle()
+            val out = IntArray(COUNT) { band ->
+                var r = 0
+                var g = 0
+                var b = 0
+                val start = band * rowsPerBand * SAMPLE_WIDTH
+                val count = rowsPerBand * SAMPLE_WIDTH
+                for (i in start until start + count) {
+                    r += android.graphics.Color.red(px[i])
+                    g += android.graphics.Color.green(px[i])
+                    b += android.graphics.Color.blue(px[i])
+                }
+                android.graphics.Color.rgb(r / count, g / count, b / count)
+            }
+            return WallpaperBands(out)
+        }
+    }
+}
+
+/** 画面の高さの割合 top〜bottom の後ろに見える壁紙の色（ダークの暗さ込み）。ホームが与える。null なら決めない（テーマのまま）。 */
+fun interface WallpaperTone {
+    fun at(top: Float, bottom: Float): Color
+}
+
+val LocalWallpaperTone = staticCompositionLocalOf<WallpaperTone?> { null }
+
+/** 面が画面のどの高さにあるか（割合）。測るまでは画面全体。 */
+@Stable
+class GlassBand {
+    var top by mutableFloatStateOf(0f)
+    var bottom by mutableFloatStateOf(1f)
+}
+
+@Composable
+fun rememberGlassBand(): GlassBand = remember { GlassBand() }
+
+/** この要素の高さを [band] に知らせる（窓の高さに対する割合）。 */
+fun Modifier.glassBand(band: GlassBand): Modifier = onGloballyPositioned { c ->
+    val root = generateSequence(c) { it.parentLayoutCoordinates }.last()
+    val h = root.size.height.toFloat()
+    if (h > 0f) {
+        val r = c.boundsInRoot()
+        band.top = r.top / h
+        band.bottom = r.bottom / h
+    }
+}
+
+/** 薄い面の文字に付ける、反対の明るさのにじみ（混じった後ろでも字の形を保つ）。null なら付けない。 */
+val LocalGlassTextShadow = staticCompositionLocalOf<Shadow?> { null }
+
+/** 透過効果の面の上の文字の形（にじみを足す）。 */
+@Composable
+fun TextStyle.onGlass(): TextStyle = LocalGlassTextShadow.current?.let { copy(shadow = it) } ?: this
+
+/**
+ * [spec] の面の上の中身。後ろに見える色に対して、テーマの文字の色よりその反転の方が読めるなら、面の上だけ
+ * 明暗の役割（surface / onSurface / onSurfaceVariant）を反転する。面そのもの（glassSurface）はこの外で描く。
+ */
+@Composable
+fun GlassInk(spec: SurfaceSpec, band: GlassBand, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tone = LocalWallpaperTone.current
+    if (tone == null) {
+        content()
+        return
+    }
+    val face = spec.effectiveColor()
+    val backdrop = face.compositeOver(tone.at(band.top, band.bottom))
+    val inverted = shouldInvertInk(colors.onSurface, colors.inverseOnSurface, backdrop)
+    val scheme = if (inverted) remember(colors) { colors.invertedNeutrals() } else colors
+    val shadow = if (face.alpha < THIN_FACE) {
+        val ink = scheme.onSurface
+        val halo = if (ink.luminance() > 0.5f) colors.scrim.copy(alpha = HALO_DARK_ALPHA) else Color.White.copy(alpha = HALO_LIGHT_ALPHA)
+        Shadow(halo, androidx.compose.ui.geometry.Offset.Zero, HALO_BLUR)
+    } else null
+    if (scheme === colors) {
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface, LocalGlassTextShadow provides shadow, content = content)
+    } else {
+        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+            CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalGlassTextShadow provides shadow, content = content)
+        }
+    }
+}
+
+/** テーマの文字の色 [ink] より、その反転 [inverse] の方が [backdrop] の上で読めるか（少しの差では反転しない）。 */
+internal fun shouldInvertInk(ink: Color, inverse: Color, backdrop: Color): Boolean =
+    contrast(inverse, backdrop) > contrast(ink, backdrop) * INK_FLIP_MARGIN
+
+private fun contrast(a: Color, b: Color): Double =
+    ColorUtils.calculateContrast(a.copy(alpha = 1f).toArgb(), b.copy(alpha = 1f).toArgb())
+
+/** 明暗の役割だけを反転した色（M3 の inverse の役割を使う。塗りのボタンの primary などはそのまま）。 */
+private fun ColorScheme.invertedNeutrals(): ColorScheme = copy(
+    surface = inverseSurface,
+    onSurface = inverseOnSurface,
+    onSurfaceVariant = inverseOnSurface.copy(alpha = INVERSE_VARIANT_ALPHA).compositeOver(inverseSurface),
+    inverseSurface = surface,
+    inverseOnSurface = onSurface,
+)
+
+/** 反転するのは、反転の方がこの倍以上読めるとき（境目で行ったり来たりしない）。 */
+private const val INK_FLIP_MARGIN = 1.15
+/** 面の色味の不透明度がこれより薄いと、文字ににじみを付ける。 */
+private const val THIN_FACE = 0.5f
+private const val HALO_DARK_ALPHA = 0.45f
+private const val HALO_LIGHT_ALPHA = 0.6f
+private const val HALO_BLUR = 8f
+private const val INVERSE_VARIANT_ALPHA = 0.78f
