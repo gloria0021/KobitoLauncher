@@ -246,6 +246,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         )
     }
     var importText by remember { mutableStateOf<String?>(null) }
+    // 読み込む前に検査した結果（外れる数を、置き換える前に見せる）
+    var importResult by remember { mutableStateOf<BackupCodec.Result.Ok?>(null)}
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
@@ -261,7 +263,15 @@ fun SettingsScreen(onBack: () -> Unit) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
-            importText = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull() }
+            // 大きさに上限を設けて、画面の処理の外で読む（誤って大きなファイルを選んでも止まらない。コードレビュー 2026-12-19）
+            importText = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readNBytes(BackupCodec.MAX_BYTES + 1)
+                        if (bytes.size > BackupCodec.MAX_BYTES) null else bytes.decodeToString()
+                    }
+                }.getOrNull()
+            }
             if (importText == null) message = resources.getString(R.string.backup_invalid)
         }
     }
@@ -617,39 +627,54 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    importText?.let { text ->
+    // アプリの一覧ができてから検査する（一覧が無いと「入っているアプリは 0 個」と見なして全部外していた。コードレビュー 2026-12-19）
+    val installedApps = apps
+    LaunchedEffect(importText, installedApps != null) {
+        val text = importText ?: return@LaunchedEffect
+        val installed = installedApps ?: return@LaunchedEffect
+        val result = withContext(Dispatchers.Default) {
+            val providers = android.appwidget.AppWidgetManager.getInstance(context)
+                .getInstalledProvidersForProfile(android.os.Process.myUserHandle())
+                .map { it.provider.flattenToString() }.toSet()
+            val activities = installed.mapTo(HashSet()) { it.component.packageName + "/" + it.component.className }
+            val packages = HashMap<String, Boolean>()
+            fun hasPackage(pkg: String) = packages.getOrPut(pkg) {
+                runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+            }
+            BackupCodec.decode(text, app.apps.myUserSerial, hasWidgetProvider = { it in providers }) { pkg, cls ->
+                // アプリはランチャーの一覧で、ショートカットは提供元のパッケージがあるかで見る
+                if (cls != null) "$pkg/$cls" in activities else hasPackage(pkg)
+            }
+        }
+        importText = null
+        when (result) {
+            is BackupCodec.Result.Ok -> importResult = result
+            BackupCodec.Result.Invalid -> message = resources.getString(R.string.backup_invalid)
+        }
+    }
+    importResult?.let { result ->
         AlertDialog(
-            onDismissRequest = { importText = null },
-            text = { Text(stringResource(R.string.backup_import_confirm)) },
+            onDismissRequest = { importResult = null },
+            text = { Text(stringResource(R.string.backup_import_confirm_counts, result.skipped, result.widgets)) },
             confirmButton = {
                 TextButton(onClick = {
-                    importText = null
+                    importResult = null
                     scope.launch {
-                        val installed = apps.orEmpty()
-                        val providers = withContext(Dispatchers.IO) {
-                            android.appwidget.AppWidgetManager.getInstance(context)
-                                .getInstalledProvidersForProfile(android.os.Process.myUserHandle())
-                                .map { it.provider.flattenToString() }.toSet()
-                        }
-                        val result = BackupCodec.decode(text, app.apps.myUserSerial, hasWidgetProvider = { it in providers }) { pkg, cls ->
-                            installed.any { it.component.packageName == pkg && (cls == null || it.component.className == cls) }
-                        }
-                        message = when (result) {
-                            is BackupCodec.Result.Ok -> {
-                                // 今のホームのウィジェットは入れ替わるので、結び付けを外す（ID を残さない）
-                                val old = app.store.layout.first()
-                                (old.pages.flatMap { it.items } + old.dock.filterNotNull())
-                                    .filterIsInstance<jp.miyavi.android.kobitolauncher.core.model.WidgetItem>()
-                                    .forEach { if (!it.unbound) app.widgets.deleteId(it.appWidgetId) }
-                                app.store.replaceAll(result.layout, result.hidden, result.settings)
-                                resources.getString(R.string.backup_import_done, result.skipped, result.widgets)
-                            }
-                            BackupCodec.Result.Invalid -> resources.getString(R.string.backup_invalid)
+                        // 保存が成功してから、前のホームのウィジェットの結び付けを外す（先に外すと、保存が失敗したとき
+                        // 前の配置のままウィジェットだけ消えていた。コードレビュー 2026-12-19）
+                        val old = runCatching { app.store.replaceAll(result.layout, result.hidden, result.settings) }.getOrNull()
+                        message = if (old == null) {
+                            resources.getString(R.string.backup_invalid)
+                        } else {
+                            (old.pages.flatMap { it.items } + old.dock.filterNotNull())
+                                .filterIsInstance<jp.miyavi.android.kobitolauncher.core.model.WidgetItem>()
+                                .forEach { if (!it.unbound) app.widgets.deleteId(it.appWidgetId) }
+                            resources.getString(R.string.backup_import_done, result.skipped, result.widgets)
                         }
                     }
                 }) { Text(stringResource(R.string.ok)) }
             },
-            dismissButton = { TextButton(onClick = { importText = null }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { importResult = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     message?.let { m ->

@@ -166,7 +166,7 @@
     <string name="layout_lock_summary">ホームとドックの並び替え・追加・削除をできなくします</string>
     <string name="backup_export">書き出す</string>
     <string name="backup_import">読み込む</string>
-    <string name="backup_import_confirm">今の配置と設定を、ファイルの内容に置き換えます。</string>
+    <string name="backup_import_confirm_counts">今の配置と設定を、ファイルの内容に置き換えます。この端末に無いアプリ・ウィジェット %1$d 個は外れます。ウィジェット %2$d 個はホームに戻ると置き直します。</string>
     <string name="backup_import_done">読み込みました。この端末に無いアプリ・ウィジェット %1$d 個を飛ばしました。ウィジェット %2$d 個はホームに戻ると置き直します（許可を求められることがあります）。</string>
     <string name="backup_invalid">このファイルは読み込めません。何も変えていません。</string>
     <string name="backup_exported">書き出しました</string>

@@ -55,12 +55,19 @@ class LauncherStore(context: Context) {
     }
 
     /** 3 つをまとめて置き換える（バックアップの読み込み。1 回の書き込みで行うので途中で止まらない）。 */
-    suspend fun replaceAll(layout: HomeLayout, hidden: Set<AppKey>, settings: LauncherSettings) {
+    /**
+     * 配置・非表示・設定をまとめて置き換え、置き換える前の配置を返す（1 回の保存の中で読むので、ほかの保存と食い違わない）。
+     * 前のウィジェットの結び付けを外すのは、保存が成功してから（コードレビュー 2026-12-19）。
+     */
+    suspend fun replaceAll(layout: HomeLayout, hidden: Set<AppKey>, settings: LauncherSettings): HomeLayout {
+        var previous = HomeLayout()
         store.edit {
+            previous = decode(it[LAYOUT], HomeLayout())
             it[LAYOUT] = LauncherJson.encodeToString(layout)
             it[HIDDEN] = LauncherJson.encodeToString(hidden.toList())
             it[SETTINGS] = LauncherJson.encodeToString(settings.sanitized())
         }
+        return previous
     }
 
     private inline fun <reified T> decode(raw: String?, fallback: T): T =

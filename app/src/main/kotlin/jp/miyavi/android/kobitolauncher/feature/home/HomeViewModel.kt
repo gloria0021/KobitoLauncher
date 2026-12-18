@@ -203,16 +203,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** バックアップから戻したウィジェット（未接続）に、結び付けた ID を入れる。項目が無くなっていれば ID を返す。 */
-    fun bindRestoredWidget(itemId: Long, appWidgetId: Int) = updateLayout { layout ->
+    /** バックアップから戻したウィジェットの結び直しの結果を保存し終えるまで待つ（次の項目を、保存の前の古い配置で選ばない）。 */
+    suspend fun bindRestoredWidgetNow(itemId: Long, appWidgetId: Int) = store.updateLayout { layout ->
         val found = layout.pages.any { p -> p.items.any { it.id == itemId && it is WidgetItem && it.unbound } }
         if (!found) {
             app.widgets.deleteId(appWidgetId)
-            return@updateLayout layout
-        }
-        layout.copy(pages = layout.pages.map { p ->
+            layout
+        } else layout.copy(pages = layout.pages.map { p ->
             p.copy(items = p.items.map { if (it.id == itemId && it is WidgetItem) it.copy(appWidgetId = appWidgetId) else it })
         })
     }
+
+    suspend fun removeItemNow(id: Long) = store.updateLayout { GridPlacement.trimEmptyPages(GridPlacement.removeItem(it, id)) }
+
 
     fun renameFolder(id: Long, name: String) = updateLayout { layout ->
         val folder = GridPlacement.findItem(layout, id) as? FolderItem ?: return@updateLayout layout

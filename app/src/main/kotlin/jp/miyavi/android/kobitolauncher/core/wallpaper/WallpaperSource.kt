@@ -136,15 +136,23 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
                 Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
             )
             source.recycle()
+            // 一時ファイルへ書き出し、OS への設定が成功してから手元の絵と壁紙の ID を一組で入れ替える
+            // （先に上書きしていて、OS への設定が失敗すると、ホームと OS の壁紙が食い違っていた。コードレビュー 2026-12-19）
             dir.mkdirs()
-            imageFile.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
-            val which = when (target) {
-                WallpaperTarget.Home -> WallpaperManager.FLAG_SYSTEM
-                WallpaperTarget.HomeAndLock -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+            val staged = File(dir, STAGED_NAME)
+            try {
+                staged.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+                val which = when (target) {
+                    WallpaperTarget.Home -> WallpaperManager.FLAG_SYSTEM
+                    WallpaperTarget.HomeAndLock -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                }
+                manager.setBitmap(out, null, true, which)
+                check(staged.renameTo(imageFile)) { "rename" }
+                idFile.writeText(manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM).toString())
+            } finally {
+                staged.delete()
+                out.recycle()
             }
-            manager.setBitmap(out, null, true, which)
-            idFile.writeText(manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM).toString())
-            out.recycle()
             true
         }.getOrDefault(false).also { refresh(force = true) }
     }
@@ -176,6 +184,8 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
         /** 壁紙の横幅の上限（画面の幅の倍数）。ページ送りで少し動く分だけ残す。 */
         private const val PARALLAX_WIDTH = 1.5f
         private const val JPEG_QUALITY = 95
+        /** OS に設定する前の一時ファイル。 */
+        private const val STAGED_NAME = "home.staged.jpg"
 
         /**
          * 壁紙のぼかし（壁紙の調整 0〜10。research R19）。半分の大きさにして GPU のガウスぼかし（RenderEffect）を 1 回だけ掛け、

@@ -22,7 +22,6 @@ import jp.miyavi.android.kobitolauncher.feature.home.GridPlacement
 import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.ceil
 
 /**
  * 他のアプリの「ホーム画面に追加」（FR-048、research R16）。確認の後に空きへ置く。ロック中も受け付ける（FR-052）。
@@ -74,14 +73,12 @@ class PinRequestActivity : ComponentActivity() {
                     if (info != null) {
                         val id = app.widgets.allocateId()
                         if (request.accept(Bundle().apply { putInt(AppWidgetManager.EXTRA_APPWIDGET_ID, id) })) {
-                            val metrics = resources.displayMetrics
-                            val cellW = metrics.widthPixels / settings.columns.toFloat()
-                            val cellH = metrics.heightPixels * 0.7f / settings.rows
-                            val w = if (info.targetCellWidth > 0) info.targetCellWidth else ceil(info.minWidth / cellW).toInt()
-                            val h = if (info.targetCellHeight > 0) info.targetCellHeight else ceil(info.minHeight / cellH).toInt()
+                            // 一覧から置くときと同じ格子・同じ決め方で大きさを決める（C1）
+                            val (cellW, cellH) = jp.miyavi.android.kobitolauncher.core.widgets.CellMetrics.cell(this@PinRequestActivity, settings.columns, settings.rows)
+                            val (w, h) = jp.miyavi.android.kobitolauncher.feature.widgets.spanFor(info, cellW, cellH, settings.columns, settings.rows)
                             app.store.updateLayout { layout ->
                                 val item = WidgetItem(layout.nextId, id, info.provider.flattenToString(), jp.miyavi.android.kobitolauncher.core.model.Cell(0, 0),
-                                    Span(w.coerceIn(1, settings.columns), h.coerceIn(1, settings.rows)))
+                                    Span(w, h))
                                 GridPlacement.addToHome(layout.copy(nextId = layout.nextId + 1), item, 0, settings.columns, settings.rows)
                             }
                         } else {

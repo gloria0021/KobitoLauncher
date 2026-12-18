@@ -2,6 +2,7 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.widgets.CellMetrics
 import androidx.compose.runtime.key
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_LEAD_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_HEIGHT
@@ -689,7 +690,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         Modifier
                             .fillMaxSize()
                             .padding(horizontal = Dimens.screenHorizontal - Spacing.xs)
-                            .onGloballyPositioned { geometry.workspace = it.boundsInRoot() },
+                            .onGloballyPositioned {
+                                geometry.workspace = it.boundsInRoot()
+                                // ウィジェットの大きさを決める所はどこもこの格子を使う（C1）
+                                CellMetrics.update(geometry.cols, geometry.rows, geometry.cellSize.width, geometry.cellSize.height)
+                            },
                     )
                 }
                 PageIndicator(pager, Modifier.align(Alignment.CenterHorizontally).padding(vertical = Spacing.s))
@@ -1277,14 +1282,16 @@ private fun ResizeFrame(
                                     var nc = startCell
                                     var ns = startSpan
                                     when (edge) {
-                                        Alignment.CenterEnd -> ns = ns.copy(w = (startSpan.w + dx).coerceIn(minSpan.w, geometry.cols - startCell.x))
+                                        // 下限が上限を超えるとき（格子を減らした・別の端末から戻した）は、その辺は動かさない
+                                        // （coerceIn の範囲が逆転して落ちていた。コードレビュー 2026-12-19）
+                                        Alignment.CenterEnd -> ns = ns.copy(w = (startSpan.w + dx).coerceWithin(minSpan.w, geometry.cols - startCell.x, startSpan.w))
                                         Alignment.CenterStart -> {
-                                            val w = (startSpan.w - dx).coerceIn(minSpan.w, startCell.x + startSpan.w)
+                                            val w = (startSpan.w - dx).coerceWithin(minSpan.w, startCell.x + startSpan.w, startSpan.w)
                                             nc = nc.copy(x = startCell.x + startSpan.w - w); ns = ns.copy(w = w)
                                         }
-                                        Alignment.BottomCenter -> ns = ns.copy(h = (startSpan.h + dy).coerceIn(minSpan.h, geometry.rows - startCell.y))
+                                        Alignment.BottomCenter -> ns = ns.copy(h = (startSpan.h + dy).coerceWithin(minSpan.h, geometry.rows - startCell.y, startSpan.h))
                                         else -> {
-                                            val h = (startSpan.h - dy).coerceIn(minSpan.h, startCell.y + startSpan.h)
+                                            val h = (startSpan.h - dy).coerceWithin(minSpan.h, startCell.y + startSpan.h, startSpan.h)
                                             nc = nc.copy(y = startCell.y + startSpan.h - h); ns = ns.copy(h = h)
                                         }
                                     }
@@ -1304,3 +1311,6 @@ private fun ResizeFrame(
         }
     }
 }
+
+/** [min]〜[max] に収める。範囲が成り立たなければ（下限が上限より大きい）今の値 [current] のまま。 */
+internal fun Int.coerceWithin(min: Int, max: Int, current: Int): Int = if (min > max) current else coerceIn(min, max)

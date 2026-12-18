@@ -54,8 +54,10 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     /** [restoreItem] はバックアップから戻したウィジェットの項目（結び直すとき）。null なら新しく置く。 */
     private data class PendingWidget(val id: Int, val info: AppWidgetProviderInfo, val span: Span, val page: Int, val restoreItem: Long? = null)
 
-    /** この起動のあいだに結び直しを試した項目（同じ項目を繰り返し試さない）。 */
-    private val restoreTried = mutableSetOf<Long>()
+    /**
+     * 結び直しの結果は保存し終えてから次へ進むので、試した項目の記録は持たない（同じバックアップをもう一度戻すと、
+     * 前に試した番号が飛ばされていた。コードレビュー 2026-12-19）。
+     */
 
     private val bindWidget = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val p = pendingWidget ?: return@registerForActivityResult
@@ -75,6 +77,8 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { true },
         )
         super.onCreate(savedInstanceState)
+        // ウィジェットの許可・設定の画面に出ている間にランチャーが作り直されても、結果を受け取れるようにする
+        savedInstanceState?.let(::restorePending)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             LauncherTheme(state.settings.colorTheme, state.settings.customSeedArgb, state.settings.fontFamily) {
@@ -107,9 +111,8 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         lifecycleScope.launch {
             val layout = launcherApp.store.layout.first()
             val item = layout.pages.flatMap { it.items }.filterIsInstance<WidgetItem>()
-                .firstOrNull { it.unbound && it.id !in restoreTried } ?: return@launch
+                .firstOrNull { it.unbound } ?: return@launch
             if (pendingWidget != null) return@launch
-            restoreTried += item.id
             val provider = ComponentName.unflattenFromString(item.provider)
             val info = provider?.let { p ->
                 withContext(Dispatchers.IO) {
@@ -117,7 +120,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
                 }
             }
             if (info == null) {
-                viewModel.removeItem(item.id)
+                viewModel.removeItemNow(item.id)
                 restoreNextWidget()
                 return@launch
             }
@@ -275,8 +278,10 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     private fun placeWidget(p: PendingWidget) {
         pendingWidget = null
         if (p.restoreItem != null) {
-            viewModel.bindRestoredWidget(p.restoreItem, p.id)
-            restoreNextWidget()
+            lifecycleScope.launch {
+                viewModel.bindRestoredWidgetNow(p.restoreItem, p.id)
+                restoreNextWidget()
+            }
         } else {
             viewModel.addWidget(p.id, p.info.provider, p.span, p.page)
         }
@@ -287,12 +292,47 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         pendingWidget = null
         p?.let { launcherApp.widgets.deleteId(it.id) }
         if (p?.restoreItem != null) {
-            viewModel.removeItem(p.restoreItem)
-            restoreNextWidget()
+            lifecycleScope.launch {
+                viewModel.removeItemNow(p.restoreItem)
+                restoreNextWidget()
+            }
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingWidget?.let { p ->
+            outState.putInt(STATE_PENDING_ID, p.id)
+            outState.putParcelable(STATE_PENDING_PROVIDER, p.info.provider)
+            outState.putInt(STATE_PENDING_W, p.span.w)
+            outState.putInt(STATE_PENDING_H, p.span.h)
+            outState.putInt(STATE_PENDING_PAGE, p.page)
+            outState.putLong(STATE_PENDING_RESTORE, p.restoreItem ?: -1L)
+        }
+    }
+
+    private fun restorePending(state: Bundle) {
+        if (!state.containsKey(STATE_PENDING_ID)) return
+        val provider = state.getParcelable(STATE_PENDING_PROVIDER, ComponentName::class.java) ?: return
+        val info = AppWidgetManager.getInstance(this).getInstalledProvidersForProfile(Process.myUserHandle()).firstOrNull { it.provider == provider }
+        val id = state.getInt(STATE_PENDING_ID)
+        if (info == null) {
+            launcherApp.widgets.deleteId(id)
+            return
+        }
+        pendingWidget = PendingWidget(
+            id, info, Span(state.getInt(STATE_PENDING_W), state.getInt(STATE_PENDING_H)), state.getInt(STATE_PENDING_PAGE),
+            restoreItem = state.getLong(STATE_PENDING_RESTORE).takeIf { it >= 0 },
+        )
+    }
+
     private companion object {
+        const val STATE_PENDING_ID = "pendingWidgetId"
+        const val STATE_PENDING_PROVIDER = "pendingWidgetProvider"
+        const val STATE_PENDING_W = "pendingWidgetW"
+        const val STATE_PENDING_H = "pendingWidgetH"
+        const val STATE_PENDING_PAGE = "pendingWidgetPage"
+        const val STATE_PENDING_RESTORE = "pendingWidgetRestore"
         const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
         const val REQUEST_CONFIGURE = 41
         const val REQUEST_RECONFIGURE = 42

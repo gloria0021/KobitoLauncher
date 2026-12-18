@@ -49,9 +49,7 @@ class LauncherApplication : Application() {
         // 格子とドックの数が変わったら、入らなくなった要素を消さずに移す（FR-040）
         scope.launch {
             store.settings.map { Triple(it.columns, it.rows, it.dockSize) }.distinctUntilChanged().collect { (cols, rows, dock) ->
-                val metrics = resources.displayMetrics
-                val cellW = metrics.widthPixels / cols.toFloat()
-                val cellH = metrics.heightPixels * 0.7f / rows
+                val (cellW, cellH) = jp.miyavi.android.kobitolauncher.core.widgets.CellMetrics.cell(this@LauncherApplication, cols, rows)
                 store.updateLayout { layout ->
                     GridPlacement.trimEmptyPages(
                         GridPlacement.reflow(layout, cols, rows, dock) { w ->

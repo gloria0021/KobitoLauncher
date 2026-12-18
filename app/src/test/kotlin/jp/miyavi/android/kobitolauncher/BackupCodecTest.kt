@@ -77,6 +77,21 @@ class BackupCodecTest {
         assertEquals(settings.swipeApps, result.settings.swipeApps)
     }
 
+    @Test fun rejectsDuplicateIdsBadSpansAndDockWidgets() {
+        fun text(layout: HomeLayout) = BackupCodec.encode(layout, emptySet(), LauncherSettings(), 1)
+        val dup = HomeLayout(pages = listOf(Page(1, listOf(app(1, "a", 0), app(1, "b", 1)))))
+        assertEquals(BackupCodec.Result.Invalid, BackupCodec.decode(text(dup), 0) { _, _ -> true })
+        val badSpan = HomeLayout(pages = listOf(Page(1, listOf(WidgetItem(2, -1, "p/q", Cell(0, 0), Span(0, 2))))))
+        assertEquals(BackupCodec.Result.Invalid, BackupCodec.decode(text(badSpan), 0, hasWidgetProvider = { true }) { _, _ -> true })
+        val dockWidget = HomeLayout(dock = listOf(WidgetItem(3, -1, "p/q", Cell(0, 0), Span(1, 1)), null, null, null))
+        assertEquals(BackupCodec.Result.Invalid, BackupCodec.decode(text(dockWidget), 0, hasWidgetProvider = { true }) { _, _ -> true })
+    }
+
+    @Test fun rejectsNewerVersion() {
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), LauncherSettings(), 1).replace("\"version\":1", "\"version\":99")
+        assertEquals(BackupCodec.Result.Invalid, BackupCodec.decode(text, 0) { _, _ -> true })
+    }
+
     @Test fun clampsOutOfRangeSettings() {
         val text = BackupCodec.encode(HomeLayout(), emptySet(), LauncherSettings(columns = 99, glassStrength = -3), now = 1)
         val result = BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok
