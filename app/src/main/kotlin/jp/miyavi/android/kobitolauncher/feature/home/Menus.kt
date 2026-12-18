@@ -121,7 +121,7 @@ fun GlassMenu(
                         header?.invoke()
                         if (actions.isNotEmpty()) MenuCard(shape) {
                             if (actionsInRow) {
-                                Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(horizontal = Spacing.xs)) {
+                                Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(horizontal = Spacing.xxs)) {
                                     actions.forEachIndexed { i, a ->
                                         if (i > 0) androidx.compose.foundation.layout.Box(
                                             Modifier.width(1.dp).padding(vertical = Spacing.m).fillMaxHeight()
@@ -264,12 +264,13 @@ private fun CompactAction(action: MenuAction, modifier: Modifier = Modifier) {
             .heightIn(min = MENU_ROW_HEIGHT)
             .clip(RoundedCornerShape(MENU_CORNER - Spacing.xs))
             .clickable(role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
-            .padding(horizontal = Spacing.s),
+            .padding(horizontal = Spacing.xs),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s, androidx.compose.ui.Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(COMPACT_GAP, androidx.compose.ui.Alignment.CenterHorizontally),
     ) {
-        Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(20.dp))
-        Text(action.label, style = MenuTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // 半分の幅に「スワイプ設定」が入るよう、文字は一段小さく（マスター指摘 2026-12-18: 途切れていた）
+        Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(COMPACT_ICON))
+        Text(action.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -354,6 +355,8 @@ private val MENU_ROW_HEIGHT = 52.dp
 /** 丸いボタンどうしの間。 */
 private val QUICK_GAP = 6.dp
 private const val ROW_DIVIDER_ALPHA = 0.12f
+private val COMPACT_GAP = 6.dp
+private val COMPACT_ICON = 18.dp
 /** ピルの高さ（押せる所 48dp 以上）。 */
 private val QUICK_HEIGHT = 48.dp
 /** これより多いショートカットは畳む。 */
