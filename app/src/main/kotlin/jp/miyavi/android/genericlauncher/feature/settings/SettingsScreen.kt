@@ -984,8 +984,9 @@ private fun FontRow(name: String?, title: String, japanese: Boolean, selected: B
     val family = remember(name) { name?.let { fontFamilyFor(it) } ?: FontFamily.Default }
     // 使えるかを取得元に問い合わせる（見えている行だけ）。使えないフォントは薄くして選べなくする
     val context = LocalContext.current
-    val status by produceState(name?.let { FontAvailability.peek(it) } ?: FontStatus.Builtin, name) {
-        if (name != null && value != FontStatus.Builtin && value != FontStatus.Available) {
+    // まだ調べていないフォントは「問い合わせ中」から始める（内蔵と見なさない。端末のフォントの行は札を出さない）
+    val status by produceState(name?.let { FontAvailability.peek(it) ?: FontStatus.Checking } ?: FontStatus.Builtin, name) {
+        if (name != null && value != FontStatus.Builtin && value != FontStatus.Available && value != FontStatus.NotFound) {
             value = FontStatus.Checking
             value = FontAvailability.check(context, name)
         }
