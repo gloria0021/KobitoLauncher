@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
+import jp.miyavi.android.genericlauncher.core.designsystem.GlassSource
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.searchBarColor
 import jp.miyavi.android.genericlauncher.core.designsystem.OnWallpaper
@@ -452,7 +453,8 @@ internal fun SearchField(
 @Composable
 fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape): Modifier =
     this
-        .glassSurface(commonSpec(CommonOpacity.searchPill), CircleShape)
+        // 検索欄は壁紙だけを映す（ページのアイコンが透けて文字とぶつからないように。マスター指摘 2026-12-18）
+        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly), CircleShape)
         .background(searchBarColor(), shape)
 
 /** 色相を [degrees] だけ回して少し明るくした相方（Zen の EnergyShift.lift と同じ考え方）。 */
