@@ -87,15 +87,18 @@ data class FolderGeometry(
     val cols: Int,
     val cell: Size,
     val count: Int,
-    /** 今見えているページの最初の要素の番号（1 ページ [FOLDER_PAGE_SIZE] 個）。 */
-    val start: Int = 0,
+    /**
+     * 今のページの最初の要素の番号（1 ページ [FOLDER_PAGE_SIZE] 個）。ページ送りの途中でも行き先のページで数えるので、
+     * その場で読む（送ったあと指を動かさずに離しても、送った先のページで置く。コードレビュー 2026-12-18）。
+     */
+    val startOf: () -> Int = { 0 },
     /** 隣のページへ送る（-1 / 1）。送れたら true。 */
     val flip: (Int) -> Boolean = { false },
 ) {
     fun indexAt(point: Offset): Int {
         val x = floor((point.x - grid.left) / cell.width).toInt().coerceIn(0, cols - 1)
         val y = floor((point.y - grid.top) / cell.height).toInt().coerceAtLeast(0)
-        return (start + y * cols + x).coerceIn(0, (count - 1).coerceAtLeast(0))
+        return (startOf() + y * cols + x).coerceIn(0, (count - 1).coerceAtLeast(0))
     }
 }
 
@@ -156,8 +159,13 @@ class DragController(
     /** 長押ししたが、まだ動かしていない（メニューが出ている）。 */
     var pending by mutableStateOf(false)
         private set
-    var target by mutableStateOf<DropTarget>(DropTarget.Invalid)
-        private set
+    private val targetState = mutableStateOf<DropTarget>(DropTarget.Invalid)
+    var target: DropTarget
+        get() = targetState.value
+        private set(value) {
+            targetState.value = value
+            if (value is DropTarget.Grid || value is DropTarget.DockSlot) lastPlace = value
+        }
     /** 見た目の大きさ（px）。 */
     var visualSize by mutableStateOf(Size.Zero)
         private set
@@ -179,7 +187,12 @@ class DragController(
     private var reorderJob: Job? = null
     /** 待っている並べ替え（待ち時間の間に離したら、これで置く）。 */
     private var pendingTarget: DropTarget? = null
-    private var hoverCell: Pair<Int, Cell>? = null
+    /** 待っている重ねる相手（ページと相手の要素。大のフォルダの中でセルが変わっても同じ相手として待ち続ける）。 */
+    private var hoverKey: Pair<Int, Long>? = null
+    /** 最後に置き先にした、重ねる以外の置き場（重ねる相手が変わったとき、前の相手を取り消してここへ戻す）。 */
+    private var lastPlace: DropTarget = DropTarget.Invalid
+    /** 最後の指の位置（フォルダのページ送りのあと、指を動かさずに置き先を計算し直す）。 */
+    private var lastPointer = Offset.Zero
     private var flipJob: Job? = null
     private var folderFlipJob: Job? = null
     private var rejectedWhileLocked = false
@@ -202,6 +215,8 @@ class DragController(
         rejectedWhileLocked = false
         onMoveBeyondSlop = onLeavePending
         target = DropTarget.Invalid
+        lastPlace = DropTarget.Invalid
+        lastPointer = pointer
         scope.launch { offset.snapTo(visual.topLeft) }
         scope.launch { alpha.snapTo(1f) }
         scope.launch { scale.animateTo(DRAG_LIFT_SCALE, fastScale()) }
@@ -222,6 +237,7 @@ class DragController(
             onMoveBeyondSlop?.invoke()
         }
         scope.launch { offset.snapTo(pointer - grab) }
+        lastPointer = pointer
         updateTarget(current, pointer)
         // フォルダの中ではホームのページを送らない（フォルダのページを送る）
         if (target is DropTarget.FolderSlot) { flipJob?.cancel(); flipJob = null } else updateEdgeFlip(pointer)
@@ -272,16 +288,18 @@ class DragController(
             }
             val occupant = largeFolder ?: pageItems.firstOrNull { (shown[it.id] ?: it.cell) == under && it.span == Span() && it.id != current.id }
             if (occupant != null && (occupant is LeafItem || occupant is FolderItem) && (largeFolder != null || g.nearCellCenter(dragCenter, under, MERGE_ZONE))) {
-                if (hoverCell != page to under) {
+                // ②: 相手が変わったら、前の相手への重ねを取り消す（隣へ移ってすぐ離すと、前のフォルダに入っていた。コードレビュー 2026-12-18）
+                val merge = target as? DropTarget.Merge
+                if (merge != null && merge.targetId != occupant.id) target = lastPlace
+                if (hoverKey != page to occupant.id) {
                     cancelHover()
-                    hoverCell = page to under
+                    hoverKey = page to occupant.id
                     hoverJob = scope.launch {
                         delay(FOLDER_HOVER_MS)
                         target = DropTarget.Merge(page, null, occupant.id, shown)
                         haptics().detent()
                     }
                 }
-                if (target is DropTarget.Merge) return
                 // 待っている間は今の置き先のまま（Invalid にすると、ここで離したとき元へ戻されていた）
                 return
             }
@@ -289,7 +307,10 @@ class DragController(
         cancelHover()
         val cell = g.cellFor(pointer - grab, current.span) ?: run { target = DropTarget.Invalid; return }
         val current0 = target as? DropTarget.Grid
-        if (current0 != null && current0.page == page && current0.cell == cell) { reorderJob?.cancel(); return }
+        if (current0 != null && current0.page == page && current0.cell == cell) { reorderJob?.cancel(); pendingTarget = null; return }
+        // ③: 同じセルへ場所を空けるのを待っている途中なら、指がぶれても待ちと計算をやり直さない（コードレビュー 2026-12-18）
+        val waiting = pendingTarget as? DropTarget.Grid
+        if (waiting != null && reorderJob?.isActive == true && waiting.page == page && waiting.cell == cell) return
         val originCell = (origin as? DragOrigin.Page)?.takeIf { it.page == page }?.cell
         val displaced = GridPlacement.makeRoom(pageItems, current.id, cell, current.span, g.cols, g.rows, originCell)
         val next = if (displaced == null) DropTarget.Invalid else DropTarget.Grid(page, cell, displaced)
@@ -314,7 +335,7 @@ class DragController(
         reorderJob = null
         hoverJob?.cancel()
         hoverJob = null
-        hoverCell = null
+        hoverKey = null
     }
 
     /** フォルダの中の端で止まったら、フォルダの隣のページへ送る（ホームの端と同じ待ち時間）。 */
@@ -332,7 +353,14 @@ class DragController(
         if (folderFlipJob?.isActive == true) return
         folderFlipJob = scope.launch {
             delay(PAGE_FLIP_DELAY_MS)
-            if (folder.flip(direction)) haptics().detent()
+            if (folder.flip(direction)) {
+                haptics().detent()
+                // ①: 送った先のページで、指を動かさなくても置き先を計算し直す（送り始めると行き先のページで数える）
+                delay(FOLDER_FLIP_SETTLE_MS)
+                val g = geometry.folder
+                val t = target as? DropTarget.FolderSlot
+                if (g != null && t != null && g.folderId == t.folderId) target = DropTarget.FolderSlot(t.folderId, g.indexAt(lastPointer))
+            }
             folderFlipJob = null
         }
     }
@@ -367,6 +395,10 @@ class DragController(
     fun end() {
         val current = item ?: return
         if (reorderJob?.isActive == true) pendingTarget?.let { target = it }
+        // ①: フォルダのページ送りの途中で離しても、行き先のページの位置で置く
+        (target as? DropTarget.FolderSlot)?.let { t ->
+            geometry.folder?.takeIf { it.folderId == t.folderId }?.let { g -> target = DropTarget.FolderSlot(t.folderId, g.indexAt(lastPointer)) }
+        }
         pendingTarget = null
         cancelHover(); flipJob?.cancel(); flipJob = null; folderFlipJob?.cancel(); folderFlipJob = null
         val from = origin ?: return clear()
@@ -448,6 +480,8 @@ class DragController(
         const val EDGE_ZONE_FRACTION = 0.07f
         /** フォルダの中でページを送る幅（フォルダの格子の幅に対する割合）。 */
         const val FOLDER_EDGE_ZONE_FRACTION = 0.12f
+        /** フォルダのページ送りを始めてから、行き先のページで置き先を数え直すまで。 */
+        const val FOLDER_FLIP_SETTLE_MS = 48L
     }
 }
 

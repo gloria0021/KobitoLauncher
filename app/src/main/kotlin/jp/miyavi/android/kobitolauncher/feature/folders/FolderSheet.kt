@@ -178,36 +178,36 @@ fun FolderSheet(
                         }
                         HorizontalPager(
                             state = pager,
-                            modifier = Modifier.fillMaxWidth().height(cellH * rows.coerceAtLeast(1)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(cellH * rows.coerceAtLeast(1))
+                                .onGloballyPositioned {
+                                    // 並べ替えのドラッグに格子を伝える。格子の場所はどのページも同じで、何番目からかは
+                                    // 行き先のページでその場で読む（ページ送りの途中で離しても、送った先で置く）
+                                    val b = it.boundsInRoot()
+                                    if (open && progress.value > 0.99f) {
+                                        onGeometry(
+                                            FolderGeometry(
+                                                folderId = folder.id,
+                                                grid = b,
+                                                cols = cols,
+                                                cell = Size(b.width / cols, with(density) { cellH.toPx() }),
+                                                count = folder.contents.size,
+                                                startOf = { pager.targetPage * FOLDER_PAGE_SIZE },
+                                                flip = { dir ->
+                                                    val next = pager.targetPage + dir
+                                                    (next in 0 until pager.pageCount).also { ok ->
+                                                        if (ok) scope.launch { pager.animateScrollToPage(next) }
+                                                    }
+                                                },
+                                            ),
+                                        )
+                                    }
+                                },
                             verticalAlignment = Alignment.Top,
                             key = { it },
                         ) { index ->
-                            Column(
-                                Modifier
-                                    .fillMaxSize()
-                                    .onGloballyPositioned {
-                                        // 並べ替えのドラッグに、今見えているページの格子を伝える
-                                        val b = it.boundsInRoot()
-                                        if (open && progress.value > 0.99f && index == pager.currentPage) {
-                                            onGeometry(
-                                                FolderGeometry(
-                                                    folderId = folder.id,
-                                                    grid = b,
-                                                    cols = cols,
-                                                    cell = Size(b.width / cols, with(density) { cellH.toPx() }),
-                                                    count = folder.contents.size,
-                                                    start = index * FOLDER_PAGE_SIZE,
-                                                    flip = { dir ->
-                                                        val next = pager.currentPage + dir
-                                                        (next in 0 until pager.pageCount).also { ok ->
-                                                            if (ok) scope.launch { pager.animateScrollToPage(next) }
-                                                        }
-                                                    },
-                                                ),
-                                            )
-                                        }
-                                    },
-                            ) {
+                            Column(Modifier.fillMaxSize()) {
                                 pages[index].chunked(cols).forEach { row ->
                                     Row(Modifier.fillMaxWidth()) {
                                         row.forEach { leaf ->
@@ -245,16 +245,7 @@ private fun FolderTile(
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var pressed by remember { mutableStateOf(false) }
-    val (image, label, badge) = when (leaf) {
-        is AppItem -> {
-            val entry = state.app(leaf.app)
-            Triple(rememberAppIcon(entry, spec), entry?.label.orEmpty(), state.badgeFor(leaf.app.packageName))
-        }
-        is ShortcutItem -> {
-            val v = rememberShortcutVisual(leaf, spec, state.shortcutsVersion)
-            Triple(v?.image, v?.label.orEmpty(), 0)
-        }
-    }
+    val (image, label, badge, disabled) = jp.miyavi.android.kobitolauncher.feature.home.rememberLeafVisual(leaf, state, spec)
     ItemTile(
         image = image,
         label = label,
@@ -265,6 +256,7 @@ private fun FolderTile(
         shape = state.settings.iconShape,
         badge = badge,
         badgeStyle = state.settings.badgeStyle,
+        dimmed = disabled,
         pressed = pressed,
         // 後ろの面がもう透過効果なので、台は色味だけ（スクロールでも描き直さない）
         plate = if (spec.glass) jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate.Frosted else jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate.None,

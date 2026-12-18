@@ -372,16 +372,7 @@ private fun LargeFolderIcon(
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var pressed by remember { mutableStateOf(false) }
-    val (image, label, badge) = when (leaf) {
-        is AppItem -> {
-            val entry = state.app(leaf.app)
-            Triple(rememberAppIcon(entry, spec), entry?.label.orEmpty(), state.badgeFor(leaf.app.packageName))
-        }
-        is ShortcutItem -> {
-            val v = rememberShortcutVisual(leaf, spec, state.shortcutsVersion)
-            Triple(v?.image, v?.label.orEmpty(), 0)
-        }
-    }
+    val (image, label, badge, disabled) = rememberLeafVisual(leaf, state, spec)
     ItemTile(
         image = image,
         label = label,
@@ -392,6 +383,7 @@ private fun LargeFolderIcon(
         shape = state.settings.iconShape,
         badge = badge,
         badgeStyle = state.settings.badgeStyle,
+        dimmed = disabled,
         pressed = pressed,
         plate = if (spec.glass) IconPlate.Frosted else IconPlate.None,
         modifier = Modifier
@@ -429,6 +421,22 @@ private const val LARGE_FOLDER_TARGET_SCALE = 1.04f
 private const val MORE_TILE = 0.3f
 private const val MORE_GAP = 0.08f
 private const val MORE_ICON_ALPHA = 0.55f
+
+/** アプリかショートカットの見た目（絵・名前・件数・使えないか）。ホーム・フォルダの中・大のフォルダで同じものを使う。 */
+data class LeafVisual(val image: ImageBitmap?, val label: String, val badge: Int, val disabled: Boolean)
+
+@Composable
+fun rememberLeafVisual(leaf: LeafItem, state: HomeUiState, spec: IconSpec): LeafVisual = when (leaf) {
+    is AppItem -> {
+        val entry = state.app(leaf.app)
+        LeafVisual(rememberAppIcon(entry, spec), entry?.label.orEmpty(), state.badgeFor(leaf.app.packageName), disabled = false)
+    }
+    is ShortcutItem -> {
+        // 元のアプリが無効にしたショートカットは薄く（FR-051。フォルダの中でも同じ。コードレビュー 2026-12-18）
+        val v = rememberShortcutVisual(leaf, spec, state.shortcutsVersion)
+        LeafVisual(v?.image, v?.label.orEmpty(), 0, disabled = v?.enabled == false)
+    }
+}
 
 @Composable
 fun LeafImage(leaf: LeafItem, state: HomeUiState, spec: IconSpec, size: Dp) {

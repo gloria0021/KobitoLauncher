@@ -53,11 +53,13 @@ class BadgeListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         current = null
+        handler.removeCallbacks(recountTask)
         BadgeRepository.setConnected(false)
     }
 
     override fun onDestroy() {
         if (current === this) current = null
+        handler.removeCallbacks(recountTask)
         super.onDestroy()
     }
 
@@ -76,9 +78,21 @@ class BadgeListenerService : NotificationListenerService() {
             return BubbleVerdict(isConversation = r.isConversation, canBubble = r.canBubble())
         }
     }
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = recount()
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = recount()
-    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = recount()
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = scheduleRecount()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = scheduleRecount()
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = scheduleRecount()
+
+    /**
+     * 続けて届いた変化（投稿・削除・順位の更新が 1 回の通知で何度も来る）をまとめて 1 回だけ数え直す。毎回すべての通知を
+     * 取り直していた（コードレビュー 2026-12-18）。件数への反映は 1 秒以内（FR-031）に収まる。
+     */
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recountTask = Runnable { recount() }
+
+    private fun scheduleRecount() {
+        handler.removeCallbacks(recountTask)
+        handler.postDelayed(recountTask, RECOUNT_DEBOUNCE_MS)
+    }
 
     private fun recount() {
         val active = runCatching { activeNotifications }.getOrNull() ?: return
@@ -101,3 +115,6 @@ class BadgeListenerService : NotificationListenerService() {
         BadgeRepository.publish(BadgeCounter.count(snapshots))
     }
 }
+
+/** 続けて届いた通知の変化をまとめる時間。 */
+private const val RECOUNT_DEBOUNCE_MS = 150L

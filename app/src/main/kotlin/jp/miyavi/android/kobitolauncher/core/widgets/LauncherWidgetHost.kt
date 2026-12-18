@@ -192,9 +192,11 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     /** 背景の位置（このビューの中の px）と形。見つからなければ null。透過効果を背景とぴったり同じ所・同じ形に敷くために使う。 */
     var onBackgroundBounds: ((WidgetBacking?) -> Unit)? = null
     private var reportedBounds: android.graphics.RectF? = null
-    /** 形を写し取った背景のビューと、その大きさ（変わったときだけ写し直す）。 */
-    private var shapeSource: android.view.View? = null
-    private var shapeSize = 0L
+    /**
+     * 形を写し取ったときの背景の絵の印（背景のビュー・その背景の絵・背景いっぱいの画像の絵・大きさ）。中身の文字だけの更新
+     * （時計など）では変わらないので、そのときは写し直さない（毎回 UI スレッドで約 1MB を使っていた。コードレビュー 2026-12-18）。
+     */
+    private var shapeSignature: List<Any?>? = null
 
     override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
         super.updateAppWidget(remoteViews)
@@ -241,27 +243,34 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private fun coversMost(v: android.view.View): Boolean =
         v.visibility == android.view.View.VISIBLE && v.width >= width * COVER_FRACTION && v.height >= height * COVER_FRACTION
 
-    /** [reshape] はウィジェットの中身が組み直されたとき（背景の絵が変わったかもしれない）。 */
-    private fun reportBackgroundBounds(reshape: Boolean = false) {
+    private fun backgroundSignature(bg: android.view.View): List<Any?> {
+        val images = (bg as? android.view.ViewGroup)?.let { g ->
+            (0 until g.childCount).map(g::getChildAt)
+                .filter { it is android.widget.ImageView && it.width >= g.width - 1 && it.height >= g.height - 1 }
+                .map { (it as android.widget.ImageView).drawable }
+        }.orEmpty()
+        return listOf(bg, bg.background, bg.width, bg.height) + images
+    }
+
+    private fun reportBackgroundBounds() {
         val bg = backgroundView()?.takeIf { it.width > 0 && it.height > 0 }
         val rect = bg?.let {
             val r = android.graphics.Rect(0, 0, it.width, it.height)
             offsetDescendantRectToMyCoords(it, r)
             android.graphics.RectF(r)
         }
-        val size = bg?.let { it.width.toLong() shl 32 or it.height.toLong() } ?: 0L
-        // 形は透過効果を敷くときだけ写し取る
-        val shapeStale = translucent && bg != null && (reshape || bg !== shapeSource || size != shapeSize)
+        // 形は透過効果を敷くときだけ、背景の絵が変わったときだけ写し取る（同じフレームに何度呼ばれても 1 回）
+        val signature = if (translucent && bg != null) backgroundSignature(bg) else null
+        val shapeStale = signature != null && signature != shapeSignature
         if (rect == reportedBounds && !shapeStale) return
         reportedBounds = rect
         if (rect == null || bg == null) {
-            shapeSource = null
+            shapeSignature = null
             onBackgroundBounds?.invoke(null)
             return
         }
-        val shape = if (translucent) backgroundShape(bg) else BackingShape.Full
-        shapeSource = if (translucent) bg else null
-        shapeSize = size
+        val shape = if (signature != null) backgroundShape(bg) else BackingShape.Full
+        shapeSignature = signature
         onBackgroundBounds?.invoke(WidgetBacking(rect, shape))
     }
 
@@ -280,7 +289,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 }
             }
         }
-        reportBackgroundBounds(reshape = true)
+        reportBackgroundBounds()
     }
 
     /** [target] が負なら元の不透明度に戻す。 */

@@ -2,6 +2,7 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.runtime.key
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_LEAD_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_HEIGHT
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
@@ -247,7 +248,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     }
     val snackbar = remember { SnackbarHostState() }
     val resources = androidx.compose.ui.platform.LocalResources.current
-    bubble?.let { BubbleRequest(it, notify = { res -> scope.launch { snackbar.showSnackbar(resources.getString(res)) } }) { bubble = null } }
+    // 依頼ごとに分ける（結果を待つ間に別のアプリを頼むと、前の依頼の終わりで次の依頼が消えていた。コードレビュー 2026-12-18）
+    bubble?.let { req ->
+        key(req.component) {
+            BubbleRequest(req, notify = { res -> scope.launch { snackbar.showSnackbar(resources.getString(res)) } }) {
+                if (bubble?.component == req.component) bubble = null
+            }
+        }
+    }
     var folder by remember { mutableStateOf<OpenFolder?>(null) }
     var resizing by remember { mutableStateOf<Long?>(null) }
     var showPicker by remember { mutableStateOf(false) }
@@ -934,17 +942,12 @@ private fun HomeItemView(
     var dimmed = false
     var cover: (@Composable () -> Unit)? = null
     when (item) {
-        is AppItem -> {
-            val entry = state.app(item.app)
-            image = rememberAppIcon(entry, spec)
-            label = entry?.label.orEmpty()
-            badge = state.badgeFor(item.app.packageName)
-        }
-        is ShortcutItem -> {
-            val v = rememberShortcutVisual(item, spec, state.shortcutsVersion)
-            image = v?.image
-            label = v?.label.orEmpty()
-            dimmed = v?.enabled == false
+        is LeafItem -> {
+            val v = rememberLeafVisual(item, state, spec)
+            image = v.image
+            label = v.label
+            badge = v.badge
+            dimmed = v.disabled
         }
         is FolderItem -> {
             // 名前の無いフォルダも、大と同じく「名前なし」と出す（下が空に見えないように）

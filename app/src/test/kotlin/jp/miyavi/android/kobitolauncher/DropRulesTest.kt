@@ -78,7 +78,7 @@ class DropRulesTest {
 
     @Test fun folderIndexCountsEarlierPages() {
         // 2 ページ目（13 個目から）の左上は 12 番、最後の空きのセルは最後の要素に丸める
-        val g = FolderGeometry(1, androidx.compose.ui.geometry.Rect(0f, 0f, 400f, 300f), 4, androidx.compose.ui.geometry.Size(100f, 100f), count = 15, start = 12)
+        val g = FolderGeometry(1, androidx.compose.ui.geometry.Rect(0f, 0f, 400f, 300f), 4, androidx.compose.ui.geometry.Size(100f, 100f), count = 15, startOf = { 12 })
         assertEquals(12, g.indexAt(androidx.compose.ui.geometry.Offset(10f, 10f)))
         assertEquals(14, g.indexAt(androidx.compose.ui.geometry.Offset(390f, 290f)))
     }
