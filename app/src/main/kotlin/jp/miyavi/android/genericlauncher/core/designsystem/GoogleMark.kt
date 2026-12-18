@@ -22,12 +22,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
 import jp.miyavi.android.genericlauncher.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,8 +80,9 @@ private fun loadMark(context: Context): ImageBitmap? {
 }
 
 /**
- * 検索欄の G。テーマの色を回す掃引のグラデーション（primary → 色相を回した相方 → tertiary → primary）で塗る。
- * 動かさない（ループする動きは禁止。AGENTS.md 2.8）。G が取れないときは検索の印（primary）。
+ * 検索欄の G。Pixel のホームと同じく、テーマの色の濃淡だけで斜めに塗る（左上が明るく、右下が primary）。
+ * 色相は回さない（Pixel の画面と見比べて合わせた。マスター 2026-12-18）。動かさない（AGENTS.md 2.8）。
+ * G が取れないときは検索の印（primary）。
  */
 @Composable
 fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modifier) {
@@ -95,9 +94,9 @@ fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modif
         Icon(painterResource(R.drawable.ic_huge_search), contentDescription = contentDescription, tint = colors.primary, modifier = modifier.size(size))
         return
     }
-    val stops = remember(colors.primary, colors.tertiary, colors.secondary) {
-        val lifted = hueRotate(colors.primary, 40f)
-        listOf(colors.primary, lifted, colors.tertiary, lerp(colors.tertiary, colors.secondary, 0.5f), colors.primary)
+    // ダークは明るいクリーム色 → primary、ライトは濃い色 → primary（onSurface へ寄せた色から始める）
+    val stops = remember(colors.primary, colors.onSurface) {
+        listOf(lerp(colors.primary, colors.onSurface, MARK_HIGHLIGHT), colors.primary)
     }
     Image(
         image,
@@ -106,7 +105,7 @@ fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modif
             .size(size)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
-                val brush = Brush.sweepGradient(stops)
+                val brush = Brush.linearGradient(stops, start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset(this.size.width, this.size.height))
                 onDrawWithContent {
                     drawContent()
                     // G の形の中だけをグラデーションで塗る
@@ -116,9 +115,5 @@ fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modif
     )
 }
 
-private fun hueRotate(color: Color, degrees: Float): Color {
-    val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(color.toArgb(), hsl)
-    hsl[0] = (hsl[0] + degrees) % 360f
-    return Color(ColorUtils.HSLToColor(hsl))
-}
+/** G の明るい側を onSurface へ寄せる割合。 */
+private const val MARK_HIGHLIGHT = 0.55f
