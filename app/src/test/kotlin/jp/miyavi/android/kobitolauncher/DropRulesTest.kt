@@ -93,6 +93,16 @@ class DropRulesTest {
         assertTrue(last.pages[0].items.single() !is FolderItem)
     }
 
+    @Test fun movingKeepsNameChangedAfterPickUp() {
+        // 持ち上げたときは名前なし、メニューで「仕事」に変えてから置く: 名前は残る
+        val picked = FolderItem(9, "", listOf(app(1), app(2)), Cell(0, 0))
+        val renamed = HomeLayout(pages = listOf(Page(1, listOf(picked.copy(name = "仕事")))))
+        val next = DropRules.apply(renamed, picked, DragOrigin.Page(0, Cell(0, 0)), DropTarget.Grid(0, Cell(2, 3), emptyMap()), 4, 6)!!
+        val moved = next.pages[0].items.single() as FolderItem
+        assertEquals("仕事", moved.name)
+        assertEquals(Cell(2, 3), moved.cell)
+    }
+
     @Test fun takeOutOfFolderUnwrapsLastOne() {
         val folder = FolderItem(9, "", listOf(app(1), app(2)), Cell(0, 0))
         val layout = HomeLayout(pages = listOf(Page(1, listOf(folder))))

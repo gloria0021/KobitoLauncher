@@ -11,8 +11,14 @@ import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
 /** ドラッグを離したときの配置の変え方（副作用なし。null は拒否）。 */
 object DropRules {
 
-    fun apply(layout: HomeLayout, item: HomeItem, origin: DragOrigin, target: DropTarget, cols: Int, rows: Int): HomeLayout? {
+    fun apply(layout: HomeLayout, dragged: HomeItem, origin: DragOrigin, target: DropTarget, cols: Int, rows: Int): HomeLayout? {
         if (target == DropTarget.Invalid) return null
+        // 持ち上げたあとに変わった中身（長押しのメニューで名前・大きさを変えたフォルダなど）を落とさないよう、置くのは保存されている
+        // 今の姿（持ち上げたときの写しを置くと、フォルダの名前が消えていた。マスター指摘 2026-12-19）
+        val item = when (origin) {
+            is DragOrigin.Page, is DragOrigin.Dock, is DragOrigin.Folder -> GridPlacement.findItem(layout, dragged.id) ?: dragged
+            DragOrigin.Drawer, DragOrigin.Menu -> dragged
+        }
         if (target is DropTarget.FolderSlot) {
             val folder = GridPlacement.findItem(layout, target.folderId) as? FolderItem ?: return null
             val from = folder.contents.indexOfFirst { it.id == item.id }.takeIf { it >= 0 } ?: return null
