@@ -382,6 +382,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                             s.glassKind,
                         ) { commit(s.copy(glassKind = it)); askBlur() }
                     }
+                    // アイコンと名前の大きさ（ホーム・ドック・アプリ一覧で共通）
+                    item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
+                    item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
                     item {
                         Choice(
                             stringResource(R.string.icon_shape),
@@ -395,9 +398,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     SettingsPage.Home -> {
                     item { StepSlider(stringResource(R.string.grid_columns), s.columns, LauncherSettings.COLUMNS, 1, { preview(s.copy(columns = it)) }, { commit() }) }
                     item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
-                    item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
-                    item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
-                    item { SwitchRow(stringResource(R.string.show_label), null, s.home.showLabel) { commit(s.copy(home = s.home.copy(showLabel = it))) } }
                     item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
                     item {
                         SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
@@ -422,7 +422,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     previewHeader("dock") { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withKind(s.glassKind), isDock = true, iconSpec = iconSpec, apps = dockApps) }
                     surfaceControls(s.dockSurface, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
-                    item { StepSlider(stringResource(R.string.icon_scale), s.dock.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(dock = s.dock.copy(iconScale = it))) }, { commit() }, suffix = "%") }
 
                     }
                     SettingsPage.Drawer -> {
@@ -568,7 +567,7 @@ private fun SurfacePreview(
                 // ホームのドックと同じ決め方: 数で割った幅に入る大きさを上限に、アイコンの大きさを掛ける
                 BoxWithConstraints(Modifier.align(Alignment.BottomCenter).padding(Spacing.l).fillMaxWidth()) {
                     val slot = (maxWidth - Spacing.l * 2) / settings.dockSize
-                    val icon = minOf(Dimens.iconBase * (settings.dock.iconScale / 100f), slot - Spacing.xs * 2)
+                    val icon = minOf(Dimens.iconBase * (settings.home.iconScale / 100f), slot - Spacing.xs * 2)
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -970,7 +969,7 @@ private fun LookPreview(wallpaper: WallpaperState, powerSave: Boolean, settings:
                             row.forEach { entry ->
                                 val icon = rememberAppIcon(entry, spec)
                                 Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(Modifier.size(48.dp)) { icon?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
+                                    Box(Modifier.size(48.dp * (settings.home.iconScale / 100f))) { icon?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
                                     Text(entry.label, style = label, color = OnWallpaper, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Spacing.xs))
                                 }
                             }

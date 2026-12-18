@@ -511,7 +511,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                 HomeItemView(
                                     item = item,
                                     state = state,
-                                    appearance = settings.home,
+                                    appearance = settings.home.copy(showLabel = true),
                                     shadowLabel = true,
                                     spec = iconSpec,
                                     cellW = cellW,
@@ -823,7 +823,8 @@ private fun Dock(
     val s = state.settings
     val shape = RoundedCornerShape(s.dockSurface.cornerDp.dp)
     // ドックの名前は出さない（固定。マスター指定 2026-12-18）
-    val appearance = s.dock.copy(showLabel = false)
+    // アイコンの大きさはホーム・ドック・アプリ一覧で共通。ドックの名前は出さない（マスター指定 2026-12-18）
+    val appearance = s.home.copy(showLabel = false)
     val style = labelStyle(appearance, shadow = false)
     val labelH = labelHeightFor(style)
     val iconSize = Dimens.iconBase * (appearance.iconScale / 100f)
@@ -919,7 +920,7 @@ private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag
             HomeItemView(
                 item = item,
                 state = state,
-                appearance = state.settings.home,
+                appearance = state.settings.home.copy(showLabel = true),
                 shadowLabel = true,
                 spec = spec,
                 cellW = w,
