@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperSource
 import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperState
 import jp.miyavi.android.genericlauncher.core.designsystem.drawerBackdropRadius
@@ -51,6 +52,10 @@ data class HomeUiState(
     val wallpaperImage: ImageBitmap? = null,
     /** アプリ一覧の後ろに重ねる、ぼかし済みの壁紙（1/4 の大きさ）。 */
     val wallpaperDepth: ImageBitmap? = null,
+    /** ランチャーで選んだ壁紙の一番下あたり（検索のピルの後ろ）の色。 */
+    val wallpaperBottom: Int? = null,
+    /** 壁紙の主な色（許可は要らない）。 */
+    val wallpaperLook: jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperLook? = null,
     val powerSave: Boolean = false,
     val shortcutsVersion: Int = 0,
     val appsLoaded: Boolean = false,
@@ -84,6 +89,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * density) }
     }.flowOn(Dispatchers.Default)
 
+    /** 壁紙の一番下 [BOTTOM_FRACTION] の平均の色（1 回だけ数える）。 */
+    private val wallpaperBottom = blurredWallpaper.map { image ->
+        image?.let { img ->
+            val bmp = img.asAndroidBitmap()
+            val top = (bmp.height * (1f - BOTTOM_FRACTION)).toInt().coerceIn(0, bmp.height - 1)
+            val small = android.graphics.Bitmap.createScaledBitmap(android.graphics.Bitmap.createBitmap(bmp, 0, top, bmp.width, bmp.height - top), 1, 1, true)
+            small.getPixel(0, 0).also { small.recycle() }
+        }
+    }.flowOn(Dispatchers.Default)
+
     private val appsFlow = combine(app.apps.apps, store.hidden) { apps, hidden ->
         val hiddenKeys = hidden.map { componentKey(it.packageName, it.className) }.toSet()
         val list = apps.orEmpty()
@@ -105,9 +120,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    val state: StateFlow<HomeUiState> = combine(base, app.wallpaper.state, blurredWallpaper, depthWallpaper, app.powerSave.powerSave) { s, wp, img, depth, ps ->
-        s.copy(wallpaper = wp, wallpaperImage = img, wallpaperDepth = depth, powerSave = ps)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
+    val state: StateFlow<HomeUiState> = combine(
+        combine(base, app.wallpaper.state, blurredWallpaper, depthWallpaper, app.powerSave.powerSave) { s, wp, img, depth, ps ->
+            s.copy(wallpaper = wp, wallpaperImage = img, wallpaperDepth = depth, powerSave = ps)
+        },
+        wallpaperBottom,
+        app.wallpaper.look,
+    ) { s, bottom, look -> s.copy(wallpaperBottom = bottom, wallpaperLook = look) }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
 
     private val settings get() = state.value.settings
 
@@ -217,3 +236,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         const val MAX_FOLDER_NAME = 40
     }
 }
+
+/** 検索のピルの後ろとみなす、壁紙の一番下の割合。 */
+private const val BOTTOM_FRACTION = 0.12f

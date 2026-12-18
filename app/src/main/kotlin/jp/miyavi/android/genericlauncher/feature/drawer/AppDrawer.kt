@@ -437,7 +437,7 @@ internal fun SearchField(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
-                if (googleMark) GoogleMark(SEARCH_MARK_SIZE, contentDescription = null)
+                if (googleMark) GoogleMark(SEARCH_MARK_SIZE, contentDescription = null, surface = searchBarColor())
                 else Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.primary)
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty() && hint != null) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)

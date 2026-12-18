@@ -1017,7 +1017,8 @@ private fun FontRow(name: String?, title: String, japanese: Boolean, selected: B
             )
             if (!japanese && !unknown) Text(stringResource(R.string.font_latin_only), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
-        if (name != null) FontStatusChip(if (builtin) FontStatus.Builtin else status)
+        // APK に入れたフォントは札を出さない（利用者が知る必要は無い。マスター指定 2026-12-18）
+        if (name != null && !builtin && status != FontStatus.Builtin) FontStatusChip(status)
         if (selected) {
             Box(Modifier.size(28.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))

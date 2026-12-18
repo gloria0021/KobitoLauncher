@@ -170,6 +170,22 @@ fun commonSpec(opacity: SurfaceOpacity, source: GlassSource = GlassSource.All, f
     }
 }
 
+/**
+ * 面に実際に塗られる色味（不透明度込み）。壁紙の層が無いときは、面の下の壁紙を覆う色味（[WALLPAPER_VEIL]）も重なる。
+ * 上に載せる印の色を、後ろに見える色に合わせて決めるのに使う（GoogleMark）。
+ */
+@Composable
+fun SurfaceSpec.effectiveColor(): Color {
+    val env = LocalGlass.current
+    val tint = glassTint()
+    val a = when {
+        !env.real || strength <= 0 -> FALLBACK_OPACITY
+        env.wallpaper -> opacity
+        else -> 1f - (1f - WALLPAPER_VEIL) * (1f - opacity)
+    }
+    return tint.copy(alpha = a.coerceIn(0f, 1f))
+}
+
 /** 色味（どの面も 1 種類）。 */
 @Composable
 fun glassTint(): Color {

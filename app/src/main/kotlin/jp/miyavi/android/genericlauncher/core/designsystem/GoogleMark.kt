@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.compositeOver
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
@@ -88,7 +89,13 @@ private fun loadMark(context: Context): ImageBitmap? {
  * G が取れないときは検索の印（primary）。
  */
 @Composable
-fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modifier) {
+fun GoogleMark(
+    size: Dp,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    /** G のすぐ後ろの面の色（不透明度込み）。null なら透過効果の色味。 */
+    surface: Color? = null,
+) {
     val context = LocalContext.current
     val mark by produceState(cachedMark, context) { if (value == null) value = withContext(Dispatchers.Default) { loadMark(context.applicationContext) } }
     val colors = MaterialTheme.colorScheme
@@ -97,18 +104,23 @@ fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modif
         Icon(painterResource(R.drawable.ic_huge_search), contentDescription = contentDescription, tint = colors.primary, modifier = modifier.size(size))
         return
     }
-    // ダークは明るいクリーム色 → primary、ライトは濃い色 → primary（onSurface へ寄せた色から始める）
-    // 検索のピルの面（色味）。ダークは暗い面、ライトは白に近い面で、透けるほど後ろの壁紙に寄る
-    val dark = colors.surface.luminance() < 0.5f
-    val pill = glassTint()
-    val stops = remember(colors.primary, colors.onSurface, pill, dark) {
-        if (dark) {
-            // ダーク: 明るい側から primary（見えていた。変えない）
-            listOf(lerp(colors.primary, colors.onSurface, MARK_HIGHLIGHT), colors.primary)
+    // G の後ろに実際に見えている色（ピルの面の色を、後ろの壁紙の色の上に重ねた色）で、明るい G か濃い G かを決める。
+    // テーマの明暗では決めない（ライトでピルが薄いと後ろは暗い壁紙になり、濃い G が沈んだ。マスター指摘 2026-12-18）
+    val themeDark = colors.surface.luminance() < 0.5f
+    val wall = LocalWallpaperBackdrop.current
+    val face = surface ?: glassTint()
+    val backdrop = if (wall == null) face.copy(alpha = 1f) else face.compositeOver(wall)
+    val lightInk = if (themeDark) colors.onSurface else colors.surface
+    val darkInk = if (themeDark) colors.surface else colors.onSurface
+    val lightPrimary = if (themeDark) colors.primary else colors.inversePrimary
+    val deepPrimary = if (themeDark) colors.inversePrimary else colors.primary
+    val stops = remember(backdrop, lightInk, darkInk, lightPrimary, deepPrimary) {
+        if (backdrop.luminance() > BACKDROP_LIGHT) {
+            // 明るい後ろ: 濃い色 → 濃い primary
+            listOf(contrastAtLeast(lerp(deepPrimary, darkInk, MARK_HIGHLIGHT), backdrop, darkInk), contrastAtLeast(deepPrimary, backdrop, darkInk))
         } else {
-            // ライト: 濃い側（onSurface）から、少し濃くした primary へ。面に対して 3:1 以上（WCAG の図形の基準）を必ず取る。
-            // 前は明るい側から始めていたので、白に近い面と明るい壁紙の上で沈んだ（マスター指摘 2026-12-18）
-            listOf(colors.onSurface, contrastAtLeast(lerp(colors.primary, colors.onSurface, MARK_LIGHT_DEEPEN), pill, colors.onSurface))
+            // 暗い後ろ: 明るい色 → 明るい primary（Pixel のダークと同じ）
+            listOf(contrastAtLeast(lerp(lightPrimary, lightInk, MARK_HIGHLIGHT), backdrop, lightInk), contrastAtLeast(lightPrimary, backdrop, lightInk))
         }
     }
     Image(
@@ -130,8 +142,11 @@ fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modif
 
 /** G の明るい側を onSurface へ寄せる割合（ダーク）。 */
 private const val MARK_HIGHLIGHT = 0.55f
-/** ライトで primary を onSurface へ寄せて濃くする割合。 */
-private const val MARK_LIGHT_DEEPEN = 0.3f
+/** 後ろの色がこれより明るければ濃い G にする（相対輝度）。 */
+private const val BACKDROP_LIGHT = 0.4f
+
+/** G の後ろの壁紙の色（ホームの一番下あたり。ホームが与える）。null なら面の色だけで決める。 */
+val LocalWallpaperBackdrop = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 /** G と面の明るさの比の下限（WCAG の図形の基準）。後ろの壁紙が透けるぶんの余裕を足す。 */
 private const val MARK_MIN_CONTRAST = 4.0
 

@@ -86,6 +86,9 @@ import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
+import jp.miyavi.android.genericlauncher.core.designsystem.LocalWallpaperBackdrop
+import jp.miyavi.android.genericlauncher.core.designsystem.effectiveColor
+import androidx.compose.ui.graphics.compositeOver
 import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_FLIGHT_LEAD_MS
 import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_FLIGHT_DAMPING
 import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_FLIGHT_STIFFNESS
@@ -428,7 +431,15 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    CompositionLocalProvider(LocalGlass provides glass, LocalWindowDepth provides windowDepth) {
+    // G の後ろの壁紙の色: ランチャーで選んだ壁紙なら一番下あたりの色、無ければ壁紙の主な色。ダークの暗さも重ねる
+    val scrimColor = MaterialTheme.colorScheme.scrim
+    val wallpaperBackdrop = remember(state.wallpaperBottom, state.wallpaperLook, dim, scrimColor) {
+        (state.wallpaperBottom ?: state.wallpaperLook?.primary)?.let { argb ->
+            val c = androidx.compose.ui.graphics.Color(argb)
+            if (dim > 0f) scrimColor.copy(alpha = dim).compositeOver(c) else c
+        }
+    }
+    CompositionLocalProvider(LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -934,7 +945,7 @@ private fun SearchPill(spec: SurfaceSpec, onClick: () -> Unit, modifier: Modifie
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
         // Pixel のホームと同じく、テーマの面の色に、テーマの色の G
-        GoogleMark(SEARCH_MARK_SIZE, contentDescription = stringResource(R.string.search_cd))
+        GoogleMark(SEARCH_MARK_SIZE, contentDescription = stringResource(R.string.search_cd), surface = spec.effectiveColor())
     }
 }
 
