@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.key
+import androidx.compose.animation.core.animateIntOffsetAsState
 import jp.miyavi.android.kobitolauncher.core.designsystem.GlassSource
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.commonSpec
@@ -299,6 +302,8 @@ fun LargeFolder(
     onLeafLongPress: (LeafItem, Rect, Offset) -> Unit = { _, b, p -> onLongPress(b, p) },
     /** 持ち上げている中のアイコン（その場所は空けて見せる）。 */
     hiddenLeafId: Long? = null,
+    /** 持ち上げた中のアイコンを、このフォルダの中で置こうとしている番号（ほかのアイコンがばねで場所を空ける）。 */
+    dropIndex: Int? = null,
 ) {
     val colors = folderColors()
     val motion = MaterialTheme.motionScheme
@@ -346,22 +351,36 @@ fun LargeFolder(
             val cellW = maxWidth / 2
             val cellH = maxHeight / 2
             val iconSize = min(min(cellW, cellH) * FolderDimens.ICON_FILL, iconLimit)
-            val shown = if (folder.contents.size > 4) folder.contents.take(3) else folder.contents
-            val rest = folder.contents.drop(shown.size)
-            Column {
-                (0 until 2).forEach { r ->
-                    Row {
-                        (0 until 2).forEach { c ->
-                            val i = r * 2 + c
-                            Box(Modifier.size(cellW, cellH), contentAlignment = Alignment.Center) {
-                                when {
-                                    i < shown.size -> Box(Modifier.graphicsLayer { alpha = if (shown[i].id == hiddenLeafId) 0f else 1f }) {
-                                        LargeFolderIcon(shown[i], state, spec, iconSize, onLaunch) { b, p -> onLeafLongPress(shown[i], b, p) }
-                                    }
-                                    i == 3 && rest.isNotEmpty() -> MoreTile(rest, state, spec, iconSize, colors)
-                                }
-                            }
+            // 並べ替えの途中は、置こうとしている所へ移した並びで見せる（離すと同じ並びで確定する。マスター指摘 2026-12-19）
+            val order = remember(folder.contents, hiddenLeafId, dropIndex) {
+                val from = folder.contents.indexOfFirst { it.id == hiddenLeafId }
+                if (from < 0 || dropIndex == null) folder.contents
+                else folder.contents.toMutableList().apply { add(dropIndex.coerceIn(0, lastIndex), removeAt(from)) }
+            }
+            val shown = if (order.size > LARGE_FOLDER_SLOTS) order.take(LARGE_FOLDER_SLOTS - 1) else order
+            val rest = order.drop(shown.size)
+            val motion = MaterialTheme.motionScheme
+            val density = LocalDensity.current
+            Box(Modifier.fillMaxSize()) {
+                shown.forEachIndexed { i, leaf ->
+                    key(leaf.id) {
+                        // 場所が変わったアイコンは、ばねで新しい区画へ動く
+                        val target = with(density) { IntOffset((cellW * (i % 2)).roundToPx(), (cellH * (i / 2)).roundToPx()) }
+                        val pos by animateIntOffsetAsState(target, motion.defaultSpatialSpec(), label = "largeFolderSlot")
+                        Box(
+                            Modifier
+                                .offset { pos }
+                                .size(cellW, cellH)
+                                .graphicsLayer { alpha = if (leaf.id == hiddenLeafId) 0f else 1f },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LargeFolderIcon(leaf, state, spec, iconSize, onLaunch) { b, p -> onLeafLongPress(leaf, b, p) }
                         }
+                    }
+                }
+                if (rest.isNotEmpty()) {
+                    Box(Modifier.offset(cellW, cellH).size(cellW, cellH), contentAlignment = Alignment.Center) {
+                        MoreTile(rest, state, spec, iconSize, colors)
                     }
                 }
             }
@@ -427,6 +446,8 @@ private fun MoreTile(rest: List<LeafItem>, state: HomeUiState, spec: IconSpec, s
 }
 
 private const val LARGE_FOLDER_TARGET_SCALE = 1.04f
+/** 大のフォルダの前の板の区画の数（2×2）。 */
+const val LARGE_FOLDER_SLOTS = 4
 private const val MORE_TILE = 0.3f
 private const val MORE_GAP = 0.08f
 private const val MORE_ICON_ALPHA = 0.55f

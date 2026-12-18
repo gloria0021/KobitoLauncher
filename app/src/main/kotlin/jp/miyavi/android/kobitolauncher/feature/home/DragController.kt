@@ -251,6 +251,14 @@ class DragController(
             return
         }
         val fromFolder = origin as? DragOrigin.Folder
+        // 大のフォルダから持ち上げた中のアイコンを、そのフォルダの上で動かす: フォルダの中の並べ替え（マスター指摘 2026-12-19）
+        if (fromFolder != null && g.folder == null) {
+            largeFolderSlot(fromFolder.folderId, pointer)?.let { (_, index) ->
+                cancelHover()
+                target = DropTarget.FolderSlot(fromFolder.folderId, index)
+                return
+            }
+        }
         val folder = g.folder
         if (fromFolder != null && folder != null && folder.folderId == fromFolder.folderId) {
             if (folder.grid.inflate(g.cellSize.width / 3).contains(pointer)) {
@@ -328,6 +336,28 @@ class DragController(
                 pendingTarget = null
             }
         }
+    }
+
+    /** 今のページの大のフォルダ [folderId] の上なら、そのフォルダの前の板の区画（左上 0〜右下 3）と、その区画の場所。 */
+    private fun largeFolderSlot(folderId: Long, pointer: Offset): Pair<Rect, Int>? {
+        val g = geometry
+        val page = pager.currentPage
+        val f = layout().pages.getOrNull(page)?.items?.firstOrNull { it.id == folderId } as? FolderItem ?: return null
+        if (!f.large) return null
+        val shown = displacedFor(page)[f.id] ?: f.cell
+        val rect = Rect(g.cellTopLeft(shown), Size(g.cellSize.width * f.span.w, g.cellSize.height * f.span.h))
+        val center = pointer - grab + Offset(visualSize.width / 2, visualSize.height / 2)
+        if (!rect.contains(center)) return null
+        val col = if (center.x < rect.center.x) 0 else 1
+        val row = if (center.y < rect.center.y) 0 else 1
+        // 「+n」の区画には並べない（5 個以上なら前の 3 つの中で）
+        val last = (if (f.contents.size > LARGE_FOLDER_SLOTS) LARGE_FOLDER_SLOTS - 2 else f.contents.size - 1).coerceAtLeast(0)
+        val index = (row * 2 + col).coerceAtMost(last)
+        val slot = Rect(
+            Offset(rect.left + rect.width / 2 * (index % 2), rect.top + rect.height / 2 * (index / 2)),
+            Size(rect.width / 2, rect.height / 2),
+        )
+        return slot to index
     }
 
     private fun cancelHover() {
@@ -415,6 +445,9 @@ class DragController(
             accepted && goal is DropTarget.Grid -> geometry.cellTopLeft(goal.cell)
             accepted && goal is DropTarget.DockSlot -> geometry.dockSlotRect(goal.index).let { slotTopLeft(it) }
             accepted && goal is DropTarget.Merge -> mergeDestination(goal)
+            // 大のフォルダの中で並べ替えた: その区画へ吸い込まれる
+            accepted && goal is DropTarget.FolderSlot && geometry.folder == null ->
+                (origin as? DragOrigin.Folder)?.let { largeFolderSlot(it.folderId, lastPointer) }?.first?.let { slotTopLeft(it) }
             accepted && goal is DropTarget.FolderSlot -> null
             // × へ落として外した: 置き場の真ん中へ吸い込まれて消える
             accepted && goal == DropTarget.Action(DragAction.Remove) -> geometry.actionTargets[DragAction.Remove]?.let { slotTopLeft(it) }
