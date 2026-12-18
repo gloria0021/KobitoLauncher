@@ -98,13 +98,21 @@ private fun iconRim(): Brush {
     val c = MaterialTheme.colorScheme
     val dark = c.surface.luminance() < 0.5f
     val top = if (dark) c.onSurface.copy(alpha = ICON_RIM_ALPHA_DARK) else c.surfaceContainerLowest.copy(alpha = ICON_RIM_ALPHA_LIGHT)
-    return Brush.verticalGradient(listOf(top, top.copy(alpha = 0f)))
+    // 左上に強い光、右下に弱い照り返し（ガラスの厚みの縁。案 C）
+    return Brush.linearGradient(
+        0f to top,
+        ICON_RIM_FADE to top.copy(alpha = 0f),
+        (1f - ICON_RIM_FADE) to top.copy(alpha = 0f),
+        1f to top.copy(alpha = top.alpha * ICON_RIM_BACK),
+    )
 }
 
 private val ICON_RIM_WIDTH = 1.dp
 private const val ICON_FROSTED_ALPHA = 0.45f
-private const val ICON_RIM_ALPHA_DARK = 0.22f
+private const val ICON_RIM_ALPHA_DARK = 0.32f
 private const val ICON_RIM_ALPHA_LIGHT = 0.8f
+private const val ICON_RIM_FADE = 0.4f
+private const val ICON_RIM_BACK = 0.45f
 
 /** 代わりの面の不透明度（省電力モード・強さ 0）。 */
 const val FALLBACK_OPACITY = 0.85f

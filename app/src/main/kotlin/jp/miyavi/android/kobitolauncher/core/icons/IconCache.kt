@@ -115,7 +115,7 @@ class IconCache(context: Context) {
     companion object {
         private const val MEMORY_BYTES = 24 * 1024 * 1024
         /** 描き方を変えたら上げて、キャッシュのフォルダの古い絵を使わないようにする。 */
-        private const val RENDER_VERSION = 5
+        private const val RENDER_VERSION = 6
         /** 形を持たない古いアイコンの台。アプリのアイコンの見た目の一部なので、テーマの色ではなく白（今の Pixel Launcher と同じ）。 */
         private const val LEGACY_PLATE = 0xFFFFFFFF.toInt()
 
@@ -125,6 +125,8 @@ class IconCache(context: Context) {
             val canvas = Canvas(content)
             if (spec.glass) {
                 drawGlyph(canvas, drawable, spec)
+                // 印そのものをガラスのレンズに（案 C。マスター選択 2026-12-18）
+                GlyphExtractor.toLens(content, spec.themedForeground)
             } else if (drawable is AdaptiveIconDrawable) {
                 val mono = drawable.monochrome
                 if (spec.themed && mono != null) {
@@ -279,6 +281,87 @@ internal object GlyphExtractor {
             weight += a
         }
         return if (weight > 0f) sum / weight else 1f
+    }
+
+    /** レンズの縁の幅・影のずれ（一辺に対する割合）と、各層の濃さ。 */
+    private const val LENS_EDGE = 0.012f
+    private const val LENS_SHADOW_OFFSET = 0.016f
+    private const val LENS_SHADOW_BLUR = 0.02f
+    private const val LENS_FILL_TOP = 0.78f
+    private const val LENS_FILL_BOTTOM = 0.38f
+    private const val LENS_LIGHT = 0.95f
+    private const val LENS_SHADE = 0.35f
+    private const val LENS_DROP = 0.3f
+
+    /**
+     * 印（[bitmap] の不透明な所）を、半透明のガラスのレンズに描き直す（案 C）。
+     * 面は [color] を上から下へ薄く、左上の縁に白い光、右下の縁に影、下へ柔らかい影を落とす。絵を作るときに 1 回だけ。
+     */
+    fun toLens(bitmap: Bitmap, color: Int) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val px = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+        val a = FloatArray(w * h) { (px[it] ushr 24) / 255f }
+        val edge = maxOf(1, (w * LENS_EDGE).toInt())
+        val soft = boxBlur(a, w, h, edge)
+        val drop = boxBlur(a, w, h, maxOf(1, (w * LENS_SHADOW_BLUR).toInt()))
+        val off = maxOf(1, (w * LENS_SHADOW_OFFSET).toInt())
+        fun at(arr: FloatArray, x: Int, y: Int): Float = if (x in 0 until w && y in 0 until h) arr[y * w + x] else 0f
+        val cr = ((color shr 16) and 0xFF) / 255f
+        val cg = ((color shr 8) and 0xFF) / 255f
+        val cb = (color and 0xFF) / 255f
+        for (y in 0 until h) {
+            val fillAlpha = LENS_FILL_TOP + (LENS_FILL_BOTTOM - LENS_FILL_TOP) * (y / (h - 1f))
+            for (x in 0 until w) {
+                val i = y * w + x
+                val ai = a[i]
+                // 下へ落ちる影（印の外側だけ）
+                var outA = LENS_DROP * at(drop, x, y - off) * (1f - ai)
+                var r = 0f; var g = 0f; var b = 0f
+                // 面
+                val fa = ai * fillAlpha
+                r = r * (1 - fa) + cr * fa; g = g * (1 - fa) + cg * fa; b = b * (1 - fa) + cb * fa
+                outA = fa + outA * (1 - fa)
+                // 右下の縁の影・左上の縁の光（内側から見て、その向きの隣が外なら縁）
+                val shade = ai * (1f - at(soft, x + edge, y + edge)) * LENS_SHADE
+                r *= (1 - shade); g *= (1 - shade); b *= (1 - shade)
+                outA = shade + outA * (1 - shade)
+                val light = ai * (1f - at(soft, x - edge, y - edge)) * LENS_LIGHT
+                r = r * (1 - light) + light; g = g * (1 - light) + light; b = b * (1 - light) + light
+                outA = light + outA * (1 - light)
+                // r,g,b は前乗せ済み。ARGB へ戻す
+                val oa = outA.coerceIn(0f, 1f)
+                px[i] = if (oa <= 0f) 0 else {
+                    fun ch(v: Float) = (v / oa * 255f + 0.5f).toInt().coerceIn(0, 255)
+                    ((oa * 255f + 0.5f).toInt() shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
+                }
+            }
+        }
+        bitmap.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    /** 箱型のぼかし（縦横の 2 回）。 */
+    private fun boxBlur(src: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val tmp = FloatArray(w * h)
+        val out = FloatArray(w * h)
+        val n = (2 * r + 1).toFloat()
+        for (y in 0 until h) {
+            var sum = 0f
+            for (x in -r..r) sum += src[y * w + x.coerceIn(0, w - 1)]
+            for (x in 0 until w) {
+                tmp[y * w + x] = sum / n
+                sum += src[y * w + (x + r + 1).coerceAtMost(w - 1)] - src[y * w + (x - r).coerceAtLeast(0)]
+            }
+        }
+        for (x in 0 until w) {
+            var sum = 0f
+            for (y in -r..r) sum += tmp[y.coerceIn(0, h - 1) * w + x]
+            for (y in 0 until h) {
+                out[y * w + x] = sum / n
+                sum += tmp[(y + r + 1).coerceAtMost(h - 1) * w + x] - tmp[(y - r).coerceAtLeast(0) * w + x]
+            }
+        }
+        return out
     }
 
     /** [bitmap] を、背景の明るさ [backLuma] との差を濃さにした [color] の印へ描き直す。 */

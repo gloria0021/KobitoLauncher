@@ -36,8 +36,9 @@ class GlassIconTest {
         val bmp: Bitmap = IconCache.render(AdaptiveIconDrawable(ColorDrawable(Color.WHITE), logo), spec)
         assertEquals("background", 0, Color.alpha(bmp.getPixel(20, 20)))
         val center = bmp.getPixel(50, 50)
-        assertTrue("glyph alpha ${Color.alpha(center)}", Color.alpha(center) > 200)
-        assertEquals(Color.red(glyph), Color.red(center))
+        assertTrue("glyph alpha ${Color.alpha(center)}", Color.alpha(center) in 90..230)
+        // レンズの面は印の色（光・影は縁だけ）
+        assertTrue("center red ${Color.red(center)}", kotlin.math.abs(Color.red(center) - Color.red(glyph)) <= 8)
     }
 
     @Test fun oldSwitchMapsToMinimal() {
