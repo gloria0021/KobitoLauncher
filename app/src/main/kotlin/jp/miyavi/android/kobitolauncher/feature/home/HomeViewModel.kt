@@ -136,6 +136,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.updateLayout { GridPlacement.trimEmptyPages(transform(it)) } }
     }
 
+    /** [source] のアイコンを上へスワイプしたときに開くアプリ。null なら外す。 */
+    fun setSwipeApp(source: AppKey, target: AppKey?) = updateSettings { s ->
+        val key = componentKey(source.packageName, source.className)
+        s.copy(swipeApps = if (target == null) s.swipeApps - key else s.swipeApps + (key to target))
+    }
+
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
         viewModelScope.launch { store.updateSettings(transform) }
     }

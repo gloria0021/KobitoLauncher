@@ -199,6 +199,11 @@ data class LauncherSettings(
     val widgetOpacity: Int = 50,
     /** ページを送ると壁紙も横にずれる（マスター指定 2026-12-18）。 */
     val wallpaperScroll: Boolean = true,
+    /**
+     * アプリのアイコンを上へスワイプしたときに開く別のアプリ（キーは「パッケージ名/クラス名」。マスター指定 2026-12-18）。
+     * 割り当てたアイコンは、上へのスワイプでアプリ一覧ではなくそのアプリを開く。
+     */
+    val swipeApps: Map<String, AppKey> = emptyMap(),
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {

@@ -46,6 +46,11 @@
     <string name="menu_shortcuts_collapse">ショートカットを閉じる</string>
     <string name="menu_shortcut_add">%s をホームに追加</string>
     <string name="menu_settings">ランチャーの設定</string>
+    <string name="menu_swipe">スワイプ設定</string>
+    <string name="swipe_title">上へスワイプで開くアプリ</string>
+    <string name="swipe_summary">「%1$s」のアイコンを上へスワイプしたときに開きます</string>
+    <string name="swipe_none">割り当てない（アプリ一覧を開く）</string>
+    <string name="swipe_search">アプリを検索</string>
     <string name="menu_settings_short">ホーム設定</string>
     <string name="menu_widget_settings">ウィジェットの設定</string>
     <string name="menu_resize">大きさを変える</string>

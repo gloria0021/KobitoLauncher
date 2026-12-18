@@ -70,6 +70,13 @@ class BackupCodecTest {
         assertTrue(BackupCodec.decode(text, 0) { _, _ -> true } is BackupCodec.Result.Ok)
     }
 
+    @Test fun keepsSwipeApps() {
+        val settings = LauncherSettings(swipeApps = mapOf("a/a.Main" to AppKey("b", "b.Main")))
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), settings, 1)
+        val result = BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok
+        assertEquals(settings.swipeApps, result.settings.swipeApps)
+    }
+
     @Test fun clampsOutOfRangeSettings() {
         val text = BackupCodec.encode(HomeLayout(), emptySet(), LauncherSettings(columns = 99, glassStrength = -3), now = 1)
         val result = BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok

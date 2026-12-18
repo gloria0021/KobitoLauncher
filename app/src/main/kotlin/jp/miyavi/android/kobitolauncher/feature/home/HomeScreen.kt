@@ -2,6 +2,7 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import jp.miyavi.android.kobitolauncher.core.wallpaper.wallpaperPickerIntent
 import jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate
 import android.app.WallpaperManager
@@ -229,6 +230,18 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val drawer = remember { DrawerController(scope, { hapticsRef.value }, { removed }) }
     var menu by remember { mutableStateOf<MenuRequest?>(null) }
     var bubble by remember { mutableStateOf<AppEntry?>(null) }
+    // スワイプ設定を開いているアプリ
+    var swipeSetting by remember { mutableStateOf<AppEntry?>(null) }
+    swipeSetting?.let { src ->
+        SwipeAppPicker(
+            source = src,
+            current = state.settings.swipeApps[componentKey(src.component.packageName, src.component.className)],
+            apps = state.drawerApps,
+            spec = rememberIconSpec(settings.iconShape, IconStyle.Normal),
+            onPick = { target -> viewModel.setSwipeApp(src.key, target); swipeSetting = null },
+            onDismiss = { swipeSetting = null },
+        )
+    }
     val snackbar = remember { SnackbarHostState() }
     val resources = androidx.compose.ui.platform.LocalResources.current
     bubble?.let { BubbleRequest(it, notify = { res -> scope.launch { snackbar.showSnackbar(resources.getString(res)) } }) { bubble = null } }
@@ -434,6 +447,29 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
+    val swipeLaunch = rememberUpdatedState<(AppEntry, Rect) -> Unit> { e, b -> launchEntry(e, b) }
+
+    /**
+     * 上へのスワイプで別のアプリを開くアイコン（スワイプ設定。マスター指定 2026-12-18）。[p] の下の今のページ・ドックの
+     * アプリに割り当てがあれば、開くアプリとアイコンの位置。無ければ null（いつものようにアプリ一覧を開く）。
+     */
+    fun swipeTargetAt(p: Offset): Pair<AppEntry, Rect>? {
+        val st = stateRef.value
+        if (st.settings.swipeApps.isEmpty()) return null
+        val lay = layoutRef.value
+        val slot = geometry.dockSlotAt(p)
+        val (item, bounds) = if (slot != null) {
+            (lay.dock.getOrNull(slot) ?: return null) to geometry.dockSlotRect(slot)
+        } else {
+            val cell = geometry.cellUnder(p) ?: return null
+            val found = lay.pages.getOrNull(pager.currentPage)?.items?.firstOrNull { it.cell == cell && it.span == Span() } ?: return null
+            found to Rect(geometry.cellTopLeft(cell), geometry.cellSize)
+        }
+        val app = (item as? AppItem)?.app ?: return null
+        val target = st.settings.swipeApps[componentKey(app.packageName, app.className)] ?: return null
+        return (st.app(target) ?: return null) to bounds
+    }
+
     fun launchLeaf(item: HomeItem, bounds: Rect) {
         when (item) {
             is AppItem -> state.app(item.app)?.let { launchEntry(it, bounds, item.id) }
@@ -484,14 +520,21 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null) return@awaitEachGesture
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
+                        // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
+                        val swipeTarget = swipeTargetAt(down.position)
                         var opening = false
                         var notified = false
                         var pulledDown = 0f
                         val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
                             change.consume()
                             opening = over < 0
-                            if (opening) drawer.dragBy(-over) else pulledDown += over
+                            if (opening) { if (swipeTarget == null) drawer.dragBy(-over) } else pulledDown += over
                         } ?: return@awaitEachGesture
+                        if (opening && swipeTarget != null) {
+                            swipeLaunch.value(swipeTarget.first, swipeTarget.second)
+                            verticalDrag(start.id) { it.consume() }
+                            return@awaitEachGesture
+                        }
                         tracker.addPosition(start.uptimeMillis, start.position)
                         verticalDrag(start.id) { change ->
                             tracker.addPosition(change.uptimeMillis, change.position)
@@ -738,6 +781,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onResize = { item -> dismissMenu(); resizing = item.id },
                     onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pager.currentPage) },
                     onFolderRename = { id, name -> viewModel.renameFolder(id, name) },
+                    onSwipeSetting = { swipeSetting = it },
                     onFolderSize = { id, large -> viewModel.setFolderLarge(id, large) },
                     onShortcutDrag = { info, bounds, pointer ->
                         val item = ShortcutItem(layoutRef.value.nextId, info.`package`, info.id, 0L)
@@ -1061,6 +1105,7 @@ private fun MenuOverlay(
     onShortcutDrag: (android.content.pm.ShortcutInfo, Rect, Offset) -> Unit,
     onShortcutAdd: (android.content.pm.ShortcutInfo) -> Unit,
     onFolderRename: (Long, String) -> Unit,
+    onSwipeSetting: (AppEntry) -> Unit,
     onFolderSize: (Long, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1098,14 +1143,17 @@ private fun MenuOverlay(
             }
             // アプリの長押し: 面の行はアプリ情報だけ。バブルとランチャーの設定は、メニューの一番下（ショートカットの下）に左から並ぶ丸いボタン（マスター指定 2026-12-18）。
             // ホームから外すのは上端の × へドラッグ、隠すのはアプリ一覧の置き場から、壁紙はホームの何も無い所の長押しから
+            // アプリの長押し（マスター指定 2026-12-18）: 上の面にスワイプ設定とアプリ情報、真ん中にショートカット、下にバブル
             val list = buildList {
-                if (entry != null) add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
+                if (entry != null) {
+                    add(MenuAction(R.drawable.ic_huge_touch, stringResource(R.string.menu_swipe)) { onDismiss(); onSwipeSetting(entry) })
+                    add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
+                }
             }
             val quick = buildList {
                 if (entry != null && entry.user == android.os.Process.myUserHandle() && entry.component.packageName != context.packageName) {
                     add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_bubble)) { onDismiss(); onBubble(entry) })
                 }
-                add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings), shortLabel = stringResource(R.string.menu_settings_short)) { onDismiss(); actions.openSettings() })
             }
             GlassMenu(
                 anchor = request.anchor,
