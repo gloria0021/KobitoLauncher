@@ -1081,7 +1081,7 @@ private fun MenuOverlay(
                 visible = visible,
                 onDismiss = onDismiss,
                 actions = emptyList(),
-                quickActions = listOf(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() }),
+                quickActions = listOf(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings), shortLabel = stringResource(R.string.menu_settings_short)) { onDismiss(); actions.openSettings() }),
                 header = {
                     FolderMenuCards(
                         name = live.name,
@@ -1108,7 +1108,7 @@ private fun MenuOverlay(
                 if (entry != null && entry.user == android.os.Process.myUserHandle() && entry.component.packageName != context.packageName) {
                     add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_bubble)) { onDismiss(); onBubble(entry) })
                 }
-                add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
+                add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings), shortLabel = stringResource(R.string.menu_settings_short)) { onDismiss(); actions.openSettings() })
             }
             GlassMenu(
                 anchor = request.anchor,

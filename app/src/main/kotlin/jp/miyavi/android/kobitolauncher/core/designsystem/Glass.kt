@@ -292,6 +292,8 @@ private fun Modifier.blurSurface(state: HazeState, spec: SurfaceSpec, tint: Colo
     val radius = BLUR_RADIUS_MAX * (spec.strength.coerceIn(0, 10) / 10f)
     val style = remember(radius, tint, behind, spec.opacity) {
         HazeBlurStyle {
+            // 粒（ノイズ）を足さない。既定の粒は、不透明度を下げると面の上でザラザラに見えた（マスター指摘 2026-12-18）
+            noiseFactor(0f)
             blurRadius(radius)
             // 透かす元の無い所の色
             backgroundColor(behind)
@@ -348,6 +350,8 @@ fun Modifier.backdropBlur(strength: Int): Modifier = composed {
         val radius = BLUR_RADIUS_MAX * (strength.coerceIn(1, 10) / 10f)
         val style = remember(radius, scrim) {
             HazeBlurStyle {
+                // 粒（ノイズ）を足さない。既定の粒は、不透明度を下げると面の上でザラザラに見えた（マスター指摘 2026-12-18）
+                noiseFactor(0f)
                 blurRadius(radius)
                 colorEffects(listOf(HazeColorEffect.tint(scrim.copy(alpha = 0.15f))))
             }

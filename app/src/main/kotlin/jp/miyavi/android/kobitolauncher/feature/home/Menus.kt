@@ -74,7 +74,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** メニューの 1 行。 */
-data class MenuAction(val icon: Int, val label: String, val toggle: Boolean? = null, val onClick: () -> Unit)
+/** [shortLabel] は丸いボタンの下に出す短い名前（無ければ [label]）。 */
+data class MenuAction(val icon: Int, val label: String, val toggle: Boolean? = null, val shortLabel: String? = null, val onClick: () -> Unit)
 
 /**
  * ガラスのメニュー（AGENTS.md 2.7。Pixel のランチャーと同じ形。マスター指定 2026-12-18）。長押しした所から出る（FR-043）。外を押すと閉じる。
@@ -213,19 +214,42 @@ private fun AnchoredLayout(anchor: Rect, onPlaced: (Boolean) -> Unit, content: @
     }
 }
 
-/** 印だけの丸いボタン。面はメニューと同じ透過効果。名前は読み上げに渡す。 */
+/**
+ * 丸いボタンと、その下の短い名前（マスター指定 2026-12-18）。面はメニューと同じ透過効果。名前は壁紙の上に直接載るので、
+ * ホームの名前と同じく白に弱い影。
+ */
 @Composable
 private fun QuickButton(action: MenuAction) {
-    Box(
+    val text = action.shortLabel ?: action.label
+    Column(
         Modifier
-            .size(MENU_ROW_HEIGHT)
-            .glassSurface(menuSpec(), CircleShape)
-            .clip(CircleShape)
+            .width(QUICK_WIDTH)
+            .clip(RoundedCornerShape(QUICK_CORNER))
             .clickable(onClickLabel = action.label, role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
-            .semantics { contentDescription = action.label },
-        contentAlignment = androidx.compose.ui.Alignment.Center,
+            .semantics(mergeDescendants = true) { contentDescription = action.label },
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
     ) {
-        Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(20.dp))
+        Box(
+            Modifier.size(MENU_ROW_HEIGHT).glassSurface(menuSpec(), CircleShape),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                shadow = androidx.compose.ui.graphics.Shadow(
+                    MaterialTheme.colorScheme.scrim.copy(alpha = jp.miyavi.android.kobitolauncher.core.designsystem.LabelShadow.ALPHA),
+                    jp.miyavi.android.kobitolauncher.core.designsystem.LabelShadow.offset,
+                    jp.miyavi.android.kobitolauncher.core.designsystem.LabelShadow.BLUR,
+                ),
+            ),
+            color = jp.miyavi.android.kobitolauncher.core.designsystem.OnWallpaper,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(top = Spacing.xs),
+        )
     }
 }
 
@@ -308,7 +332,10 @@ private val MENU_CORNER = 28.dp
 private val MENU_CARD_GAP = 4.dp
 private val MENU_ROW_HEIGHT = 52.dp
 /** 丸いボタンどうしの間。 */
-private val QUICK_GAP = 8.dp
+private val QUICK_GAP = 4.dp
+/** 丸いボタンと名前の幅（名前が入る幅）と、押した反応の角丸。 */
+private val QUICK_WIDTH = 76.dp
+private val QUICK_CORNER = 16.dp
 /** これより多いショートカットは畳む。 */
 private const val COLLAPSE_SHORTCUTS_OVER = 3
 
