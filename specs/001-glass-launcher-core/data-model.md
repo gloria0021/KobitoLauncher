@@ -27,7 +27,7 @@
 
 - **ShortcutItem**: `packageName`、`shortcutId`、`user`、`cell`。名前と絵は毎回 `LauncherApps` から取る（FR-048〜051）。ドックにも置ける
 
-- **FolderItem**: `id`、`name`（空でよい）、`apps`（AppItem・ShortcutItem の並び。2 つ以上）、`cell`。中が 1 つになったらその要素に置き換え、0 なら消す（FR-056〜060）。ドックにも置ける
+- **FolderItem**: `id`、`name`（空でよい）、`contents`（AppItem・ShortcutItem の並び。2 つ以上）、`cell`、`large`（Boolean、既定 false。true は 2×2。ドックでは false だけ。FR-059）。中が 1 つになったらその要素に置き換え、0 なら消す（FR-056〜060）。ドックにも置ける
 
 ### DockSlot
 
@@ -42,9 +42,14 @@
 | 項目 | 値 | 既定 |
 |---|---|---|
 | `glassStyle` | `Glass` / `Blur`（共通。検索のピル・メニュー・シート・ウィジェットの台） | `Glass` |
-| `glassStrength` | 0〜10（0 は代わりの面） | 6 |
+| `glassStrength` / `blurKindStrength` | ガラス・ぼかしそれぞれの強さ 0〜10（0 は代わりの面。FR-014） | 8 / 5 |
+| `glassKindOpacity` / `blurKindOpacity` | ガラス・ぼかしそれぞれの不透明度 0〜100%（メニューの値。FR-014） | 10 / 30 |
+| `darkMode` | `Auto` / `Light` / `Dark`（FR-068a） | `Auto` |
+| `fontFamily` | Google Fonts の名前、null は端末のフォント（FR-068b） | null |
+| `iconStyle` | `Normal` / `Minimal` / `Glass`、null は古い保存（`themedIcons` から決める。FR-009） | null |
+| `swipeApps` | 「パッケージ名/クラス名」→ 開く AppKey（FR-006b） | 空 |
 | `iconShape` | `Circle` / `Square` | `Circle` |
-| `themedIcons` | Boolean | false |
+| `themedIcons` | Boolean（古い保存を読むために残す。`iconStyle` が無いときだけ使う） | false |
 | `badgeStyle` | `Count` / `Dot` / `None` | `Count` |
 | `home` | ItemAppearance（下）＋ `columns` 4〜6・`rows` 6〜8 | アイコン 100%・名前 100%・名前あり・4 × 6 |
 | `dock` | ItemAppearance ＋ `size` 4〜6 | アイコン 100%・名前 100%・名前なし・4 |
@@ -69,7 +74,7 @@
 
 | 項目 | 値 |
 |---|---|
-| `kind` | `None`（ドックだけ）/ `Blur` / `Glass` |
+| `kind` | 使わない（種類と強さは見た目の共通の設定に従う。FR-039。2026-12-18 改訂。以前は `None`（ドックだけ）/ `Blur` / `Glass` を面ごとに選べた） |
 | `strength` | 0〜10（`None` のときは使わない） |
 | `cornerRadius` | 0〜48dp（2dp 刻み）。アプリ一覧は上の 2 つの角だけ |
 | `opacity` | 0〜100%（5% 刻み）。アプリ一覧は名前が AA を割る値を選ばせないか、名前に影を付ける（FR-039） |
@@ -79,7 +84,7 @@
 ### Backup（書き出すファイル。FR-054・055）
 
 - `format`（固定の識別子）、`version`、`exportedAt`、`layout`（HomeLayout。ウィジェットは提供元・位置・大きさだけで `appWidgetId` は含めない）、`hidden`、`settings`。
-- アプリはパッケージ名とクラス名で当て直す。無ければ飛ばす。読めない・`format` が違うファイルは何も変えずに断る。
+- アプリはパッケージ名とクラス名で当て直す。無ければ飛ばす。読めない・`format` が違うファイルは何も変えずに断る（改名前の `jp.miyavi.genericlauncher.backup` も受け付ける）。ウィジェットは提供元があれば未接続（`appWidgetId` が -1）で置き、ホームで結び直す（FR-055）。
 
 ## 毎回作るもの（保存しない）
 
@@ -90,7 +95,7 @@
 
 ### IconBitmap
 
-- `AppEntry` ＋ `iconShape` ＋ `themedIcons` ＋ 大きさ ＋ アプリの版から作る絵。メモリとキャッシュのフォルダに置く（R5）。キャッシュは消えても作り直せる。
+- `AppEntry` ＋ `iconShape` ＋ アイコンの見た目（`iconStyle`）＋ 印の色 ＋ 大きさ ＋ アプリの版から作る絵。メモリとキャッシュのフォルダに置く（R5）。キャッシュは消えても作り直せる。
 
 ### BadgeCounts
 
