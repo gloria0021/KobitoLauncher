@@ -248,6 +248,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             locked = { stateRef.value.settings.layoutLocked },
             spatial = { motion.defaultSpatialSpec() },
             fastScale = { motion.fastSpatialSpec() },
+            fadeOut = { motion.fastEffectsSpec() },
             animationsRemoved = { removed },
             commit = { item, origin, target ->
                 if (target == DropTarget.Action(DragAction.Remove)) {
@@ -995,7 +996,7 @@ private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag
         Modifier
             .offset { IntOffset(drag.offset.value.x.roundToInt(), drag.offset.value.y.roundToInt()) }
             .size(w, h)
-            .graphicsLayer { scaleX = drag.scale.value; scaleY = drag.scale.value },
+            .graphicsLayer { scaleX = drag.scale.value; scaleY = drag.scale.value; alpha = drag.alpha.value },
         contentAlignment = Alignment.Center,
     ) {
         if (item is WidgetItem) {

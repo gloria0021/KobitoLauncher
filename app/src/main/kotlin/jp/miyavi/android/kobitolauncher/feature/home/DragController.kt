@@ -81,13 +81,26 @@ class HomeGeometry {
 }
 
 /** 開いたフォルダの中の格子の位置（ルートの座標）。 */
-data class FolderGeometry(val folderId: Long, val grid: Rect, val cols: Int, val cell: Size, val count: Int) {
+data class FolderGeometry(
+    val folderId: Long,
+    val grid: Rect,
+    val cols: Int,
+    val cell: Size,
+    val count: Int,
+    /** 今見えているページの最初の要素の番号（1 ページ [FOLDER_PAGE_SIZE] 個）。 */
+    val start: Int = 0,
+    /** 隣のページへ送る（-1 / 1）。送れたら true。 */
+    val flip: (Int) -> Boolean = { false },
+) {
     fun indexAt(point: Offset): Int {
         val x = floor((point.x - grid.left) / cell.width).toInt().coerceIn(0, cols - 1)
         val y = floor((point.y - grid.top) / cell.height).toInt().coerceAtLeast(0)
-        return (y * cols + x).coerceIn(0, (count - 1).coerceAtLeast(0))
+        return (start + y * cols + x).coerceIn(0, (count - 1).coerceAtLeast(0))
     }
 }
+
+/** フォルダの 1 ページに並べる数（マスター指定 2026-12-18。超えたら横へめくる）。 */
+const val FOLDER_PAGE_SIZE = 12
 
 /** ドラッグの元（離したときの戻り先と、配置の変え方を決める）。 */
 sealed interface DragOrigin {
@@ -128,6 +141,8 @@ class DragController(
     private val locked: () -> Boolean,
     private val spatial: () -> FiniteAnimationSpec<Offset>,
     private val fastScale: () -> FiniteAnimationSpec<Float>,
+    /** フォルダへ吸い込まれて消えるときの薄れ方。 */
+    private val fadeOut: () -> FiniteAnimationSpec<Float>,
     private val animationsRemoved: () -> Boolean,
     /** 離したときに配置を変える。受け付けたら true。 */
     private val commit: (item: HomeItem, origin: DragOrigin, target: DropTarget) -> Boolean,
@@ -155,6 +170,8 @@ class DragController(
 
     val offset = Animatable(Offset.Zero, Offset.VectorConverter)
     val scale = Animatable(1f)
+    /** 持ち上げた絵の不透明度（フォルダへ入れたときだけ薄れて消える。フォルダの中の絵と二重に見えないように）。 */
+    val alpha = Animatable(1f)
 
     private var grab = Offset.Zero
     private var pressPoint = Offset.Zero
@@ -164,6 +181,7 @@ class DragController(
     private var pendingTarget: DropTarget? = null
     private var hoverCell: Pair<Int, Cell>? = null
     private var flipJob: Job? = null
+    private var folderFlipJob: Job? = null
     private var rejectedWhileLocked = false
     private var onMoveBeyondSlop: (() -> Unit)? = null
 
@@ -185,6 +203,7 @@ class DragController(
         onMoveBeyondSlop = onLeavePending
         target = DropTarget.Invalid
         scope.launch { offset.snapTo(visual.topLeft) }
+        scope.launch { alpha.snapTo(1f) }
         scope.launch { scale.animateTo(DRAG_LIFT_SCALE, fastScale()) }
     }
 
@@ -204,7 +223,8 @@ class DragController(
         }
         scope.launch { offset.snapTo(pointer - grab) }
         updateTarget(current, pointer)
-        updateEdgeFlip(pointer)
+        // フォルダの中ではホームのページを送らない（フォルダのページを送る）
+        if (target is DropTarget.FolderSlot) { flipJob?.cancel(); flipJob = null } else updateEdgeFlip(pointer)
     }
 
     private fun updateTarget(current: HomeItem, pointer: Offset) {
@@ -219,8 +239,10 @@ class DragController(
         if (fromFolder != null && folder != null && folder.folderId == fromFolder.folderId) {
             if (folder.grid.inflate(g.cellSize.width / 3).contains(pointer)) {
                 target = DropTarget.FolderSlot(folder.folderId, folder.indexAt(pointer))
+                updateFolderFlip(folder, pointer)
                 return
             }
+            folderFlipJob?.cancel(); folderFlipJob = null
             onLeaveFolder()
         }
         g.dockSlotAt(pointer)?.let { slot ->
@@ -289,6 +311,26 @@ class DragController(
         hoverCell = null
     }
 
+    /** フォルダの中の端で止まったら、フォルダの隣のページへ送る（ホームの端と同じ待ち時間）。 */
+    private fun updateFolderFlip(folder: FolderGeometry, pointer: Offset) {
+        val zone = FOLDER_EDGE_ZONE_FRACTION * folder.grid.width
+        val direction = when {
+            pointer.x < folder.grid.left + zone -> -1
+            pointer.x > folder.grid.right - zone -> 1
+            else -> 0
+        }
+        if (direction == 0) {
+            folderFlipJob?.cancel(); folderFlipJob = null
+            return
+        }
+        if (folderFlipJob?.isActive == true) return
+        folderFlipJob = scope.launch {
+            delay(PAGE_FLIP_DELAY_MS)
+            if (folder.flip(direction)) haptics().detent()
+            folderFlipJob = null
+        }
+    }
+
     private fun updateEdgeFlip(pointer: Offset) {
         val ws = geometry.workspace
         val zone = EDGE_ZONE_FRACTION * ws.width
@@ -320,7 +362,7 @@ class DragController(
         val current = item ?: return
         if (reorderJob?.isActive == true) pendingTarget?.let { target = it }
         pendingTarget = null
-        cancelHover(); flipJob?.cancel(); flipJob = null
+        cancelHover(); flipJob?.cancel(); flipJob = null; folderFlipJob?.cancel(); folderFlipJob = null
         val from = origin ?: return clear()
         if (pending) {
             // 動かさずに離した: 元に戻すだけ（メニューは出たまま）
@@ -348,6 +390,8 @@ class DragController(
         scope.launch {
             if (dest != null && !animationsRemoved()) {
                 val shrink = accepted && (goal is DropTarget.Merge || goal == DropTarget.Action(DragAction.Remove))
+                // フォルダへ入れた: フォルダの中にはもう入れたアプリの絵が出ているので、吸い込まれながら薄れて消える
+                if (accepted && goal is DropTarget.Merge) launch { alpha.animateTo(0f, fadeOut()) }
                 launch { scale.animateTo(if (shrink) (if (goal is DropTarget.Merge) 0.4f else 0f) else 1f, fastScale()) }
                 offset.animateTo(dest, spatial())
             }
@@ -364,7 +408,7 @@ class DragController(
     }
 
     fun cancel() {
-        cancelHover(); flipJob?.cancel()
+        cancelHover(); flipJob?.cancel(); folderFlipJob?.cancel()
         clear()
     }
 
@@ -375,7 +419,7 @@ class DragController(
         settling = false
         extraPage = false
         target = DropTarget.Invalid
-        scope.launch { scale.snapTo(1f) }
+        scope.launch { scale.snapTo(1f); alpha.snapTo(1f) }
     }
 
     /** 置く先の要素の扱い（場所を空けるアイコンの行き先・フォルダの台）。 */
@@ -389,13 +433,15 @@ class DragController(
 
     companion object {
         /**
-         * フォルダの台になる範囲（セルの中心の 40%）。広いと、並べ替えたいのにフォルダ待ちで止まっていた（マスター指摘 2026-12-18）。
+         * フォルダの台になる範囲（セルの中心の 40%。持ち上げた絵の中心で見る）。広いと、並べ替えたいのにフォルダ待ちで止まっていた（マスター指摘 2026-12-18）。
          */
-        const val MERGE_ZONE = 0.5f
+        const val MERGE_ZONE = 0.4f
         /** 指が止まってから、ほかのアイコンをずらすまでの時間。 */
         const val REORDER_DELAY_MS = 150L
         /** 端でページを送る幅（格子の幅に対する割合）。 */
         const val EDGE_ZONE_FRACTION = 0.07f
+        /** フォルダの中でページを送る幅（フォルダの格子の幅に対する割合）。 */
+        const val FOLDER_EDGE_ZONE_FRACTION = 0.12f
     }
 }
 

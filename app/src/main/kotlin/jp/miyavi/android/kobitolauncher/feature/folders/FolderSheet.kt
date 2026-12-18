@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,7 +60,9 @@ import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.FolderItem
 import jp.miyavi.android.kobitolauncher.core.model.LeafItem
 import jp.miyavi.android.kobitolauncher.core.model.ShortcutItem
+import jp.miyavi.android.kobitolauncher.feature.home.FOLDER_PAGE_SIZE
 import jp.miyavi.android.kobitolauncher.feature.home.FolderGeometry
+import jp.miyavi.android.kobitolauncher.feature.home.PageIndicator
 import jp.miyavi.android.kobitolauncher.feature.home.HomeUiState
 import jp.miyavi.android.kobitolauncher.feature.home.ItemTile
 import jp.miyavi.android.kobitolauncher.feature.home.labelHeightFor
@@ -96,7 +100,11 @@ fun FolderSheet(
     }
     var name by remember(folder.id) { mutableStateOf(folder.name) }
     val shape = MaterialTheme.shapes.extraLarge as? RoundedCornerShape ?: RoundedCornerShape(28.dp)
+    // 1 ページ 12 個。超えたら横へめくる（マスター指定 2026-12-18）。9 個までは 3 列、それより多ければ 4 列 × 3 行
     val cols = if (folder.contents.size > 9) 4 else 3
+    val pages = folder.contents.chunked(FOLDER_PAGE_SIZE).ifEmpty { listOf(emptyList()) }
+    val pager = rememberPagerState(pageCount = { pages.size })
+    val scope = rememberCoroutineScope()
     val style = labelStyle(state.settings.home, shadow = false)
     val labelH = labelHeightFor(style)
     val iconSize = 56.dp * (state.settings.home.iconScale / 100f).coerceAtMost(1.1f)
@@ -115,8 +123,10 @@ fun FolderSheet(
         )
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val panelW = (maxWidth - 48.dp).coerceAtMost(360.dp)
-            val rows = (folder.contents.size + cols - 1) / cols
-            val panelH = (56.dp + cellH * rows.coerceAtMost(4) + Spacing.l * 2).coerceAtMost(maxHeight - 96.dp)
+            // 高さは一番多いページ（最初のページ）に合わせ、ページを送っても変えない
+            val rows = (pages.first().size + cols - 1) / cols
+            val dots = if (pages.size > 1) FOLDER_DOTS_HEIGHT else 0.dp
+            val panelH = (56.dp + cellH * rows.coerceAtLeast(1) + dots + Spacing.l * 2).coerceAtMost(maxHeight - 96.dp)
             val fullW = with(density) { panelW.toPx() }
             val fullH = with(density) { panelH.toPx() }
             val screenW = with(density) { maxWidth.toPx() }
@@ -158,26 +168,53 @@ fun FolderSheet(
                                 },
                             )
                         }
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .onGloballyPositioned {
-                                    val b = it.boundsInRoot()
-                                    if (open && progress.value > 0.99f) {
-                                        onGeometry(FolderGeometry(folder.id, b, cols, Size(b.width / cols, with(density) { cellH.toPx() }), folder.contents.size))
-                                    }
-                                },
-                        ) {
-                            folder.contents.chunked(cols).forEach { row ->
-                                Row(Modifier.fillMaxWidth()) {
-                                    row.forEach { leaf ->
-                                        Box(Modifier.weight(1f).height(cellH), contentAlignment = Alignment.Center) {
-                                            FolderTile(leaf, state, spec, iconSize, cellH, leaf.id == hiddenLeafId, onLaunch, onLongPress)
+                        HorizontalPager(
+                            state = pager,
+                            modifier = Modifier.fillMaxWidth().height(cellH * rows.coerceAtLeast(1)),
+                            verticalAlignment = Alignment.Top,
+                            key = { it },
+                        ) { index ->
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .onGloballyPositioned {
+                                        // 並べ替えのドラッグに、今見えているページの格子を伝える
+                                        val b = it.boundsInRoot()
+                                        if (open && progress.value > 0.99f && index == pager.currentPage) {
+                                            onGeometry(
+                                                FolderGeometry(
+                                                    folderId = folder.id,
+                                                    grid = b,
+                                                    cols = cols,
+                                                    cell = Size(b.width / cols, with(density) { cellH.toPx() }),
+                                                    count = folder.contents.size,
+                                                    start = index * FOLDER_PAGE_SIZE,
+                                                    flip = { dir ->
+                                                        val next = pager.currentPage + dir
+                                                        (next in 0 until pager.pageCount).also { ok ->
+                                                            if (ok) scope.launch { pager.animateScrollToPage(next) }
+                                                        }
+                                                    },
+                                                ),
+                                            )
                                         }
+                                    },
+                            ) {
+                                pages[index].chunked(cols).forEach { row ->
+                                    Row(Modifier.fillMaxWidth()) {
+                                        row.forEach { leaf ->
+                                            Box(Modifier.weight(1f).height(cellH), contentAlignment = Alignment.Center) {
+                                                FolderTile(leaf, state, spec, iconSize, cellH, leaf.id == hiddenLeafId, onLaunch, onLongPress)
+                                            }
+                                        }
+                                        repeat(cols - row.size) { Box(Modifier.weight(1f)) }
                                     }
-                                    repeat(cols - row.size) { Box(Modifier.weight(1f)) }
                                 }
+                            }
+                        }
+                        if (pages.size > 1) {
+                            Box(Modifier.fillMaxWidth().height(FOLDER_DOTS_HEIGHT), contentAlignment = Alignment.Center) {
+                                PageIndicator(pager)
                             }
                         }
                     }
@@ -234,3 +271,6 @@ private fun FolderTile(
             },
     )
 }
+
+/** フォルダのページの点の行の高さ。 */
+private val FOLDER_DOTS_HEIGHT = 20.dp
