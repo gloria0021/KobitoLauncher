@@ -113,7 +113,24 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         updateAppWidgetSize(android.os.Bundle(), listOf(size))
     }
 
-    private fun backgroundView(): android.view.View? = findViewById(android.R.id.background)
+    /**
+     * ウィジェットの背景のビュー。Android 12 以降の作法（android:id/background）を先に探し、無ければ
+     * ウィジェットのほぼ全面を覆って背景を持つビューを外側から探す（古い作りのウィジェット。
+     * Google カレンダーの予定リストなどは id を付けていなかった。2026-12-18）。
+     */
+    private fun backgroundView(): android.view.View? {
+        findViewById<android.view.View>(android.R.id.background)?.let { return it }
+        if (width <= 0 || height <= 0) return null
+        var level: List<android.view.View> = (0 until childCount).map(::getChildAt)
+        repeat(BACKGROUND_SEARCH_DEPTH) {
+            level.firstOrNull { it.background != null && coversMost(it) }?.let { return it }
+            level = level.filter(::coversMost).flatMap { v -> if (v is android.view.ViewGroup) (0 until v.childCount).map(v::getChildAt) else emptyList() }
+        }
+        return null
+    }
+
+    private fun coversMost(v: android.view.View): Boolean =
+        v.visibility == android.view.View.VISIBLE && v.width >= width * COVER_FRACTION && v.height >= height * COVER_FRACTION
 
     private fun reportBackgroundBounds() {
         val bg = backgroundView()
@@ -139,7 +156,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 val child = bg.getChildAt(i)
                 if (child is android.widget.ImageView && child.width >= bg.width - 1 && child.height >= bg.height - 1) {
                     val original = child.getTag(TAG_ORIGINAL_ALPHA) as? Int ?: child.imageAlpha.also { child.setTag(TAG_ORIGINAL_ALPHA, it) }
-                    child.imageAlpha = if (target < 0) original else target
+                    child.imageAlpha = if (target < 0) original else original * target / 255
                 }
             }
         }
@@ -150,11 +167,16 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private fun setDrawableAlpha(drawable: android.graphics.drawable.Drawable?, owner: android.view.View, target: Int) {
         val d = drawable ?: return
         val original = owner.getTag(TAG_ORIGINAL_ALPHA) as? Int ?: d.alpha.also { owner.setTag(TAG_ORIGINAL_ALPHA, it) }
-        d.mutate().alpha = if (target < 0) original else target
+        // ウィジェット自身の透過（色の透明度・元の alpha）に掛け合わせる。上書きして濃くすることはない
+        d.mutate().alpha = if (target < 0) original else original * target / 255
         owner.invalidate()
     }
 
     private companion object {
+        /** 背景を探す深さと、背景とみなす覆い方（ウィジェットの幅・高さに対する割合）。 */
+        const val BACKGROUND_SEARCH_DEPTH = 3
+        const val COVER_FRACTION = 0.9f
+
         /** 背景の不透明度の既定（50%）。 */
         const val DEFAULT_TRANSLUCENT_ALPHA = 128
         /** 元の不透明度を覚えておくタグ。 */
