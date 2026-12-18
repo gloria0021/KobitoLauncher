@@ -112,7 +112,6 @@
     <string name="wallpaper_permission_granted">許可されています</string>
     <string name="wallpaper_live">ライブ壁紙のため、透過効果は半透明の面で表示しています</string>
     <string name="wallpaper_failed">壁紙を読めなかったため、透過効果は半透明の面で表示しています</string>
-    <string name="glass_opacity_note">検索欄・メニュー・フォルダ・シートの濃さ。面どうしの濃さの差は保ったまま一緒に変わります。ウィジェットは「ホーム」の設定に従います</string>
     <string name="wallpaper_change">壁紙を変える</string>
     <string name="wallpaper_change_action">壁紙とスタイル</string>
     <string name="wallpaper_blur">壁紙をぼかす</string>

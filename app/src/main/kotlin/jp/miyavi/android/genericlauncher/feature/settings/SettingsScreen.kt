@@ -9,6 +9,7 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxWithConstraints
 import jp.miyavi.android.genericlauncher.feature.drawer.searchBarSurface
@@ -120,7 +121,7 @@ import jp.miyavi.android.genericlauncher.core.wallpaper.wallpaperPickerIntent
 import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPrompt
 import jp.miyavi.android.genericlauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
-import jp.miyavi.android.genericlauncher.core.designsystem.GlassEnvironment
+import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
@@ -343,6 +344,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { ActionRow(stringResource(R.string.backup_import), null) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }
                     }
                     SettingsPage.Look -> {
+                    previewHeader("look") { LookPreview(wallpaper, powerSave, s, iconSpec, previewApps) }
                     item {
                         Choice(
                             stringResource(R.string.color_theme),
@@ -371,7 +373,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                             runCatching { context.startActivity(context.blurPermissionIntent()) }
                         }
                     }
-                    item { CommonPreview(wallpaper, powerSave, s) }
                     item {
                         Choice(
                             stringResource(R.string.glass_kind),
@@ -379,10 +380,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                             s.glassKind,
                         ) { commit(s.copy(glassKind = it)); askBlur() }
                     }
-                    item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit(); askBlur() }) }
-                    item { StepSlider(stringResource(R.string.opacity), s.glassOpacity, LauncherSettings.OPACITY, 5, { preview(s.copy(glassOpacity = it)) }, { commit(); askBlur() }, suffix = "%") }
-                    item { Note(stringResource(R.string.glass_opacity_note)) }
-                    item { IconPreview(wallpaper, s, iconSpec, previewApps) }
                     item {
                         Choice(
                             stringResource(R.string.icon_shape),
@@ -420,14 +417,14 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                     }
                     SettingsPage.Dock -> {
-                    item { SurfacePreview(wallpaper, powerSave, s, s.dockSurface, isDock = true, iconSpec = iconSpec, apps = dockApps) }
+                    previewHeader("dock") { SurfacePreview(wallpaper, powerSave, s, s.dockSurface, isDock = true, iconSpec = iconSpec, apps = dockApps) }
                     surfaceControls(s.dockSurface, allowNone = true, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
                     item { StepSlider(stringResource(R.string.icon_scale), s.dock.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(dock = s.dock.copy(iconScale = it))) }, { commit() }, suffix = "%") }
 
                     }
                     SettingsPage.Drawer -> {
-                    item { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface, isDock = false, iconSpec = iconSpec, apps = previewApps) }
+                    previewHeader("drawer") { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface, isDock = false, iconSpec = iconSpec, apps = previewApps) }
                     surfaceControls(s.drawerSurface, allowNone = false, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) }, onBlurUsed = ::askBlur, showOpacity = false, showCorner = false)
 
                         item { Spacer(Modifier.height(Spacing.m)) }
@@ -564,7 +561,7 @@ private fun SurfacePreview(
     val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    CompositionLocalProvider(LocalGlass provides GlassEnvironment(haze, real = image != null && !powerSave, commonKind = settings.glassKind, commonStrength = settings.glassStrength, commonOpacity = settings.glassOpacity)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = image != null && !powerSave, kind = settings.glassKind)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -952,39 +949,60 @@ private fun PreviewIcon(settings: LauncherSettings, size: Dp) {
     Box(Modifier.size(size).clip(settings.iconShape.composeShape()).background(MaterialTheme.colorScheme.primaryContainer))
 }
 
-/** 共通の透過効果の見本（検索のピルとメニュー）。強さ・不透明度を動かした瞬間に変わる。 */
+
+private const val ICON_PREVIEW_COUNT = 8
+
+/**
+ * 見た目の見本（1 つにまとめる。マスター指定 2026-12-18）。今の壁紙の上に、ホームの実際のアプリ 8 つ（形・ミニマルアイコン）、
+ * それに重なる長押しのメニューと、下の検索欄（共通の透過効果）を描く。テーマ・透過効果・形を変えた瞬間に変わる。
+ */
 @Composable
-private fun CommonPreview(wallpaper: WallpaperState, powerSave: Boolean, settings: LauncherSettings) {
+private fun LookPreview(wallpaper: WallpaperState, powerSave: Boolean, settings: LauncherSettings, spec: IconSpec, entries: List<AppEntry>) {
     val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    CompositionLocalProvider(
-        LocalGlass provides GlassEnvironment(haze, real = image != null && !powerSave, commonKind = settings.glassKind, commonStrength = settings.glassStrength, commonOpacity = settings.glassOpacity),
-    ) {
+    val label = labelStyle(settings.home, shadow = true)
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = image != null && !powerSave, kind = settings.glassKind)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
                 .fillMaxWidth()
-                .height(180.dp)
+                .height(LOOK_PREVIEW_HEIGHT)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         ) {
-            if (image != null) {
-                Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().glassSource(haze, HAZE_KEY_WALLPAPER, 0f))
+            // 透かす元（壁紙とアイコン）
+            Box(Modifier.matchParentSize().glassSource(haze, HAZE_KEY_WALLPAPER, 0f)) {
+                if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                Column(Modifier.fillMaxWidth().padding(top = Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    entries.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            row.forEach { entry ->
+                                val icon = rememberAppIcon(entry, spec)
+                                Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(Modifier.size(48.dp)) { icon?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
+                                    Text(entry.label, style = label, color = OnWallpaper, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Spacing.xs))
+                                }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.width(72.dp)) }
+                        }
+                    }
+                }
             }
-            val menuShape = MaterialTheme.shapes.large as? RoundedCornerShape ?: RoundedCornerShape(16.dp)
+            // 長押しのメニュー（アイコンに重ねて、透過効果の効き方を見せる）
             Column(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(Spacing.m)
+                    .align(Alignment.CenterEnd)
+                    .padding(end = Spacing.m, top = Spacing.xl)
                     .width(150.dp)
-                    .glassSurface(commonSpec(CommonOpacity.menu), menuShape)
+                    .glassSurface(commonSpec(CommonOpacity.menu), RoundedCornerShape(20.dp))
                     .padding(vertical = Spacing.xs),
             ) {
                 listOf(R.string.menu_app_info, R.string.menu_hide, R.string.menu_settings).forEach {
                     Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s))
                 }
             }
+            // 検索欄
             Row(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -999,51 +1017,19 @@ private fun CommonPreview(wallpaper: WallpaperState, powerSave: Boolean, setting
                 Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(
-                stringResource(R.string.preview),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-            )
         }
     }
 }
 
-private const val ICON_PREVIEW_COUNT = 8
+private val LOOK_PREVIEW_HEIGHT = 300.dp
 
-/** アイコンの見本（今の壁紙の上に、実際のアプリのアイコンを今の形・テーマアイコンで並べる）。 */
-@Composable
-private fun IconPreview(wallpaper: WallpaperState, settings: LauncherSettings, spec: IconSpec, entries: List<AppEntry>) {
-    val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
-    val shape = RoundedCornerShape(24.dp)
-    val label = labelStyle(settings.home, shadow = true)
-    Box(
-        Modifier
-            .padding(horizontal = Spacing.l, vertical = Spacing.s)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-    ) {
-        if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-        Column(Modifier.fillMaxWidth().padding(vertical = Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            entries.chunked(4).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    row.forEach { entry ->
-                        val icon = rememberAppIcon(entry, spec)
-                        Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(52.dp)) { icon?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
-                            Text(entry.label, style = label, color = OnWallpaper, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Spacing.xs))
-                        }
-                    }
-                    repeat(4 - row.size) { Spacer(Modifier.width(72.dp)) }
-                }
-            }
-        }
-        Text(
-            stringResource(R.string.preview),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-        )
+/**
+ * ページの一番上に固定する見本（スクロールしても残り、見ながら数値を変えられる。マスター指定 2026-12-18）。
+ * 下を流れる項目が透けないよう、画面の面の色を敷く。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private fun LazyListScope.previewHeader(key: String, content: @Composable () -> Unit) {
+    stickyHeader(key = "preview:$key") {
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }

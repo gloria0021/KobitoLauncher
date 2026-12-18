@@ -72,6 +72,24 @@ private val BLUR_RADIUS_MAX = 48.dp
 const val DRAWER_LABEL_SHADOW_BELOW = 0.5f
 
 /**
+ * 共通の透過効果の強さと不透明度（種類ごとに固定。設定のスライダーは無い。マスター指定 2026-12-18）。
+ * 不透明度はメニューの値で、ほかの面（検索欄・フォルダ・シート）は決めた比のまま一緒に決まる。
+ */
+fun fixedCommonStrength(kind: GlassKind): Int = when (kind) {
+    GlassKind.Glass -> 10
+    GlassKind.Blur -> 5
+}
+
+fun fixedCommonOpacity(kind: GlassKind): Int = when (kind) {
+    GlassKind.Glass -> 30
+    GlassKind.Blur -> 60
+}
+
+/** 共通の透過効果の環境（種類から、固定の強さと不透明度を入れる）。 */
+fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind): GlassEnvironment =
+    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = fixedCommonStrength(kind), commonOpacity = fixedCommonOpacity(kind))
+
+/**
  * 面を描く環境。[real] が false（壁紙が使えない・省電力モード）のときは、どの面も代わりの面で描く。
  */
 @Immutable
@@ -84,7 +102,7 @@ data class GlassEnvironment(
     val commonOpacity: Int = LauncherSettings.DEFAULT_GLASS_OPACITY,
 )
 
-val LocalGlass = staticCompositionLocalOf { GlassEnvironment(hazeState = null, real = false, commonKind = GlassKind.Glass, commonStrength = 6) }
+val LocalGlass = staticCompositionLocalOf { glassEnvironment(hazeState = null, real = false, kind = GlassKind.Glass) }
 
 /** 1 つの面の描き方。 */
 @Immutable

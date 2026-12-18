@@ -131,8 +131,10 @@ data class LauncherSettings(
     /** カスタムの種の色（ARGB）。まだ選んでいなければ null。 */
     val customSeedArgb: Int? = null,
     val glassKind: GlassKind = GlassKind.Glass,
+    /** 使っていない（種類ごとに固定。Glass.kt の fixedCommonStrength）。古い保存を読めるように残す。 */
     val glassStrength: Int = 6,
     /**
+     * 使っていない（種類ごとに固定。Glass.kt の fixedCommonOpacity）。古い保存を読めるように残す。
      * 共通の面（検索のピル・メニュー・フォルダ・シート）の不透明度（%）。メニューの値で、ほかの面は決めた比のまま一緒に変わる
      * （既定 80 で AGENTS.md 2.7 の表どおり。マスター指定 2026-12-18）。
      */

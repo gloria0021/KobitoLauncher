@@ -78,7 +78,7 @@ import jp.miyavi.android.genericlauncher.core.apps.AppEntry
 import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
-import jp.miyavi.android.genericlauncher.core.designsystem.GlassEnvironment
+import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
@@ -283,7 +283,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    val glass = GlassEnvironment(hazeState, real = state.glassReal, commonKind = settings.glassKind, commonStrength = settings.glassStrength, commonOpacity = settings.glassOpacity)
+    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind)
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
     val dim = if (dark) WALLPAPER_DIM_DARK else 0f
