@@ -248,6 +248,8 @@ class DragController(
         g.dockSlotAt(pointer)?.let { slot ->
             val occupant = layout().dock.getOrNull(slot)
             target = when {
+                // 大のフォルダ・ウィジェットはドックに入らない
+                current.span != Span() -> DropTarget.Invalid
                 occupant == null || occupant.id == current.id -> DropTarget.DockSlot(slot)
                 current is LeafItem && (occupant is LeafItem || occupant is FolderItem) -> DropTarget.Merge(null, slot, occupant.id)
                 origin is DragOrigin.Dock -> DropTarget.DockSlot(slot) // ドックの中の入れ替え
@@ -264,8 +266,12 @@ class DragController(
         val under = g.cellUnder(dragCenter)
         val shown = displacedFor(page)
         if (under != null && current is LeafItem) {
-            val occupant = pageItems.firstOrNull { (shown[it.id] ?: it.cell) == under && it.span == Span() && it.id != current.id }
-            if (occupant != null && (occupant is LeafItem || occupant is FolderItem) && g.nearCellCenter(dragCenter, under, MERGE_ZONE)) {
+            // 大のフォルダ（2×2）は、どこに重ねても入る（並べ替えでどかせないので、置き場ではなく入れる先）
+            val largeFolder = pageItems.firstOrNull { o ->
+                o is FolderItem && o.large && (shown[o.id] ?: o.cell).let { c -> under.x in c.x until c.x + o.span.w && under.y in c.y until c.y + o.span.h }
+            }
+            val occupant = largeFolder ?: pageItems.firstOrNull { (shown[it.id] ?: it.cell) == under && it.span == Span() && it.id != current.id }
+            if (occupant != null && (occupant is LeafItem || occupant is FolderItem) && (largeFolder != null || g.nearCellCenter(dragCenter, under, MERGE_ZONE))) {
                 if (hoverCell != page to under) {
                     cancelHover()
                     hoverCell = page to under

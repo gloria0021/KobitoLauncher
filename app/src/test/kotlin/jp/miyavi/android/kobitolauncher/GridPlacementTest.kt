@@ -7,6 +7,7 @@ import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
 import jp.miyavi.android.kobitolauncher.core.model.Page
 import jp.miyavi.android.kobitolauncher.core.model.Span
 import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
+import jp.miyavi.android.kobitolauncher.feature.home.FolderRules
 import jp.miyavi.android.kobitolauncher.feature.home.GridPlacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,6 +112,33 @@ class GridPlacementTest {
         val fill = (0 until 4).flatMap { x -> (3 until 6).map { y -> app((x * 10 + y + 100).toLong(), x, y) } } +
             listOf(app(200, 0, 2), app(201, 1, 2))
         assertNull(GridPlacement.makeRoom(listOf(a, b) + fill, 1, Cell(2, 0), Span(2, 2), 4, 6, origin = Cell(0, 0)))
+    }
+
+    @Test fun folderGrowsAndPushesNeighbours() {
+        // (0,0) の小さいフォルダを大きく: (1,0) と (0,1) のアイコンはどき、フォルダは 2×2 になる
+        val folder = jp.miyavi.android.kobitolauncher.core.model.FolderItem(1, "f", listOf(app(10, 0, 0), app(11, 0, 0)), Cell(0, 0))
+        val layout = HomeLayout(pages = listOf(Page(1, listOf(folder, app(2, 1, 0), app(3, 0, 1)))))
+        val next = FolderRules.resize(layout, 1, large = true, cols = 4, rows = 6)!!
+        val items = next.pages[0].items
+        val f = items.single { it.id == 1L }
+        assertEquals(Span(2, 2), f.span)
+        val cells = items.filter { it.id != 1L }.map { it.cell }
+        assertTrue(cells.none { it.x < 2 && it.y < 2 })
+        // 小に戻すと 1×1、位置はそのまま
+        val back = FolderRules.resize(next, 1, large = false, cols = 4, rows = 6)!!
+        assertEquals(Span(), back.pages[0].items.single { it.id == 1L }.span)
+    }
+
+    @Test fun folderAtEdgeGrowsInward() {
+        val folder = jp.miyavi.android.kobitolauncher.core.model.FolderItem(1, "f", listOf(app(10, 0, 0), app(11, 0, 0)), Cell(3, 5))
+        val next = FolderRules.resize(HomeLayout(pages = listOf(Page(1, listOf(folder)))), 1, true, 4, 6)!!
+        assertEquals(Cell(2, 4), next.pages[0].items.single().cell)
+    }
+
+    @Test fun folderCannotGrowOnFullPage() {
+        val folder = jp.miyavi.android.kobitolauncher.core.model.FolderItem(1, "f", listOf(app(10, 0, 0), app(11, 0, 0)), Cell(0, 0))
+        val full = (0 until 4).flatMap { x -> (0 until 6).map { y -> app((x * 10 + y + 100).toLong(), x, y) } }.filterNot { it.cell == Cell(0, 0) }
+        assertNull(FolderRules.resize(HomeLayout(pages = listOf(Page(1, listOf(folder) + full))), 1, true, 4, 6))
     }
 
     @Test fun addToHomeCreatesNewPageWhenFull() {

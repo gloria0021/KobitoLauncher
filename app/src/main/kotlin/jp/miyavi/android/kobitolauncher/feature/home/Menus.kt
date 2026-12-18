@@ -1,5 +1,7 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.focus.focusRequester
 import android.content.pm.ShortcutInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -93,6 +95,8 @@ fun GlassMenu(
     onShortcut: (ShortcutInfo, Rect) -> Unit = { _, _ -> },
     onShortcutLongPress: (ShortcutInfo, Rect, Offset) -> Unit = { _, _, _ -> },
     onShortcutAdd: ((ShortcutInfo) -> Unit)? = null,
+    /** 操作の面の前に置く面（フォルダの名前と大きさ）。 */
+    header: (@Composable () -> Unit)? = null,
 ) {
     val motion = MaterialTheme.motionScheme
     val shape = RoundedCornerShape(MENU_CORNER)
@@ -109,6 +113,7 @@ fun GlassMenu(
             ) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     val actionCard: @Composable () -> Unit = {
+                        header?.invoke()
                         if (actions.isNotEmpty()) MenuCard(shape) { actions.forEach { ActionRow(it) } }
                     }
                     val quickRow: @Composable () -> Unit = {
@@ -134,7 +139,7 @@ fun GlassMenu(
 }
 
 @Composable
-private fun MenuCard(shape: RoundedCornerShape, content: @Composable () -> Unit) {
+internal fun MenuCard(shape: RoundedCornerShape, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -306,3 +311,140 @@ private val MENU_ROW_HEIGHT = 52.dp
 private val QUICK_GAP = 8.dp
 /** これより多いショートカットは畳む。 */
 private const val COLLAPSE_SHORTCUTS_OVER = 3
+
+/**
+ * フォルダの長押しのメニューの面（マスター指定 2026-12-18。モック kobitolauncher-folder-sizes）。
+ * 「名前を変更」は押すと行がそのまま入力欄に変わる（ダイアログを出さない）。サイズは小・大のつながったボタンで、
+ * 選んだものは丸くなってテーマの色、印の大きさでも分かる。[showSize] が false（ドック）ならサイズを出さない。
+ */
+@Composable
+fun FolderMenuCards(
+    name: String,
+    large: Boolean,
+    showSize: Boolean,
+    canGrow: Boolean,
+    onRename: (String) -> Unit,
+    onSize: (Boolean) -> Unit,
+) {
+    val shape = RoundedCornerShape(MENU_CORNER)
+    val colors = MaterialTheme.colorScheme
+    var editing by remember { mutableStateOf(false) }
+    var text by remember(name) { mutableStateOf(name) }
+    val latestText = androidx.compose.runtime.rememberUpdatedState(text)
+    val latestName = androidx.compose.runtime.rememberUpdatedState(name)
+    // 入力の途中でメニューを閉じても、打った名前は残す
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (editing && latestText.value != latestName.value) onRename(latestText.value.trim()) }
+    }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    MenuCard(shape) {
+        if (!editing) {
+            ActionRow(MenuAction(R.drawable.ic_huge_edit, stringResource(R.string.folder_rename)) { editing = true })
+        } else {
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            Row(
+                Modifier.fillMaxWidth().padding(start = Spacing.m, end = Spacing.s, top = Spacing.xs, bottom = Spacing.xs),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+            ) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = text,
+                    onValueChange = { text = it.take(FOLDER_NAME_MAX) },
+                    singleLine = true,
+                    textStyle = MenuTextStyle.copy(color = colors.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onRename(text.trim()); editing = false }),
+                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    decorationBox = { inner ->
+                        Box(
+                            Modifier
+                                .heightIn(min = FIELD_HEIGHT)
+                                .background(colors.onSurface.copy(alpha = FIELD_ALPHA), CircleShape)
+                                .padding(horizontal = Spacing.m),
+                            contentAlignment = androidx.compose.ui.Alignment.CenterStart,
+                        ) {
+                            if (text.isEmpty()) Text(stringResource(R.string.folder_unnamed), style = MenuTextStyle, color = colors.onSurfaceVariant)
+                            inner()
+                        }
+                    },
+                )
+                Box(
+                    Modifier
+                        .size(FIELD_HEIGHT)
+                        .clip(CircleShape)
+                        .background(colors.primary)
+                        .clickable(onClickLabel = stringResource(R.string.folder_rename_done)) { onRename(text.trim()); editing = false },
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_huge_check), contentDescription = stringResource(R.string.folder_rename_done), tint = colors.onPrimary, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+    if (showSize) {
+        MenuCard(shape) {
+            Text(
+                stringResource(R.string.folder_size),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = Spacing.l, top = Spacing.xs, bottom = Spacing.xxs),
+            )
+            val toggle = withToggleHaptics { on -> onSize(on) }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.s).padding(bottom = Spacing.s),
+                horizontalArrangement = Arrangement.spacedBy(SIZE_BUTTON_GAP),
+            ) {
+                SizeButton(stringResource(R.string.folder_size_small), SMALL_GLYPH, selected = !large, enabled = true, first = true, onClick = { if (large) toggle(false) })
+                SizeButton(stringResource(R.string.folder_size_large), LARGE_GLYPH, selected = large, enabled = large || canGrow, first = false, onClick = { if (!large) toggle(true) })
+            }
+        }
+    }
+}
+
+/** つながったボタンの 1 つ（外側の角だけ大きく丸め、選ぶと全部丸くなる。M3 Expressive）。 */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.SizeButton(
+    label: String,
+    glyph: androidx.compose.ui.unit.Dp,
+    selected: Boolean,
+    enabled: Boolean,
+    first: Boolean,
+    onClick: () -> Unit,
+) {
+    val motion = MaterialTheme.motionScheme
+    val colors = MaterialTheme.colorScheme
+    val outer = SIZE_BUTTON_HEIGHT / 2
+    val inner by androidx.compose.animation.core.animateDpAsState(if (selected) outer else SIZE_BUTTON_INNER_CORNER, motion.fastSpatialSpec(), label = "folderSizeCorner")
+    val shape = if (first) RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = inner, bottomEnd = inner)
+    else RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = outer, bottomEnd = outer)
+    val container by androidx.compose.animation.animateColorAsState(if (selected) colors.primary else colors.onSurface.copy(alpha = FIELD_ALPHA), motion.defaultEffectsSpec(), label = "folderSizeColor")
+    val content = if (selected) colors.onPrimary else colors.onSurface
+    Column(
+        Modifier
+            .weight(1f)
+            .heightIn(min = SIZE_BUTTON_HEIGHT)
+            .graphicsLayer { alpha = if (enabled) 1f else DISABLED_ALPHA }
+            .clip(shape)
+            .background(container, shape)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected },
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(LARGE_GLYPH), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_huge_folder), contentDescription = null, tint = content, modifier = Modifier.size(glyph))
+        }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = content)
+    }
+}
+
+private const val FOLDER_NAME_MAX = 40
+private val FIELD_HEIGHT = 40.dp
+private const val FIELD_ALPHA = 0.08f
+private val SIZE_BUTTON_HEIGHT = 60.dp
+private val SIZE_BUTTON_INNER_CORNER = 8.dp
+private val SIZE_BUTTON_GAP = 3.dp
+private val SMALL_GLYPH = 16.dp
+private val LARGE_GLYPH = 24.dp
+private const val DISABLED_ALPHA = 0.38f

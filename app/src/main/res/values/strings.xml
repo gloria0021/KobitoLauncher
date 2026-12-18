@@ -12,6 +12,11 @@
     <string name="badge_cd">%1$s、通知 %2$d 件</string>
     <string name="folder_cd">フォルダ %1$s、%2$d 個</string>
     <string name="folder_unnamed">名前なし</string>
+    <string name="folder_rename">名前を変更</string>
+    <string name="folder_rename_done">決定</string>
+    <string name="folder_size">サイズ</string>
+    <string name="folder_size_small">小</string>
+    <string name="folder_size_large">大</string>
     <string name="folder_name_hint">フォルダ名</string>
 
     <string name="menu_remove">ホームから外す</string>
@@ -98,6 +103,10 @@
     <string name="icon_shape_circle">サークル</string>
     <string name="icon_shape_square">スクエア</string>
     <string name="themed_icons">ミニマルアイコン</string>
+    <string name="icon_style">アイコン</string>
+    <string name="icon_style_normal">通常</string>
+    <string name="icon_style_minimal">ミニマル</string>
+    <string name="icon_style_glass">透過効果</string>
     <string name="themed_icons_summary">すべてのアイコンをテーマの色でミニマルに描く（Pixel と同じ）</string>
     <string name="grid_columns">横の数</string>
     <string name="grid_rows">縦の数</string>

@@ -54,8 +54,8 @@ class LaunchFlight {
 
     internal class Flight(val icon: ImageBitmap, val from: Rect, val color: Color, val circle: Boolean, val itemId: Long?)
 
-    fun start(scope: CoroutineScope, icon: ImageBitmap, from: Rect, shape: IconShape, itemId: Long?, spec: androidx.compose.animation.core.FiniteAnimationSpec<Float>) {
-        flight = Flight(icon, from, edgeColor(icon), shape == IconShape.Circle, itemId)
+    fun start(scope: CoroutineScope, icon: ImageBitmap, from: Rect, shape: IconShape, itemId: Long?, spec: androidx.compose.animation.core.FiniteAnimationSpec<Float>, fallback: Color) {
+        flight = Flight(icon, from, edgeColor(icon, fallback), shape == IconShape.Circle, itemId)
         scope.launch {
             progress.snapTo(0f)
             progress.animateTo(1f, spec)
@@ -70,12 +70,12 @@ class LaunchFlight {
 
     private companion object {
         /** アイコンの地の色（上の縁の少し内側。アプリの起動画面の地の色に近い）。 */
-        fun edgeColor(icon: ImageBitmap): Color {
+        fun edgeColor(icon: ImageBitmap, fallback: Color): Color {
             val bmp = icon.asAndroidBitmap()
             val x = bmp.width / 2
             val y = (bmp.height * 0.12f).roundToInt().coerceIn(0, bmp.height - 1)
             val px = runCatching { bmp.getPixel(x, y) }.getOrDefault(0)
-            return if (px ushr 24 < 200) Color(0xFF808080) else Color(px)
+            return if (px ushr 24 < 200) fallback else Color(px)
         }
     }
 }

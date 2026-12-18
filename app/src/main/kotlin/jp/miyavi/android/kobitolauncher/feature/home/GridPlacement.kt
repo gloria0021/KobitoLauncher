@@ -237,6 +237,34 @@ object FolderRules {
         return normalize(folder.copy(contents = folder.contents.filterNot { it.id == leafId })) to leaf
     }
 
+    /**
+     * フォルダの大きさを変える（小 1×1 ⇔ 大 2×2。マスター指定 2026-12-18）。大にするときは今の位置から右下へ広げ
+     * （端なら左・上へずらす）、重なる要素は場所を空けてどかす。どかせなければ null（大にできない）。ドックのフォルダは変えない。
+     */
+    fun resize(layout: HomeLayout, folderId: Long, large: Boolean, cols: Int, rows: Int): HomeLayout? {
+        val pageIndex = layout.pages.indexOfFirst { p -> p.items.any { it.id == folderId } }
+        if (pageIndex < 0) return null
+        val page = layout.pages[pageIndex]
+        val folder = page.items.first { it.id == folderId } as? FolderItem ?: return null
+        if (folder.large == large) return layout
+        val resized = folder.copy(large = large)
+        val items = if (!large) {
+            page.items.map { if (it.id == folderId) resized else it }
+        } else {
+            val span = FolderItem.LARGE_SPAN
+            if (cols < span.w || rows < span.h) return null
+            val cell = Cell(folder.cell.x.coerceAtMost(cols - span.w), folder.cell.y.coerceAtMost(rows - span.h))
+            val displaced = GridPlacement.makeRoom(page.items, folderId, cell, span, cols, rows, origin = null) ?: return null
+            page.items.map { o ->
+                when {
+                    o.id == folderId -> resized.moved(cell)
+                    else -> displaced[o.id]?.let { o.moved(it) } ?: o
+                }
+            }
+        }
+        return layout.copy(pages = layout.pages.mapIndexed { i, p -> if (i == pageIndex) p.copy(items = items) else p })
+    }
+
     fun reorder(folder: FolderItem, from: Int, to: Int): FolderItem {
         if (from !in folder.contents.indices || to !in folder.contents.indices) return folder
         val list = folder.contents.toMutableList()

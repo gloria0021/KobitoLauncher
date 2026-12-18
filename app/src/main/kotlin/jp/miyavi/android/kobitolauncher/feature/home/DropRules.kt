@@ -38,7 +38,7 @@ object DropRules {
                 next.copy(pages = pages)
             }
             is DropTarget.DockSlot -> {
-                if (item is WidgetItem) return null
+                if (item is WidgetItem || item.span != jp.miyavi.android.kobitolauncher.core.model.Span()) return null
                 val dock = next.dock.toMutableList()
                 if (target.index !in dock.indices) return null
                 val occupant = dock[target.index]

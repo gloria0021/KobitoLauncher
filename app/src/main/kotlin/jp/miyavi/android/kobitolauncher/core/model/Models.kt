@@ -74,8 +74,15 @@ data class FolderItem(
     val name: String = "",
     val contents: List<LeafItem>,
     override val cell: Cell = Cell(0, 0),
+    /** 大（2×2。中のアプリを直接開ける）。小は 1×1。ドックでは小だけ（マスター指定 2026-12-18）。 */
+    val large: Boolean = false,
 ) : HomeItem {
+    override val span: Span get() = if (large) LARGE_SPAN else Span()
     override fun moved(to: Cell) = copy(cell = to)
+
+    companion object {
+        val LARGE_SPAN = Span(2, 2)
+    }
 }
 
 @Serializable
@@ -96,6 +103,9 @@ data class HomeLayout(
 enum class SurfaceKind { None, Blur, Glass }
 enum class GlassKind { Glass, Blur }
 enum class IconShape { Circle, Square }
+
+/** アイコンの見た目（マスター指定 2026-12-18）。通常はアプリの色、ミニマルはテーマの色、透過効果はガラスの台に印だけを載せる。 */
+enum class IconStyle { Normal, Minimal, Glass }
 enum class BadgeStyle { Count, Dot, None }
 
 /** ドック・アプリ一覧の背景（FR-039）。 */
@@ -156,7 +166,10 @@ data class LauncherSettings(
      */
     val glassOpacity: Int = DEFAULT_GLASS_OPACITY,
     val iconShape: IconShape = IconShape.Circle,
+    /** 古い保存を読むために残す（[iconStyle] が無いときだけ使う）。 */
     val themedIcons: Boolean = false,
+    /** アイコンの見た目。null は古い保存（[themedIcons] から決める）。 */
+    val iconStyle: IconStyle? = null,
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
     val columns: Int = 4,
     val rows: Int = 6,
@@ -198,6 +211,9 @@ data class LauncherSettings(
     }
 
     /** 範囲の外の値（古いバックアップなど）を丸める。 */
+    /** 今のアイコンの見た目（古い保存は「ミニマルアイコン」のスイッチから）。 */
+    val effectiveIconStyle: IconStyle get() = iconStyle ?: if (themedIcons) IconStyle.Minimal else IconStyle.Normal
+
     fun sanitized(): LauncherSettings = copy(
         glassStrength = glassStrength.coerceIn(STRENGTH),
         glassOpacity = glassOpacity.coerceIn(OPACITY),

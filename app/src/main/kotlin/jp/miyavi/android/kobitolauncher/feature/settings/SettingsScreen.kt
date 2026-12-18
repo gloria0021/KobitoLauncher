@@ -1,5 +1,7 @@
 package jp.miyavi.android.kobitolauncher.feature.settings
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.iconPlate
+import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.ComponentName
@@ -264,7 +266,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    val iconSpec = rememberIconSpec(s.iconShape, s.themedIcons)
+    val iconSpec = rememberIconSpec(s.iconShape, s.effectiveIconStyle)
     // アイコンの見本に出すアプリ（ホームの 1 ページ目から 8 つ。足りなければアプリ一覧の頭から）
     val layout by app.store.layout.collectAsStateWithLifecycle(null)
     val previewApps = remember(layout, apps) {
@@ -440,7 +442,18 @@ fun SettingsScreen(onBack: () -> Unit) {
                             s.iconShape,
                         ) { commit(s.copy(iconShape = it)) }
                     }
-                    item { SwitchRow(stringResource(R.string.themed_icons), stringResource(R.string.themed_icons_summary), s.themedIcons) { commit(s.copy(themedIcons = it)) } }
+                    // アイコンの見た目: 通常・ミニマル・透過効果（マスター指定 2026-12-18）
+                    item {
+                        Choice(
+                            stringResource(R.string.icon_style),
+                            listOf(
+                                IconStyle.Normal to R.string.icon_style_normal,
+                                IconStyle.Minimal to R.string.icon_style_minimal,
+                                IconStyle.Glass to R.string.icon_style_glass,
+                            ),
+                            s.effectiveIconStyle,
+                        ) { commit(s.copy(iconStyle = it, themedIcons = it == IconStyle.Minimal)) }
+                    }
                     // フォント（ミニマルアイコンの下。押すとフォントの一覧へ。マスター指定 2026-12-18）
                     section(R.string.section_font)
                     item {
@@ -1392,7 +1405,8 @@ private val DRAWER_PREVIEW_SHEET = 212.dp
 @Composable
 private fun PreviewAppIcon(entry: AppEntry?, spec: IconSpec, settings: LauncherSettings, size: Dp) {
     val image = rememberAppIcon(entry, spec)
-    if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(size)) else PreviewIcon(settings, size)
+    val plate = if (spec.glass) jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate.Live else jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate.None
+    if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(size).iconPlate(plate, settings.iconShape.composeShape())) else PreviewIcon(settings, size)
 }
 
 @Composable

@@ -213,6 +213,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         FolderRules.replace(layout, id, folder.copy(name = name.take(MAX_FOLDER_NAME)))
     }
 
+    /** フォルダの大きさ（小・大）。大にする場所が無ければ変えない。 */
+    fun setFolderLarge(id: Long, large: Boolean) = updateLayout { layout ->
+        val s = state.value.settings
+        FolderRules.resize(layout, id, large, s.columns, s.rows) ?: layout
+    }
+
     fun reorderInFolder(id: Long, from: Int, to: Int) = updateLayout { layout ->
         val folder = GridPlacement.findItem(layout, id) as? FolderItem ?: return@updateLayout layout
         FolderRules.replace(layout, id, FolderRules.reorder(folder, from, to))

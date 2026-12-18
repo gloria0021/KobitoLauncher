@@ -1,5 +1,7 @@
 package jp.miyavi.android.kobitolauncher.core.designsystem
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -62,7 +64,47 @@ object CommonOpacity {
     val widgetPlate = SurfaceOpacity(glass = 0.2f, blur = 0.2f)
     val settingsSheet = SurfaceOpacity(glass = 0.9f, blur = 0.3f)
     val folder = SurfaceOpacity(glass = 0.5f, blur = 0.4f)
+    /** 透過効果のアイコンの台（マスター指定 2026-12-18）。印が主役なので薄く。 */
+    val iconPlate = SurfaceOpacity(glass = 0.35f, blur = 0.35f)
 }
+
+/** 透過効果のアイコンの台の敷き方。 */
+enum class IconPlate {
+    /** 台を敷かない（通常・ミニマル）。 */
+    None,
+    /** 壁紙を映すガラスの台（ホーム・ドック）。 */
+    Live,
+    /** 色味だけのすりガラスの台（アプリ一覧・フォルダの中。後ろの面がもう透過効果なので重ねてぼかさない。スクロールでも描き直さない）。 */
+    Frosted,
+}
+
+/** 透過効果のアイコンの台。 */
+fun Modifier.iconPlate(plate: IconPlate, shape: RoundedCornerShape): Modifier = composed {
+    when (plate) {
+        IconPlate.None -> this
+        IconPlate.Live -> this
+            .glassSurface(commonSpec(CommonOpacity.iconPlate, GlassSource.WallpaperOnly), shape)
+            .border(ICON_RIM_WIDTH, iconRim(), shape)
+        IconPlate.Frosted -> this
+            .clip(shape)
+            .background(glassTint().copy(alpha = ICON_FROSTED_ALPHA), shape)
+            .border(ICON_RIM_WIDTH, iconRim(), shape)
+    }
+}
+
+/** 台の上の縁の光（上ほど明るい）。 */
+@Composable
+private fun iconRim(): Brush {
+    val c = MaterialTheme.colorScheme
+    val dark = c.surface.luminance() < 0.5f
+    val top = if (dark) c.onSurface.copy(alpha = ICON_RIM_ALPHA_DARK) else c.surfaceContainerLowest.copy(alpha = ICON_RIM_ALPHA_LIGHT)
+    return Brush.verticalGradient(listOf(top, top.copy(alpha = 0f)))
+}
+
+private val ICON_RIM_WIDTH = 1.dp
+private const val ICON_FROSTED_ALPHA = 0.45f
+private const val ICON_RIM_ALPHA_DARK = 0.22f
+private const val ICON_RIM_ALPHA_LIGHT = 0.8f
 
 /** 代わりの面の不透明度（省電力モード・強さ 0）。 */
 const val FALLBACK_OPACITY = 0.85f

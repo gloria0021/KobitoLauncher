@@ -39,6 +39,32 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import jp.miyavi.android.kobitolauncher.R
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import jp.miyavi.android.kobitolauncher.core.designsystem.FolderBackShape
+import jp.miyavi.android.kobitolauncher.core.designsystem.FolderColors
+import jp.miyavi.android.kobitolauncher.core.designsystem.FolderDimens
+import jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate
+import jp.miyavi.android.kobitolauncher.core.designsystem.SmallFolderRatio
+import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.designsystem.folderColors
+import jp.miyavi.android.kobitolauncher.core.designsystem.iconPlate
+import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
 import jp.miyavi.android.kobitolauncher.core.designsystem.CountBadge
 import jp.miyavi.android.kobitolauncher.core.designsystem.badgeOffset
@@ -63,14 +89,20 @@ import kotlinx.coroutines.withContext
 private val ICON_RENDER_SIZE = Dimens.iconBase * 1.3f
 
 @Composable
-fun rememberIconSpec(shape: IconShape, themed: Boolean): IconSpec {
+fun rememberIconSpec(shape: IconShape, style: IconStyle): IconSpec {
     val px = with(LocalDensity.current) { ICON_RENDER_SIZE.roundToPx() }
     // テーマアイコンの色は Pixel のホームに合わせる（ライト: 淡い面に灰色の線、ダーク: 暗い面にテーマの淡い色の線）
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
     val bg = colors.surfaceContainerHighest.toArgb()
-    val fg = (if (dark) colors.primary else colors.onSurfaceVariant).toArgb()
-    return remember(shape, themed, px, bg, fg) { IconSpec(shape, themed, px, bg, fg) }
+    // 透過効果のアイコンの印: ガラスの台の上で読める色（ダークは明るい面の文字の色、ライトは濃い文字の色）
+    val fg = when (style) {
+        IconStyle.Glass -> colors.onSurface.toArgb()
+        else -> (if (dark) colors.primary else colors.onSurfaceVariant).toArgb()
+    }
+    val themed = style == IconStyle.Minimal
+    val glass = style == IconStyle.Glass
+    return remember(shape, themed, glass, px, bg, fg) { IconSpec(shape, themed, px, bg, fg, glass) }
 }
 
 @Composable
@@ -146,6 +178,8 @@ fun ItemTile(
     mergeTarget: Boolean = false,
     pressed: Boolean = false,
     cover: (@Composable () -> Unit)? = null,
+    /** 透過効果のアイコンの台（絵は印だけなので、後ろにガラスの台を敷く）。 */
+    plate: IconPlate = IconPlate.None,
 ) {
     val motion = MaterialTheme.motionScheme
     val scale by animateFloatAsState(
@@ -166,7 +200,7 @@ fun ItemTile(
         Box(Modifier.size(iconSize).graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (dimmed) 0.45f else 1f }) {
             when {
                 cover != null -> cover()
-                image != null -> Image(image, contentDescription = null, modifier = Modifier.size(iconSize))
+                image != null -> Image(image, contentDescription = null, modifier = Modifier.size(iconSize).iconPlate(plate, shape.composeShape()))
                 else -> Box(Modifier.size(iconSize).clip(shape.composeShape()).background(MaterialTheme.colorScheme.surfaceVariant))
             }
             CountBadge(
@@ -189,20 +223,201 @@ fun ItemTile(
     }
 }
 
-/** フォルダの表紙（中の先頭 4 つを小さく並べる。FR-059）。 */
+/**
+ * 小のフォルダの表紙（案 A。マスター選択 2026-12-18）。紙のフォルダの形で、後ろの板の左上にタブ、少し下げた前の板に
+ * 中の先頭 4 つを小さく並べる（FR-059）。名前はアイコンの下（アプリと同じ）。
+ */
 @Composable
 fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp) {
-    val shape = state.settings.iconShape.composeShape()
-    val gap = Dimens.folderTileGap
-    val tile = (size - gap * 3) / 2
-    Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))) {
-        folder.contents.take(4).forEachIndexed { i, leaf ->
-            val x = gap + (tile + gap) * (i % 2)
-            val y = gap + (tile + gap) * (i / 2)
-            Box(Modifier.offset(x, y).size(tile)) { LeafImage(leaf, state, spec, tile) }
+    val colors = folderColors()
+    val h = size * SmallFolderRatio.HEIGHT
+    val flapH = h * (1f - SmallFolderRatio.FLAP_TOP)
+    val tile = flapH * SmallFolderRatio.TILE
+    val gap = tile * SmallFolderRatio.TILE_GAP
+    val back = remember(size) {
+        FolderBackShape(size * SmallFolderRatio.TAB_WIDTH, h * SmallFolderRatio.TAB_HEIGHT, size * SmallFolderRatio.CORNER, size * SmallFolderRatio.TAB_CORNER)
+    }
+    val flapShape = RoundedCornerShape(size * SmallFolderRatio.FLAP_CORNER)
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size, h)) {
+            Box(Modifier.matchParentSize().background(colors.back, back))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(flapH)
+                    .align(Alignment.BottomCenter)
+                    .clip(flapShape)
+                    .background(colors.flap, flapShape)
+                    .border(FolderDimens.rimWidth, Brush.verticalGradient(listOf(colors.rim, colors.rim.copy(alpha = 0f))), flapShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    folder.contents.take(4).chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec, tile) } }
+                            if (row.size == 1) Spacer(Modifier.size(tile))
+                        }
+                    }
+                }
+            }
         }
     }
 }
+
+/**
+ * 大のフォルダ（2×2。マスター選択 2026-12-18）。タブに名前と件数、前の板に中のアイコン 4 つ（5 個以上なら 3 つと、残りをまとめた「+n」）。
+ * 中のアイコンを押すとそのアプリが開き、タブ・「+n」・空いた所を押すとフォルダが開く。長押しはフォルダのメニューとドラッグ。
+ */
+@Composable
+fun LargeFolder(
+    folder: FolderItem,
+    state: HomeUiState,
+    spec: IconSpec,
+    iconLimit: Dp,
+    mergeTarget: Boolean,
+    onLaunch: (LeafItem, Rect) -> Unit,
+    onOpen: (Rect) -> Unit,
+    onLongPress: (Rect, Offset) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = folderColors()
+    val motion = MaterialTheme.motionScheme
+    val scale by animateFloatAsState(if (mergeTarget) LARGE_FOLDER_TARGET_SCALE else 1f, motion.fastSpatialSpec(), label = "largeFolderScale")
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val name = folder.name.ifEmpty { stringResource(R.string.folder_unnamed) }
+    val tabStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val tabText = "$name  ${folder.contents.size}"
+    val tabWidth = with(density) { measurer.measure(tabText, tabStyle, maxLines = 1).size.width.toDp() } + FolderDimens.tabPadding * 2
+    val back = remember(tabWidth) { FolderBackShape(tabWidth, FolderDimens.tabHeight, FolderDimens.corner, FolderDimens.tabCorner) }
+    val flapShape = RoundedCornerShape(FolderDimens.flapCorner)
+    val badgeTotal = FolderRules.badgeTotal(folder) { state.badgeFor(it) }
+    val description = if (badgeTotal > 0 && state.settings.badgeStyle != BadgeStyle.None) stringResource(R.string.badge_cd, name, badgeTotal) else name
+    Box(
+        modifier
+            .fillMaxSize()
+            .padding(Spacing.xs)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .semantics { contentDescription = description }
+            .pointerInput(folder.id) {
+                detectTapGestures(
+                    onTap = { onOpen(bounds) },
+                    onLongPress = { p -> onLongPress(bounds, bounds.topLeft + p) },
+                )
+            },
+    ) {
+        Box(Modifier.matchParentSize().background(colors.back, back))
+        Row(
+            Modifier.height(FolderDimens.tabHeight).padding(horizontal = FolderDimens.tabPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(name, style = tabStyle, color = colors.onBack, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(FolderDimens.tabGap))
+            Text(folder.contents.size.toString(), style = tabStyle, color = colors.onBack.copy(alpha = FolderDimens.COUNT_ALPHA), maxLines = 1)
+        }
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .padding(top = FolderDimens.tabHeight + FolderDimens.flapDrop)
+                .clip(flapShape)
+                .background(colors.flap, flapShape)
+                .border(FolderDimens.rimWidth, Brush.verticalGradient(listOf(colors.rim, colors.rim.copy(alpha = 0f))), flapShape)
+                .padding(FolderDimens.flapPadding),
+        ) {
+            val cellW = maxWidth / 2
+            val cellH = maxHeight / 2
+            val iconSize = min(min(cellW, cellH) * FolderDimens.ICON_FILL, iconLimit)
+            val shown = if (folder.contents.size > 4) folder.contents.take(3) else folder.contents
+            val rest = folder.contents.drop(shown.size)
+            Column {
+                (0 until 2).forEach { r ->
+                    Row {
+                        (0 until 2).forEach { c ->
+                            val i = r * 2 + c
+                            Box(Modifier.size(cellW, cellH), contentAlignment = Alignment.Center) {
+                                when {
+                                    i < shown.size -> LargeFolderIcon(shown[i], state, spec, iconSize, onLaunch, onLongPress)
+                                    i == 3 && rest.isNotEmpty() -> MoreTile(rest, state, spec, iconSize, colors)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LargeFolderIcon(
+    leaf: LeafItem,
+    state: HomeUiState,
+    spec: IconSpec,
+    iconSize: Dp,
+    onLaunch: (LeafItem, Rect) -> Unit,
+    onLongPress: (Rect, Offset) -> Unit,
+) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    var pressed by remember { mutableStateOf(false) }
+    val (image, label, badge) = when (leaf) {
+        is AppItem -> {
+            val entry = state.app(leaf.app)
+            Triple(rememberAppIcon(entry, spec), entry?.label.orEmpty(), state.badgeFor(leaf.app.packageName))
+        }
+        is ShortcutItem -> {
+            val v = rememberShortcutVisual(leaf, spec, state.shortcutsVersion)
+            Triple(v?.image, v?.label.orEmpty(), 0)
+        }
+    }
+    ItemTile(
+        image = image,
+        label = label,
+        iconSize = iconSize,
+        style = MaterialTheme.typography.labelMedium,
+        showLabel = false,
+        labelColor = MaterialTheme.colorScheme.onSurface,
+        shape = state.settings.iconShape,
+        badge = badge,
+        badgeStyle = state.settings.badgeStyle,
+        pressed = pressed,
+        plate = if (spec.glass) IconPlate.Frosted else IconPlate.None,
+        modifier = Modifier
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .pointerInput(leaf.id) {
+                detectTapGestures(
+                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                    onTap = { onLaunch(leaf, bounds) },
+                    onLongPress = { p -> pressed = false; onLongPress(bounds, bounds.topLeft + p) },
+                )
+            },
+    )
+}
+
+/** 入りきらない残りをまとめた所（小さく 4 つと「+n」）。押すとフォルダが開く（親のタップ）。 */
+@Composable
+private fun MoreTile(rest: List<LeafItem>, state: HomeUiState, spec: IconSpec, size: Dp, colors: FolderColors) {
+    val tile = size * MORE_TILE
+    val gap = size * MORE_GAP
+    val shape = RoundedCornerShape(size * SmallFolderRatio.FLAP_CORNER)
+    Box(Modifier.size(size).clip(shape).background(colors.back, shape), contentAlignment = Alignment.Center) {
+        Column(verticalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.graphicsLayer { alpha = MORE_ICON_ALPHA }) {
+            rest.take(4).chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec, tile) } }
+                    if (row.size == 1) Spacer(Modifier.size(tile))
+                }
+            }
+        }
+        Text("+${rest.size}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = colors.onBack)
+    }
+}
+
+private const val LARGE_FOLDER_TARGET_SCALE = 1.04f
+private const val MORE_TILE = 0.3f
+private const val MORE_GAP = 0.08f
+private const val MORE_ICON_ALPHA = 0.55f
 
 @Composable
 fun LeafImage(leaf: LeafItem, state: HomeUiState, spec: IconSpec, size: Dp) {

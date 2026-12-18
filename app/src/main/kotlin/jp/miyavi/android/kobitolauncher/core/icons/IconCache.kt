@@ -31,6 +31,11 @@ data class IconSpec(
     val sizePx: Int,
     val themedBackground: Int,
     val themedForeground: Int,
+    /**
+     * 透過効果のアイコン（マスター指定 2026-12-18）。絵は印だけ（背景は透明）を [themedForeground] で描き、ガラスの台は画面の側で敷く。
+     * 印は単色の層があればそれ、無ければアイコンの明るさの差から取り出す。
+     */
+    val glass: Boolean = false,
 )
 
 /** 古いアイコンの形の見分け（端末に触れない。単体テストの対象）。 */
@@ -105,12 +110,12 @@ class IconCache(context: Context) {
     }
 
     private fun cacheKey(key: String, spec: IconSpec) =
-        "v$RENDER_VERSION|$key|${spec.shape}|${spec.themed}|${spec.sizePx}|${if (spec.themed) "${spec.themedBackground}/${spec.themedForeground}" else ""}"
+        "v$RENDER_VERSION|$key|${spec.shape}|${spec.themed}|${spec.glass}|${spec.sizePx}|${if (spec.themed || spec.glass) "${spec.themedBackground}/${spec.themedForeground}" else ""}"
 
     companion object {
         private const val MEMORY_BYTES = 24 * 1024 * 1024
         /** 描き方を変えたら上げて、キャッシュのフォルダの古い絵を使わないようにする。 */
-        private const val RENDER_VERSION = 4
+        private const val RENDER_VERSION = 5
         /** 形を持たない古いアイコンの台。アプリのアイコンの見た目の一部なので、テーマの色ではなく白（今の Pixel Launcher と同じ）。 */
         private const val LEGACY_PLATE = 0xFFFFFFFF.toInt()
 
@@ -118,7 +123,9 @@ class IconCache(context: Context) {
             val s = spec.sizePx
             val content = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(content)
-            if (drawable is AdaptiveIconDrawable) {
+            if (spec.glass) {
+                drawGlyph(canvas, drawable, spec)
+            } else if (drawable is AdaptiveIconDrawable) {
                 val mono = drawable.monochrome
                 if (spec.themed && mono != null) {
                     canvas.drawColor(spec.themedBackground)
@@ -168,6 +175,39 @@ class IconCache(context: Context) {
             probe.recycle()
         }
 
+        /**
+         * 透過効果のアイコンの印。単色の層があればそれを [IconSpec.themedForeground] で塗る。無ければアイコンを描いて、
+         * 背景の明るさとの差が大きい所ほど濃い印にする（色の多いロゴも中の形が残る）。
+         */
+        private fun drawGlyph(canvas: Canvas, drawable: Drawable, spec: IconSpec) {
+            val s = spec.sizePx
+            val color = spec.themedForeground
+            if (drawable is AdaptiveIconDrawable) {
+                drawable.monochrome?.let { mono ->
+                    mono.setTint(color)
+                    drawLayer(canvas, mono, s)
+                    return
+                }
+            }
+            val full = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+            val fc = Canvas(full)
+            val backLuma: Float
+            if (drawable is AdaptiveIconDrawable) {
+                val bg = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+                drawable.background?.let { drawLayer(Canvas(bg), it, s) }
+                backLuma = GlyphExtractor.averageLuma(bg, ringOnly = false)
+                bg.recycle()
+                drawable.background?.let { drawLayer(fc, it, s) }
+                drawable.foreground?.let { drawLayer(fc, it, s) }
+            } else {
+                drawLegacy(fc, drawable, s)
+                backLuma = GlyphExtractor.averageLuma(full, ringOnly = true)
+            }
+            GlyphExtractor.toGlyph(full, backLuma, color)
+            canvas.drawBitmap(full, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+            full.recycle()
+        }
+
         /** 形いっぱいに広げるとき、外へ押し出す割合（縁のなめらかな半透明の所を形の外へ出す）。 */
         private const val LEGACY_FILL_BLEED = 0.03f
 
@@ -201,5 +241,60 @@ class IconCache(context: Context) {
             layer.setBounds(-extra, -extra, s + extra, s + extra)
             layer.draw(canvas)
         }
+    }
+}
+
+/** 透過効果のアイコンの印の取り出し（端末に触れない。単体テストの対象）。 */
+internal object GlyphExtractor {
+    /** 背景との明るさの差を、印の濃さへ広げる倍率と、無視する小さな差。 */
+    private const val GAIN = 2.6f
+    private const val FLOOR = 0.06f
+    /** 縁の明るさを測る輪（一辺に対する半径の割合）。 */
+    private const val RING_INNER = 0.40f
+    private const val RING_OUTER = 0.47f
+
+    private fun luma(c: Int): Float =
+        (0.2126f * ((c shr 16) and 0xFF) + 0.7152f * ((c shr 8) and 0xFF) + 0.0722f * (c and 0xFF)) / 255f
+
+    /** 不透明な所の平均の明るさ。[ringOnly] なら縁の輪だけ（古いアイコンの台の色）。何も無ければ 1（白とみなす）。 */
+    fun averageLuma(bitmap: Bitmap, ringOnly: Boolean): Float {
+        val w = bitmap.width
+        val h = bitmap.height
+        val px = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+        val cx = w / 2f
+        val cy = h / 2f
+        val inner = w * RING_INNER
+        val outer = w * RING_OUTER
+        var sum = 0f
+        var weight = 0f
+        for (y in 0 until h) for (x in 0 until w) {
+            if (ringOnly) {
+                val d = kotlin.math.hypot(x - cx, y - cy)
+                if (d < inner || d > outer) continue
+            }
+            val c = px[y * w + x]
+            val a = (c ushr 24) / 255f
+            if (a <= 0f) continue
+            sum += luma(c) * a
+            weight += a
+        }
+        return if (weight > 0f) sum / weight else 1f
+    }
+
+    /** [bitmap] を、背景の明るさ [backLuma] との差を濃さにした [color] の印へ描き直す。 */
+    fun toGlyph(bitmap: Bitmap, backLuma: Float, color: Int) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val px = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+        val rgb = color and 0xFFFFFF
+        val colorAlpha = (color ushr 24) / 255f
+        for (i in px.indices) {
+            val c = px[i]
+            val a = (c ushr 24) / 255f
+            val strength = ((kotlin.math.abs(luma(c) - backLuma) - FLOOR) * GAIN).coerceIn(0f, 1f)
+            val out = (strength * a * colorAlpha * 255f + 0.5f).toInt().coerceIn(0, 255)
+            px[i] = (out shl 24) or rgb
+        }
+        bitmap.setPixels(px, 0, w, 0, 0, w, h)
     }
 }

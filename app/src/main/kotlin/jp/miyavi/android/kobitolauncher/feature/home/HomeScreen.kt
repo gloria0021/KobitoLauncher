@@ -2,6 +2,7 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetProviderInfo
 import android.widget.Toast
@@ -217,7 +218,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     geometry.cols = settings.columns
     geometry.rows = settings.rows
     geometry.dockSize = settings.dockSize
-    val iconSpec = rememberIconSpec(settings.iconShape, settings.themedIcons)
+    val iconSpec = rememberIconSpec(settings.iconShape, settings.effectiveIconStyle)
     val flingPx = with(density) { FLING_VELOCITY_DP.dp.toPx() }
 
     val pageCount = remember { mutableIntStateOf(1) }
@@ -409,13 +410,17 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // 透過効果のアイコンは印だけなので、飛び込む動きの地の色はテーマの面の色にする
+    val flightFallback = MaterialTheme.colorScheme.surfaceContainerHigh
     fun launchEntry(entry: AppEntry, bounds: Rect, itemId: Long? = null) {
-        val icon = context.launcherApp.icons.peek(appIconKey(entry), iconSpec)
+        // 透過効果のアイコンは、取ってあればアプリの元のアイコンで飛ぶ（アプリの起動画面の色へつながる）
+        val icon = (if (iconSpec.glass) context.launcherApp.icons.peek(appIconKey(entry), iconSpec.copy(glass = false)) else null)
+            ?: context.launcherApp.icons.peek(appIconKey(entry), iconSpec)
         // アイコンがゆったり中央へ広がり、少し遅れて開いた OS の窓が、広がりきる頃に重なる（AGENTS.md 2.8 の例外。マスター承認）
         val flying = icon != null && !removed && !bounds.isEmpty
         recede()
         if (flying) {
-            flight.start(scope, icon!!, bounds, settings.iconShape, itemId, spring(LAUNCH_FLIGHT_DAMPING, LAUNCH_FLIGHT_STIFFNESS))
+            flight.start(scope, icon!!, bounds, settings.iconShape, itemId, spring(LAUNCH_FLIGHT_DAMPING, LAUNCH_FLIGHT_STIFFNESS), flightFallback)
             // 飛び込む動きのときは、OS にアイコンから広がる指定を渡さない（古い Android で動きが二重にならないように）
             scope.launch {
                 delay(LAUNCH_FLIGHT_LEAD_MS)
@@ -591,8 +596,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     },
                                     onLongPress = { bounds, pointer ->
                                         val entry = (item as? AppItem)?.let { state.app(it.app) }
-                                        startItemDrag(item, entry, DragOrigin.Page(index, item.cell), bounds, pointer, withMenu = item !is FolderItem)
+                                        startItemDrag(item, entry, DragOrigin.Page(index, item.cell), bounds, pointer)
                                     },
+                                    onLaunchLeaf = { leaf, b -> launchLeaf(leaf, b) },
                                     onWidgetTap = { widgetTapId = item.id; widgetTapAt = SystemClock.uptimeMillis() },
                                     launching = { if (launchingWidget == item.id) launchDepth.value else 0f },
                                     onWidgetLongPress = { bounds, pointer ->
@@ -625,7 +631,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     },
                     onLongPress = { index, item, bounds, pointer ->
                         val entry = (item as? AppItem)?.let { state.app(it.app) }
-                        startItemDrag(item, entry, DragOrigin.Dock(index), bounds, pointer, withMenu = item !is FolderItem)
+                        startItemDrag(item, entry, DragOrigin.Dock(index), bounds, pointer)
                     },
                 )
                 if (settings.showSearchPill) {
@@ -733,6 +739,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onWidgetSettings = { item -> dismissMenu(); actions.reconfigureWidget(item.appWidgetId) },
                     onResize = { item -> dismissMenu(); resizing = item.id },
                     onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pager.currentPage) },
+                    onFolderRename = { id, name -> viewModel.renameFolder(id, name) },
+                    onFolderSize = { id, large -> viewModel.setFolderLarge(id, large) },
                     onShortcutDrag = { info, bounds, pointer ->
                         val item = ShortcutItem(layoutRef.value.nextId, info.`package`, info.id, 0L)
                         haptics.grab()
@@ -806,9 +814,26 @@ private fun HomeItemView(
     onWidgetTap: () -> Unit = {},
     /** アプリを開くとき、このウィジェットが手前へ迫る割合（0〜1）。毎フレームの値なのでラムダ。 */
     launching: () -> Float = { 0f },
+    /** 大のフォルダの中のアイコンを押した。 */
+    onLaunchLeaf: (LeafItem, Rect) -> Unit = { _, _ -> },
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var pressed by remember { mutableStateOf(false) }
+    if (item is FolderItem && item.large) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }) {
+            LargeFolder(
+                folder = item,
+                state = state,
+                spec = spec,
+                iconLimit = Dimens.iconBase * (appearance.iconScale / 100f),
+                mergeTarget = mergeTarget,
+                onLaunch = onLaunchLeaf,
+                onOpen = onTap,
+                onLongPress = onLongPress,
+            )
+        }
+        return
+    }
     if (item is WidgetItem) {
         val screen = LocalWindowInfo.current.containerSize
         var widgetBounds by remember { mutableStateOf(Rect.Zero) }
@@ -877,6 +902,7 @@ private fun HomeItemView(
         mergeTarget = mergeTarget,
         pressed = pressed,
         cover = cover,
+        plate = if (spec.glass) IconPlate.Live else IconPlate.None,
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = if (hidden) 0f else 1f }
@@ -1036,10 +1062,37 @@ private fun MenuOverlay(
     onResize: (WidgetItem) -> Unit,
     onShortcutDrag: (android.content.pm.ShortcutInfo, Rect, Offset) -> Unit,
     onShortcutAdd: (android.content.pm.ShortcutInfo) -> Unit,
+    onFolderRename: (Long, String) -> Unit,
+    onFolderSize: (Long, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val locked = state.settings.layoutLocked
     when (request) {
+        is MenuRequest.Item if request.item is FolderItem -> {
+            // フォルダの長押し: 名前の変更と大きさ（小・大）。ランチャーの設定は丸いボタン（マスター指定 2026-12-18）
+            val live = GridPlacement.findItem(state.layout, request.item.id) as? FolderItem ?: request.item
+            val inDock = request.origin is DragOrigin.Dock
+            val canGrow = remember(state.layout, state.settings.columns, state.settings.rows, live.id) {
+                FolderRules.resize(state.layout, live.id, true, state.settings.columns, state.settings.rows) != null
+            }
+            GlassMenu(
+                anchor = request.anchor,
+                visible = visible,
+                onDismiss = onDismiss,
+                actions = emptyList(),
+                quickActions = listOf(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() }),
+                header = {
+                    FolderMenuCards(
+                        name = live.name,
+                        large = live.large,
+                        showSize = !inDock && LayoutLock.allows(locked, LayoutLock.Action.Resize),
+                        canGrow = canGrow,
+                        onRename = { onFolderRename(live.id, it) },
+                        onSize = { onFolderSize(live.id, it) },
+                    )
+                },
+            )
+        }
         is MenuRequest.Item -> {
             val entry = request.entry
             val shortcuts by produceState(emptyList<android.content.pm.ShortcutInfo>(), entry) {
@@ -1063,7 +1116,7 @@ private fun MenuOverlay(
                 actions = list,
                 quickActions = quick,
                 shortcuts = shortcuts,
-                shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.kobitolauncher.core.model.IconShape.Circle, themed = false),
+                shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.kobitolauncher.core.model.IconShape.Circle, themed = false, glass = false),
                 onShortcut = { info, bounds -> onDismiss(); actions.startShortcut(info.`package`, info.id, bounds) },
                 onShortcutLongPress = onShortcutDrag,
                 onShortcutAdd = if (LayoutLock.allows(locked, LayoutLock.Action.Remove)) ({ info -> onDismiss(); onShortcutAdd(info) }) else null,

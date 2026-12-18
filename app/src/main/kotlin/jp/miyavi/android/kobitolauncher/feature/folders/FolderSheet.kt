@@ -258,6 +258,8 @@ private fun FolderTile(
         badge = badge,
         badgeStyle = state.settings.badgeStyle,
         pressed = pressed,
+        // 後ろの面がもう透過効果なので、台は色味だけ（スクロールでも描き直さない）
+        plate = if (spec.glass) jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate.Frosted else jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate.None,
         modifier = Modifier
             .size(width = iconSize + 32.dp, height = cellH)
             .graphicsLayer { alpha = if (hidden) 0f else 1f }
