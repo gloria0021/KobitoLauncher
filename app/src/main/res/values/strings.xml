@@ -82,7 +82,7 @@
     <string name="icon_shape">アイコンの形</string>
     <string name="icon_shape_circle">サークル</string>
     <string name="icon_shape_square">スクエア</string>
-    <string name="themed_icons">テーマアイコン</string>
+    <string name="themed_icons">ミニマルアイコン</string>
     <string name="themed_icons_summary">すべてのアイコンをテーマの色でミニマルに描く（Pixel と同じ）</string>
     <string name="grid_columns">横の数</string>
     <string name="grid_rows">縦の数</string>
