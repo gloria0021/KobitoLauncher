@@ -98,8 +98,8 @@ sealed interface DragOrigin {
     data object Menu : DragOrigin
 }
 
-/** 上端の置き場で行うこと。 */
-enum class DragAction { Hide, AppInfo, Uninstall }
+/** 上端の置き場で行うこと。[Remove] はホーム・ドック・フォルダから持ち上げたときの「ホームから外す」（× の置き場）。 */
+enum class DragAction { Hide, AppInfo, Uninstall, Remove }
 
 sealed interface DropTarget {
     /** 上端の置き場（隠す・アプリ情報・アンインストール）。 */
@@ -332,6 +332,9 @@ class DragController(
             accepted && goal is DropTarget.DockSlot -> geometry.dockSlotRect(goal.index).let { slotTopLeft(it) }
             accepted && goal is DropTarget.Merge -> mergeDestination(goal)
             accepted && goal is DropTarget.FolderSlot -> null
+            // × へ落として外した: 置き場の真ん中へ吸い込まれて消える
+            accepted && goal == DropTarget.Action(DragAction.Remove) -> geometry.actionTargets[DragAction.Remove]?.let { slotTopLeft(it) }
+            accepted && goal is DropTarget.Action -> null
             from is DragOrigin.Page && from.page == pager.currentPage -> geometry.cellTopLeft(from.cell)
             from is DragOrigin.Dock -> slotTopLeft(geometry.dockSlotRect(from.index))
             else -> null
@@ -340,7 +343,8 @@ class DragController(
         settling = true
         scope.launch {
             if (dest != null && !animationsRemoved()) {
-                launch { scale.animateTo(if (goal is DropTarget.Merge && accepted) 0.4f else 1f, fastScale()) }
+                val shrink = accepted && (goal is DropTarget.Merge || goal == DropTarget.Action(DragAction.Remove))
+                launch { scale.animateTo(if (shrink) (if (goal is DropTarget.Merge) 0.4f else 0f) else 1f, fastScale()) }
                 offset.animateTo(dest, spatial())
             }
             clear()

@@ -236,7 +236,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             fastScale = { motion.fastSpatialSpec() },
             animationsRemoved = { removed },
             commit = { item, origin, target ->
-                if (target is DropTarget.Action) {
+                if (target == DropTarget.Action(DragAction.Remove)) {
+                    // × の置き場: ホームから外す（ウィジェットは番号も返す。ピン留めのショートカットは外す）
+                    viewModel.unpinIfShortcut(item)
+                    if (item is WidgetItem) context.launcherApp.widgets.deleteId(item.appWidgetId)
+                    optimistic = GridPlacement.trimEmptyPages(GridPlacement.removeItem(layoutRef.value, item.id))
+                    viewModel.removeItem(item.id)
+                    true
+                } else if (target is DropTarget.Action) {
                     // 上端の置き場: 配置は変えずに、そのアプリへの操作だけ行う
                     val entry = (item as? AppItem)?.let { stateRef.value.app(it.app) }
                     if (entry == null) false else {
@@ -244,6 +251,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             DragAction.Hide -> viewModel.hide(AppKey(entry.component.packageName, entry.component.className))
                             DragAction.AppInfo -> actions.openAppInfo(entry, geometry.actionTargets[DragAction.AppInfo] ?: Rect.Zero)
                             DragAction.Uninstall -> actions.uninstall(entry.component.packageName)
+                            DragAction.Remove -> Unit
                         }
                         true
                     }
@@ -685,7 +693,6 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         viewModel.removeItem(item.id)
                         dismissMenu()
                     },
-                    onHide = { key -> viewModel.hide(key); dismissMenu() },
                     onLockToggle = { viewModel.setLocked(!settings.layoutLocked); dismissMenu() },
                     onWidgets = { dismissMenu(); showPicker = true },
                     onPickWallpaper = { dismissMenu(); wallpaperPicker.pick() },
@@ -716,10 +723,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
             }
 
-            // アプリ一覧から持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）
+            // 持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）。アプリ一覧からは隠す・アプリ情報・アンインストール、
+            // ホーム・ドック・フォルダからは「ホームから外す」の ×（マスター指定 2026-12-18）
             DragActionBar(
                 drag = drag,
                 entry = (drag.item as? AppItem)?.let { state.app(it.app) },
+                removable = LayoutLock.allows(settings.layoutLocked, LayoutLock.Action.Remove),
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 
@@ -970,7 +979,6 @@ private fun MenuOverlay(
     actions: LauncherActions,
     onDismiss: () -> Unit,
     onRemove: (HomeItem) -> Unit,
-    onHide: (AppKey) -> Unit,
     onLockToggle: () -> Unit,
     onWidgets: () -> Unit,
     onPickWallpaper: () -> Unit,
@@ -988,16 +996,11 @@ private fun MenuOverlay(
                 if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
             }
             val list = buildList {
-                val fromHome = request.origin is DragOrigin.Page || request.origin is DragOrigin.Dock
-                if (fromHome && LayoutLock.allows(locked, LayoutLock.Action.Remove)) add(MenuAction(R.drawable.ic_huge_close, stringResource(R.string.menu_remove)) { onRemove(request.item) })
+                // アプリの長押しはアプリ情報とランチャーの設定だけ（マスター指定 2026-12-18）。ホームから外すのは上端の × へドラッグ、
+                // 隠すのはアプリ一覧の置き場から、壁紙はホームの何も無い所の長押しから
                 if (entry != null) {
                     add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
-                    add(MenuAction(R.drawable.ic_huge_view_off, stringResource(R.string.menu_hide)) {
-                        onHide(AppKey(entry.component.packageName, entry.component.className))
-                    })
                 }
-                // アンインストールはここに置かず（アプリ情報・アプリ一覧の置き場から）、壁紙・ランチャーの設定を出す（マスター指定 2026-12-18）
-                add(MenuAction(R.drawable.ic_huge_image, stringResource(R.string.menu_pick_wallpaper), onClick = onPickWallpaper))
                 add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
             }
             GlassMenu(

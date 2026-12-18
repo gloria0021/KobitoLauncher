@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,21 +63,28 @@ fun AppEntry.isUninstallable(): Boolean {
 
 /** 置き場の高さの下限。ふだんはステータスバーの高さに収め、一番上の列にかぶせない。 */
 private val SLOT_MIN_HEIGHT = 28.dp
+/** × の置き場の幅の下限。 */
+private val REMOVE_SLOT_MIN_WIDTH = 160.dp
 /** 指が乗った置き場の大きさ。 */
 private const val SLOT_ACTIVE_SCALE = 1.06f
 
 /**
- * アプリ一覧から持ち上げたアプリの置き場（ステータスバーの所。一番上の列にかぶせない。マスター指定 2026-12-18）。
- * 一覧の長押しはドラッグだけでメニューを出さないので、隠す・アプリ情報・アンインストールはここへ落として行う。
+ * 持ち上げたときの置き場（ステータスバーの所。一番上の列にかぶせない。マスター指定 2026-12-18）。
+ * アプリ一覧から: 一覧の長押しはドラッグだけでメニューを出さないので、隠す・アプリ情報・アンインストールはここへ落として行う。
+ * ホーム・ドック・フォルダから: 「ホームから外す」の × だけ（長押しのメニューからは外した。マスター指定 2026-12-18）。
  * 置ける位置は強い色で示す（AGENTS.md 2.2）。指の位置は DragController が見て、ここは見た目と位置の報告だけ。
  */
 @Composable
-fun DragActionBar(drag: DragController, entry: AppEntry?, modifier: Modifier = Modifier) {
-    val show = drag.isActive && !drag.pending && drag.origin == DragOrigin.Drawer && entry != null
+fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, modifier: Modifier = Modifier) {
+    val origin = drag.origin
+    val fromDrawer = origin == DragOrigin.Drawer && entry != null
+    // ホーム・ドック・フォルダから持ち上げたときは「ホームから外す」の × だけ（配置のロック中は出さない）
+    val fromHome = removable && (origin is DragOrigin.Page || origin is DragOrigin.Dock || origin is DragOrigin.Folder)
+    val show = drag.isActive && !drag.pending && (fromDrawer || fromHome)
     val showing by rememberUpdatedState(show)
     val uninstallable = remember(entry) { entry?.isUninstallable() == true }
-    val actions = remember(uninstallable) {
-        buildList {
+    val actions = remember(uninstallable, fromDrawer) {
+        if (!fromDrawer) listOf(DragAction.Remove) else buildList {
             add(DragAction.Hide)
             add(DragAction.AppInfo)
             if (uninstallable) add(DragAction.Uninstall)
@@ -106,14 +114,15 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, modifier: Modifier = M
                 .fillMaxWidth()
                 .height(maxOf(statusBar, SLOT_MIN_HEIGHT))
                 .padding(horizontal = Dimens.screenHorizontal, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.CenterHorizontally),
         ) {
             actions.forEach { action ->
                 DropSlot(
                     action = action,
                     active = drag.target == DropTarget.Action(action),
+                    // × だけのときは真ん中の小さなピル（指で狙いやすい幅は取る）
                     modifier = Modifier
-                        .weight(1f)
+                        .then(if (actions.size > 1) Modifier.weight(1f) else Modifier.widthIn(min = REMOVE_SLOT_MIN_WIDTH))
                         .onGloballyPositioned { coords ->
                             if (showing) drag.geometry.actionTargets = drag.geometry.actionTargets + (action to coords.boundsInRoot())
                         },
@@ -135,6 +144,7 @@ private fun DropSlot(action: DragAction, active: Boolean, modifier: Modifier) {
         DragAction.Hide -> R.drawable.ic_huge_view_off to R.string.menu_hide
         DragAction.AppInfo -> R.drawable.ic_huge_app_info to R.string.menu_app_info
         DragAction.Uninstall -> R.drawable.ic_huge_delete to R.string.menu_uninstall
+        DragAction.Remove -> R.drawable.ic_huge_close to R.string.menu_remove
     }
     Box(
         modifier
