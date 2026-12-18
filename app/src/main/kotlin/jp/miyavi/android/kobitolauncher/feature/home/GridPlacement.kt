@@ -48,7 +48,9 @@ object GridPlacement {
     /**
      * ドラッグ中に [target] へ置くとき、どかす要素の行き先（FR-044）。どかせなければ null（置けない）。何も重ならなければ空の Map。
      * 1×1 の要素は Pixel と同じく読む順（左上から右へ、行の終わりで次の行）に詰め直す（[reorder]）。
-     * ウィジェットなど大きい要素を動かすときは、重なる 1×1 の要素 1 つを近くの空きへ移す。
+     * ウィジェットなど大きい要素を動かすときは、重なる要素を全部どかす（マスター指摘 2026-12-18: ウィジェット同士を入れ替えられない）。
+     * - ウィジェット: 動かしている要素の元の場所へ（重なり方の位置関係を保つ。同じ大きさなら入れ替え）。入らなければ近くの空き
+     * - 1×1: 近くの空き
      */
     fun makeRoom(
         items: List<HomeItem>,
@@ -63,19 +65,27 @@ object GridPlacement {
         if (span == Span()) return reorder(items, draggedId, target, cols, rows, origin)
         val hit = items.filter { it.id != draggedId && overlaps(it.cell, it.span, target, span) }
         if (hit.isEmpty()) return emptyMap()
-        if (hit.size != 1 || hit[0].span != Span()) return null
-        val victim = hit[0]
-        val others = items.filter { it.id != draggedId && it.id != victim.id }
-        // 元の位置が空いて、置く先と重ならなければそこへ（入れ替え）
-        if (origin != null && span == Span() && !overlaps(origin, Span(), target, span) &&
-            others.none { overlaps(it.cell, it.span, origin, Span()) }
-        ) return mapOf(victim.id to origin)
-        val placed = others + listOfNotNull(
-            // 置く先の要素を仮に置いて、どかす先がそこと重ならないようにする
-            WidgetItem(id = -1, appWidgetId = 0, provider = "", cell = target, span = span),
-        )
-        val spot = nearestEmpty(placed, victim.cell, Span(), cols, rows, ignoreIds = emptySet()) ?: return null
-        return mapOf(victim.id to spot)
+        val hitIds = hit.mapTo(HashSet()) { it.id }
+        // 置く先の要素と、どかさない要素で埋まっている所
+        val occupied = items.filter { it.id != draggedId && it.id !in hitIds }.map { it.cell to it.span }.toMutableList()
+        occupied += target to span
+        fun free(c: Cell, s: Span) = fits(c, s, cols, rows) && occupied.none { (oc, os) -> overlaps(oc, os, c, s) }
+        fun nearestFree(center: Cell, s: Span): Cell? = buildList {
+            for (y in 0..rows - s.h) for (x in 0..cols - s.w) add(Cell(x, y))
+        }.sortedBy { (it.x - center.x) * (it.x - center.x) + (it.y - center.y) * (it.y - center.y) }.firstOrNull { free(it, s) }
+        val moved = mutableMapOf<Long, Cell>()
+        // 大きい要素から先に場所を取る（小さい要素は隙間に入る）
+        for (victim in hit.sortedWith(compareByDescending<HomeItem> { it.span.w * it.span.h }.thenBy { it.cell.y }.thenBy { it.cell.x })) {
+            val preferred = if (victim.span != Span() && origin != null) {
+                listOf(Cell(origin.x + victim.cell.x - target.x, origin.y + victim.cell.y - target.y), origin)
+            } else emptyList()
+            val spot = preferred.firstOrNull { free(it, victim.span) }
+                ?: nearestFree(origin?.takeIf { victim.span != Span() } ?: victim.cell, victim.span)
+                ?: return null
+            moved[victim.id] = spot
+            occupied += spot to victim.span
+        }
+        return moved
     }
 
     /**

@@ -72,6 +72,47 @@ class GridPlacementTest {
         assertEquals(Cell(1, 0), moved!![1])
     }
 
+    @Test fun widgetsOfSameSizeSwap() {
+        // 2×2 のウィジェット A を、右の 2×2 のウィジェット B の上へ: B は A の元の場所へ
+        val a = WidgetItem(1, 1, "a/a", Cell(0, 0), Span(2, 2))
+        val b = WidgetItem(2, 2, "b/b", Cell(2, 0), Span(2, 2))
+        assertEquals(mapOf(2L to Cell(0, 0)), GridPlacement.makeRoom(listOf(a, b), 1, Cell(2, 0), Span(2, 2), 4, 6, origin = Cell(0, 0)))
+    }
+
+    @Test fun widgetsSwapVertically() {
+        val a = WidgetItem(1, 1, "a/a", Cell(0, 0), Span(4, 2))
+        val b = WidgetItem(2, 2, "b/b", Cell(0, 2), Span(4, 2))
+        assertEquals(mapOf(2L to Cell(0, 0)), GridPlacement.makeRoom(listOf(a, b), 1, Cell(0, 2), Span(4, 2), 4, 6, origin = Cell(0, 0)))
+    }
+
+    @Test fun widgetOfDifferentSizeMovesIntoVacatedSpace() {
+        // 2×3 の A を、2×2 の B の上へ: B は A の空けた所に入る
+        val a = WidgetItem(1, 1, "a/a", Cell(0, 0), Span(2, 3))
+        val b = WidgetItem(2, 2, "b/b", Cell(2, 0), Span(2, 2))
+        val moved = GridPlacement.makeRoom(listOf(a, b), 1, Cell(2, 0), Span(2, 3), 4, 6, origin = Cell(0, 0))
+        assertEquals(mapOf(2L to Cell(0, 0)), moved)
+    }
+
+    @Test fun widgetPushesSeveralIconsAside() {
+        // 2×1 のウィジェットを、アイコン 2 つの上へ: どちらも近くの空きへ
+        val w = WidgetItem(1, 1, "a/a", Cell(0, 3), Span(2, 1))
+        val items = listOf(w, app(2, 0, 0), app(3, 1, 0))
+        val moved = GridPlacement.makeRoom(items, 1, Cell(0, 0), Span(2, 1), 4, 6, origin = Cell(0, 3))!!
+        assertEquals(setOf(2L, 3L), moved.keys)
+        val cells = moved.values.toSet()
+        assertEquals(2, cells.size)
+        assertTrue(cells.none { it.y == 0 && it.x < 2 })
+    }
+
+    @Test fun widgetSwapRejectedWhenNoRoom() {
+        // 全部埋まったページでは、どかす先が無いので置けない
+        val a = WidgetItem(1, 1, "a/a", Cell(0, 0), Span(2, 2))
+        val b = WidgetItem(2, 2, "b/b", Cell(2, 0), Span(2, 3))
+        val fill = (0 until 4).flatMap { x -> (3 until 6).map { y -> app((x * 10 + y + 100).toLong(), x, y) } } +
+            listOf(app(200, 0, 2), app(201, 1, 2))
+        assertNull(GridPlacement.makeRoom(listOf(a, b) + fill, 1, Cell(2, 0), Span(2, 2), 4, 6, origin = Cell(0, 0)))
+    }
+
     @Test fun addToHomeCreatesNewPageWhenFull() {
         val full = (0 until 4).flatMap { x -> (0 until 6).map { y -> app((x * 10 + y + 100).toLong(), x, y) } }
         val layout = HomeLayout(pages = listOf(Page(1, full)))
