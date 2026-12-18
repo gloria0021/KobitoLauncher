@@ -169,7 +169,7 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
             .widthIn(min = BUTTON_HEIGHT)
             .clip(shape)
             .background(container)
-            .padding(horizontal = pad),
+            .padding(horizontal = pad.coerceAtLeast(0.dp)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {

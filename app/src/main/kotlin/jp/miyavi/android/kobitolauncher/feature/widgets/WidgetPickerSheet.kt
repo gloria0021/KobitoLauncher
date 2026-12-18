@@ -314,7 +314,8 @@ private fun AppRow(
     val expandDescription = stringResource(R.string.widget_app_expand, group.appLabel)
     Column(
         Modifier
-            .padding(vertical = gap)
+            // ばねは 0 を越えて行き過ぎるので、余白は負にしない（負の余白で落ちていた。マスター指摘 2026-12-19）
+            .padding(vertical = gap.coerceAtLeast(0.dp))
             .fillMaxWidth()
             .clip(shape)
             .background(container.copy(alpha = 0.85f)),
