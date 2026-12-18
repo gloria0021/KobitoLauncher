@@ -11,6 +11,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import jp.miyavi.android.genericlauncher.feature.drawer.searchBarSurface
 import jp.miyavi.android.genericlauncher.feature.home.labelStyle
@@ -194,6 +202,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     // ガラス・ぼかしを触ったとき、許可が無ければ聞く（マスター指定 2026-12-18）
     val blurPrompt = rememberBlurPermissionPrompt()
     fun askBlur() { blurPrompt.askIfNeeded() }
+    // 透過効果の許可の画面（カードのボタン・触れない項目を押したとき）
+    fun requestFiles() { runCatching { context.startActivity(context.blurPermissionIntent()) } }
 
     var message by remember { mutableStateOf<String?>(null) }
     var customColorDialog by remember { mutableStateOf(false) }
@@ -316,21 +326,27 @@ fun SettingsScreen(onBack: () -> Unit) {
                         settingsGroup(listOf(SettingsPage.Look, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Gestures)) { page = it }
                         // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18）
                         section(R.string.section_badges)
-                    item {
-                        PermissionRow(stringResource(R.string.section_badges), stringResource(R.string.badge_permission_summary), notifGranted, null) {
-                            context.startActivity(
-                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, BadgeListenerService::class.java).flattenToString())
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
+                    val requestNotif = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, BadgeListenerService::class.java).flattenToString())
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
                     }
                     item {
-                        Choice(
-                            stringResource(R.string.badge_style),
-                            listOf(BadgeStyle.Count to R.string.badge_count, BadgeStyle.Dot to R.string.badge_dot, BadgeStyle.None to R.string.badge_none),
-                            s.badgeStyle,
-                        ) { commit(s.copy(badgeStyle = it)) }
+                        PermissionCard(
+                            R.drawable.ic_huge_notification, stringResource(R.string.permission_notif_title), stringResource(R.string.badge_permission_summary),
+                            if (notifGranted) PermissionState.Granted else PermissionState.Needed, null, requestNotif,
+                        )
+                    }
+                    item {
+                        Gated(!notifGranted, requestNotif) {
+                            Choice(
+                                stringResource(R.string.badge_style),
+                                listOf(BadgeStyle.Count to R.string.badge_count, BadgeStyle.Dot to R.string.badge_dot, BadgeStyle.None to R.string.badge_none),
+                                s.badgeStyle,
+                            ) { commit(s.copy(badgeStyle = it)) }
+                        }
                     }
                         section(R.string.section_haptics)
                     val h = s.haptics
@@ -362,27 +378,38 @@ fun SettingsScreen(onBack: () -> Unit) {
                             CustomColorRow(s.customSeedArgb ?: DefaultCustomSeed.toArgb()) { customColorDialog = true }
                         }
                     }
-                    // ガラスとぼかしは壁紙の絵が要る。効かないときは、その理由と直し方をここで出す
+                    // 透過効果は壁紙の絵が要る。許可の状態をカードで見せ、許可されるまで透過効果の項目は触れなくする
                     item {
-                        val status = when {
-                            !filesGranted -> null
+                        val reason = when {
                             (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.LiveWallpaper -> stringResource(R.string.wallpaper_live)
                             (wallpaper as? WallpaperState.Unavailable)?.reason == WallpaperState.Reason.ReadFailed -> stringResource(R.string.wallpaper_failed)
                             powerSave -> stringResource(R.string.glass_power_save)
-                            else -> stringResource(R.string.wallpaper_permission_granted)
+                            else -> null
                         }
-                        PermissionRow(stringResource(R.string.wallpaper_permission_title), stringResource(R.string.wallpaper_permission_summary), filesGranted, status) {
-                            runCatching { context.startActivity(context.blurPermissionIntent()) }
+                        PermissionCard(
+                            R.drawable.ic_huge_image, stringResource(R.string.wallpaper_permission_title), stringResource(R.string.wallpaper_permission_summary),
+                            when {
+                                !filesGranted -> PermissionState.Needed
+                                reason != null -> PermissionState.Limited
+                                else -> PermissionState.Granted
+                            },
+                            reason, ::requestFiles,
+                        )
+                    }
+                    item {
+                        Gated(!filesGranted, ::requestFiles) {
+                            Choice(
+                                stringResource(R.string.glass_kind),
+                                listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
+                                s.glassKind,
+                            ) { commit(s.copy(glassKind = it)) }
                         }
                     }
                     item {
-                        Choice(
-                            stringResource(R.string.glass_kind),
-                            listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
-                            s.glassKind,
-                        ) { commit(s.copy(glassKind = it)); askBlur() }
+                        Gated(!filesGranted, ::requestFiles) {
+                            StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit() })
+                        }
                     }
-                    item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit(); askBlur() }) }
                     // アイコンと名前の大きさ（ホーム・ドック・アプリ一覧で共通）
                     item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
                     item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
@@ -402,15 +429,18 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
                     item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
                     section(R.string.section_widgets)
+                    if (!filesGranted) item { LockedNote(stringResource(R.string.permission_needs_blur), ::requestFiles) }
                     item {
-                        SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
-                            commit(s.copy(widgetTranslucent = it))
-                            if (it) askBlur()
+                        Gated(!filesGranted, ::requestFiles) {
+                            SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
+                                commit(s.copy(widgetTranslucent = it))
+                            }
                         }
                     }
                     if (s.widgetTranslucent) {
                         // 適用率（大きいほど透ける）= 100 - 背景の不透明度。保存は不透明度のまま
                         item {
+                          Gated(!filesGranted, ::requestFiles) {
                             StepSlider(
                                 stringResource(R.string.widget_opacity),
                                 100 - s.widgetOpacity,
@@ -420,16 +450,20 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 { commit() },
                                 suffix = "%",
                             )
+                          }
                         }
                     }
 
                     section(R.string.section_wallpaper)
                     item { ActionRow(stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action)) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
-                    // 許可が無いときは触れるようにしておき、触ったら許可を聞く
-                    val canAdjust = wallpaper is WallpaperState.Ready || !filesGranted
-                    item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit(); askBlur() }, enabled = canAdjust) }
-                    if (!canAdjust) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
+                    // 壁紙のぼかしは壁紙の絵が要る。許可が無ければ触れなくし、押したら許可を頼む。ライブ壁紙などで描けないときは理由を出す
+                    item {
+                        Gated(!filesGranted, ::requestFiles) {
+                            StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = !filesGranted || wallpaper is WallpaperState.Ready)
+                        }
+                    }
+                    if (filesGranted && wallpaper !is WallpaperState.Ready) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
 
                     }
                     SettingsPage.Dock -> {
@@ -473,15 +507,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
                     SettingsPage.Gestures -> {
-                    item { SwitchRow(stringResource(R.string.gesture_notifications), null, s.gestureNotifications) { commit(s.copy(gestureNotifications = it)) } }
-                    item { SwitchRow(stringResource(R.string.gesture_double_tap), null, s.gestureDoubleTapLock) { commit(s.copy(gestureDoubleTapLock = it)) } }
-                    if (s.gestureNotifications || s.gestureDoubleTapLock) {
-                        item {
-                            PermissionRow(stringResource(R.string.gesture_service_label), stringResource(R.string.gesture_permission_summary), gestureGranted, null) {
-                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
-                        }
+                    val requestGesture = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    item {
+                        PermissionCard(
+                            R.drawable.ic_huge_touch, stringResource(R.string.permission_gesture_title), stringResource(R.string.gesture_permission_summary),
+                            if (gestureGranted) PermissionState.Granted else PermissionState.Needed, null, requestGesture,
+                        )
                     }
+                    item { Gated(!gestureGranted, requestGesture) { SwitchRow(stringResource(R.string.gesture_notifications), null, s.gestureNotifications) { commit(s.copy(gestureNotifications = it)) } } }
+                    item { Gated(!gestureGranted, requestGesture) { SwitchRow(stringResource(R.string.gesture_double_tap), null, s.gestureDoubleTapLock) { commit(s.copy(gestureDoubleTapLock = it)) } } }
 
                     }
                 }
@@ -705,18 +739,132 @@ private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, 
     }
 }
 
+/** 許可の状態（カードの見た目を決める）。 */
+private enum class PermissionState { Needed, Granted, Limited }
+
+/**
+ * 許可のカード（Expressive。マスター指定 2026-12-18: 許可が要ること・今の状態が見た目で分かるように）。
+ * - 要る: tertiaryContainer の大きい面に鍵の印、何のための許可かと「許可する」ボタン
+ * - 許可済み: 落ち着いた面にチェックの印と「許可済み」。角丸と色は動きで移る
+ * - 許可済みだが効かない（ライブ壁紙・省電力など）: 注意の印と理由
+ * このカードの下の項目は、許可されるまで [Gated] で触れなくする。
+ */
 @Composable
-private fun PermissionRow(title: String, summary: String, granted: Boolean, status: String?, onOpen: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.s)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (granted) {
-            Text(status ?: stringResource(R.string.wallpaper_permission_granted), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Spacing.xs))
-        } else {
-            FilledTonalButton(onClick = onOpen, modifier = Modifier.padding(top = Spacing.s)) { Text(stringResource(R.string.open_permission)) }
+private fun PermissionCard(icon: Int, title: String, summary: String, state: PermissionState, status: String?, onRequest: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val needed = state == PermissionState.Needed
+    val container by animateColorAsState(
+        when (state) {
+            PermissionState.Needed -> colors.tertiaryContainer
+            PermissionState.Granted -> colors.surfaceContainerLow
+            PermissionState.Limited -> colors.secondaryContainer
+        },
+        motion.defaultEffectsSpec(), label = "permissionContainer",
+    )
+    val content = when (state) {
+        PermissionState.Needed -> colors.onTertiaryContainer
+        PermissionState.Granted -> colors.onSurface
+        PermissionState.Limited -> colors.onSecondaryContainer
+    }
+    val corner by animateDpAsState(if (needed) 28.dp else 20.dp, motion.defaultSpatialSpec(), label = "permissionCorner")
+    val badge = when (state) {
+        PermissionState.Needed -> colors.tertiary to colors.onTertiary
+        PermissionState.Granted -> colors.primary to colors.onPrimary
+        PermissionState.Limited -> colors.secondary to colors.onSecondary
+    }
+    val stateIcon = when (state) {
+        PermissionState.Needed -> R.drawable.ic_huge_lock
+        PermissionState.Granted -> R.drawable.ic_huge_check
+        PermissionState.Limited -> R.drawable.ic_huge_info
+    }
+    Column(
+        Modifier
+            .padding(horizontal = Spacing.l, vertical = Spacing.s)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(corner))
+            .background(container)
+            .animateContentSize(motion.defaultSpatialSpec())
+            .padding(Spacing.l),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            Box(Modifier.size(40.dp).background(content.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+                // 状態の小さな印（鍵・チェック・注意）を右下に重ねる。色が無くても形で分かる（AGENTS.md 2.2）
+                Box(
+                    Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(20.dp).background(badge.first, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(painterResource(stateIcon), contentDescription = null, tint = badge.second, modifier = Modifier.size(12.dp)) }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = content)
+                Text(
+                    when (state) {
+                        PermissionState.Needed -> stringResource(R.string.permission_needed)
+                        PermissionState.Granted -> stringResource(R.string.permission_granted)
+                        PermissionState.Limited -> status ?: stringResource(R.string.permission_granted)
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (needed) colors.tertiary else content.copy(alpha = 0.8f),
+                )
+            }
+        }
+        if (needed) {
+            Text(summary, style = MaterialTheme.typography.bodyMedium, color = content, modifier = Modifier.padding(top = Spacing.m))
+            Button(
+                onClick = onRequest,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.tertiary, contentColor = colors.onTertiary),
+                modifier = Modifier.padding(top = Spacing.m).align(Alignment.End),
+            ) { Text(stringResource(R.string.permission_allow)) }
         }
     }
 }
+
+/**
+ * 許可が要る項目。許可されるまでは薄くして触れなくし（項目そのものは見せて、何ができるかは分かるように）、
+ * 押したら許可を頼む（[onLockedTap]）。許可されたら動きで元の濃さに戻る。
+ */
+@Composable
+private fun Gated(locked: Boolean, onLockedTap: () -> Unit, content: @Composable () -> Unit) {
+    val alpha by animateFloatAsState(if (locked) LOCKED_ALPHA else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "gatedAlpha")
+    val lockedDescription = stringResource(R.string.permission_locked_cd)
+    Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().graphicsLayer { this.alpha = alpha }) { content() }
+        if (locked) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .semantics { contentDescription = lockedDescription }
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onLockedTap),
+            )
+        }
+    }
+}
+
+/** ほかのページの許可が要る項目の上に出す 1 行（鍵の印と、押すと許可を頼む）。 */
+@Composable
+private fun LockedNote(text: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .padding(horizontal = Spacing.l, vertical = Spacing.xs)
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(colors.tertiaryContainer)
+            .clickable(onClick = onClick)
+            .heightIn(min = Dimens.minTouchTarget)
+            .padding(horizontal = Spacing.l),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        Icon(painterResource(R.drawable.ic_huge_lock), contentDescription = null, tint = colors.onTertiaryContainer, modifier = Modifier.size(16.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = colors.onTertiaryContainer, modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.permission_allow), style = MaterialTheme.typography.labelLarge, color = colors.tertiary)
+    }
+}
+
+/** 許可が無いときの項目の濃さ（M3 の使えない部品と同じ 38%）。 */
+private const val LOCKED_ALPHA = 0.38f
 
 @Composable
 private fun ActionRow(label: String, action: String?, onClick: () -> Unit) {

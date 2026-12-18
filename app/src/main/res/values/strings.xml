@@ -119,6 +119,13 @@
     <string name="wallpaper_blur">壁紙をぼかす</string>
     <string name="wallpaper_adjust_unavailable">壁紙を描けないときは使えません（壁紙を読む許可が要ります）</string>
     <string name="open_permission">許可の画面を開く</string>
+    <string name="permission_needed">許可が必要です</string>
+    <string name="permission_granted">許可済み</string>
+    <string name="permission_allow">許可する</string>
+    <string name="permission_locked_cd">許可が必要です。押すと許可の画面を開きます</string>
+    <string name="permission_notif_title">通知へのアクセス</string>
+    <string name="permission_gesture_title">ユーザー補助</string>
+    <string name="permission_needs_blur">透過効果の許可が必要です</string>
 
     <string name="badge_style">表示の仕方</string>
     <string name="badge_count">件数</string>
