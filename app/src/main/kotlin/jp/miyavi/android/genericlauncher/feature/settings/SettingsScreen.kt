@@ -397,9 +397,11 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                     }
                     SettingsPage.Home -> {
+                    section(R.string.section_home_screen)
                     item { StepSlider(stringResource(R.string.grid_columns), s.columns, LauncherSettings.COLUMNS, 1, { preview(s.copy(columns = it)) }, { commit() }) }
                     item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
                     item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
+                    section(R.string.section_widgets)
                     item {
                         SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
                             commit(s.copy(widgetTranslucent = it))
@@ -407,12 +409,23 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
                     if (s.widgetTranslucent) {
-                        item { StepSlider(stringResource(R.string.widget_opacity), s.widgetOpacity, LauncherSettings.OPACITY, 5, { preview(s.copy(widgetOpacity = it)) }, { commit() }, suffix = "%") }
+                        // 適用率（大きいほど透ける）= 100 - 背景の不透明度。保存は不透明度のまま
+                        item {
+                            StepSlider(
+                                stringResource(R.string.widget_opacity),
+                                100 - s.widgetOpacity,
+                                LauncherSettings.OPACITY,
+                                5,
+                                { preview(s.copy(widgetOpacity = 100 - it)) },
+                                { commit() },
+                                suffix = "%",
+                            )
+                        }
                     }
-                    item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
 
-                        section(R.string.section_wallpaper)
-                        item { ActionRow(stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action)) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
+                    section(R.string.section_wallpaper)
+                    item { ActionRow(stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action)) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
+                    item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
                     // 許可が無いときは触れるようにしておき、触ったら許可を聞く
                     val canAdjust = wallpaper is WallpaperState.Ready || !filesGranted
                     item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit(); askBlur() }, enabled = canAdjust) }

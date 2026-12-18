@@ -57,6 +57,8 @@
     <string name="section_dock">ドック</string>
     <string name="section_drawer">アプリ一覧</string>
     <string name="section_wallpaper">壁紙</string>
+    <string name="section_home_screen">ホーム画面</string>
+    <string name="section_widgets">ウィジェット</string>
     <string name="section_badges">通知ドット</string>
     <string name="section_gestures">ジェスチャー</string>
     <string name="section_haptics">触感フィードバック</string>
@@ -93,9 +95,9 @@
     <string name="label_scale">名前の大きさ</string>
     <string name="show_label">名前を表示</string>
     <string name="show_search_pill">検索を表示</string>
-    <string name="widget_translucent">ウィジェットに透過効果を適用する</string>
+    <string name="widget_translucent">ウィジェットに透過効果を適用</string>
     <string name="widget_translucent_summary">ウィジェットの背景を薄くして、後ろに透過効果を見せます。文字やアイコンはそのままです</string>
-    <string name="widget_opacity">ウィジェットの背景の不透明度</string>
+    <string name="widget_opacity">透過効果の適用率</string>
     <string name="wallpaper_scroll">ページに合わせて壁紙を動かす</string>
     <string name="wallpaper_scroll_summary">ページを送ると、壁紙も横にずれます</string>
     <string name="show_search_pill_summary">ドックの下の検索欄。消しても、アプリ一覧の上の検索欄は使えます</string>
