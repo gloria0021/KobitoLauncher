@@ -37,7 +37,7 @@ object BackupCodec {
             val settings: LauncherSettings,
             /** その端末に無くて飛ばしたアプリ・ショートカットの数。 */
             val skipped: Int,
-            /** 置き直しが要るウィジェットの数（ID は端末ごとなので戻せない）。 */
+            /** ホームに戻ったときに結び直すウィジェットの数（ID は端末ごとなので、場所と大きさだけ戻して結び直す）。 */
             val widgets: Int,
         ) : Result
         data object Invalid : Result
@@ -46,7 +46,7 @@ object BackupCodec {
     fun encode(layout: HomeLayout, hidden: Set<AppKey>, settings: LauncherSettings, now: Long): String {
         // ウィジェットの ID は端末ごとなので書かない（提供元・位置・大きさだけ）
         val stripped = layout.copy(
-            pages = layout.pages.map { p -> p.copy(items = p.items.map { if (it is WidgetItem) it.copy(appWidgetId = -1) else it }) },
+            pages = layout.pages.map { p -> p.copy(items = p.items.map { if (it is WidgetItem) it.copy(appWidgetId = WidgetItem.UNBOUND) else it }) },
         )
         return LauncherJson.encodeToString(Backup(exportedAt = now, layout = stripped, hidden = hidden.toList(), settings = settings))
     }
@@ -54,8 +54,10 @@ object BackupCodec {
     /**
      * 読み込む。壊れたファイル・形式の違うファイルは Invalid（何も変えない）。
      * [isInstalled] はパッケージ名とクラス名（ショートカットはクラス名 null）でその端末にあるかを答える。
+     * [hasWidgetProvider] は提供元（`ComponentName.flattenToString()`）がその端末にあるかを答える。あるウィジェットは
+     * 場所と大きさを残し、ID を [WidgetItem.UNBOUND] にして返す（ホームが結び直す）。
      */
-    fun decode(text: String, userSerial: Long, isInstalled: (String, String?) -> Boolean): Result {
+    fun decode(text: String, userSerial: Long, hasWidgetProvider: (String) -> Boolean = { false }, isInstalled: (String, String?) -> Boolean): Result {
         val backup = runCatching { LauncherJson.decodeFromString<Backup>(text) }.getOrNull() ?: return Result.Invalid
         if (backup.format != Backup.FORMAT) return Result.Invalid
         var skipped = 0
@@ -63,7 +65,7 @@ object BackupCodec {
         fun keep(item: HomeItem): HomeItem? = when (item) {
             is AppItem -> if (isInstalled(item.app.packageName, item.app.className)) item.copy(app = item.app.copy(user = userSerial)) else { skipped++; null }
             is ShortcutItem -> if (isInstalled(item.packageName, null)) item.copy(user = userSerial) else { skipped++; null }
-            is WidgetItem -> { widgets++; null }
+            is WidgetItem -> if (hasWidgetProvider(item.provider)) { widgets++; item.copy(appWidgetId = WidgetItem.UNBOUND) } else { skipped++; null }
             is FolderItem -> FolderRules.normalize(item.copy(contents = item.contents.mapNotNull { keep(it) as? jp.miyavi.android.genericlauncher.core.model.LeafItem }))
         }
         val settings = backup.settings.sanitized()

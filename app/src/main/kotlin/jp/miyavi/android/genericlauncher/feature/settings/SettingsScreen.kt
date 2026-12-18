@@ -606,11 +606,21 @@ fun SettingsScreen(onBack: () -> Unit) {
                     importText = null
                     scope.launch {
                         val installed = apps.orEmpty()
-                        val result = BackupCodec.decode(text, app.apps.myUserSerial) { pkg, cls ->
+                        val providers = withContext(Dispatchers.IO) {
+                            android.appwidget.AppWidgetManager.getInstance(context)
+                                .getInstalledProvidersForProfile(android.os.Process.myUserHandle())
+                                .map { it.provider.flattenToString() }.toSet()
+                        }
+                        val result = BackupCodec.decode(text, app.apps.myUserSerial, hasWidgetProvider = { it in providers }) { pkg, cls ->
                             installed.any { it.component.packageName == pkg && (cls == null || it.component.className == cls) }
                         }
                         message = when (result) {
                             is BackupCodec.Result.Ok -> {
+                                // 今のホームのウィジェットは入れ替わるので、結び付けを外す（ID を残さない）
+                                val old = app.store.layout.first()
+                                (old.pages.flatMap { it.items } + old.dock.filterNotNull())
+                                    .filterIsInstance<jp.miyavi.android.genericlauncher.core.model.WidgetItem>()
+                                    .forEach { if (!it.unbound) app.widgets.deleteId(it.appWidgetId) }
                                 app.store.replaceAll(result.layout, result.hidden, result.settings)
                                 resources.getString(R.string.backup_import_done, result.skipped, result.widgets)
                             }

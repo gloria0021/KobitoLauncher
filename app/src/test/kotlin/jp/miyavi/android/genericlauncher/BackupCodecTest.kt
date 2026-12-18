@@ -40,8 +40,22 @@ class BackupCodecTest {
         assertTrue(!text.contains("42"))
         val result = BackupCodec.decode(text, 0) { pkg, _ -> pkg != "gone" } as BackupCodec.Result.Ok
         assertEquals(listOf(1L), result.layout.pages.flatMap { it.items }.map { it.id })
-        assertEquals(1, result.skipped)
+        // 提供元が無いウィジェットも飛ばす
+        assertEquals(2, result.skipped)
+        assertEquals(0, result.widgets)
+    }
+
+    /** ウィジェットは場所と大きさを残し、未接続（ID なし）で戻す。ホームが結び直す。 */
+    @Test fun keepsWidgetsAsUnboundWhenProviderExists() {
+        val widget = WidgetItem(3, 42, "w/w.Provider", Cell(0, 2), Span(2, 2))
+        val layout = HomeLayout(pages = listOf(Page(1, listOf(app(1, "a", 0), widget))), nextId = 4)
+        val text = BackupCodec.encode(layout, emptySet(), LauncherSettings(), now = 1)
+        val result = BackupCodec.decode(text, 0, hasWidgetProvider = { it == "w/w.Provider" }) { _, _ -> true } as BackupCodec.Result.Ok
+        val restored = result.layout.pages.flatMap { it.items }.filterIsInstance<WidgetItem>().single()
+        assertEquals(widget.copy(appWidgetId = WidgetItem.UNBOUND), restored)
+        assertTrue(restored.unbound)
         assertEquals(1, result.widgets)
+        assertEquals(0, result.skipped)
     }
 
     @Test fun rejectsBrokenOrForeignFiles() {

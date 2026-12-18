@@ -88,7 +88,8 @@ fun WidgetFrame(
                 )
             }
         }
-        AndroidView(
+        // 結び直したら（バックアップから戻した直後は未接続）作り直す
+        androidx.compose.runtime.key(item.appWidgetId) { AndroidView(
             factory = { ctx -> host.createView(ctx, item.appWidgetId) ?: android.view.View(ctx) },
             modifier = Modifier.fillMaxSize(),
             update = { view ->
@@ -104,7 +105,7 @@ fun WidgetFrame(
                     hv.setSizeIfChanged(SizeF(w, h))
                 }
             },
-        )
+        ) }
     }
 }
 

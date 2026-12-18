@@ -31,6 +31,13 @@ import jp.miyavi.android.genericlauncher.feature.home.LauncherActions
 import jp.miyavi.android.genericlauncher.feature.settings.SettingsActivity
 import jp.miyavi.android.genericlauncher.feature.widgets.spanFor
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
+import android.os.Process
+import jp.miyavi.android.genericlauncher.core.model.WidgetItem
 
 /**
  * ホーム（FR-001）。表示の前に重い処理を置かない（憲章 I）。一覧・アイコン・壁紙は裏で作る。
@@ -44,7 +51,11 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     /** ウィジェットを置く途中の状態（許可・設定画面から戻るまで）。 */
     private var pendingWidget: PendingWidget? = null
 
-    private data class PendingWidget(val id: Int, val info: AppWidgetProviderInfo, val span: Span, val page: Int)
+    /** [restoreItem] はバックアップから戻したウィジェットの項目（結び直すとき）。null なら新しく置く。 */
+    private data class PendingWidget(val id: Int, val info: AppWidgetProviderInfo, val span: Span, val page: Int, val restoreItem: Long? = null)
+
+    /** この起動のあいだに結び直しを試した項目（同じ項目を繰り返し試さない）。 */
+    private val restoreTried = mutableSetOf<Long>()
 
     private val bindWidget = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val p = pendingWidget ?: return@registerForActivityResult
@@ -84,6 +95,46 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     override fun onResume() {
         super.onResume()
         resumed = true
+        restoreNextWidget()
+    }
+
+    /**
+     * バックアップから戻したウィジェット（未接続）を 1 つずつ結び直す。ウィジェットを置くときと同じく、
+     * 許可（ACTION_APPWIDGET_BIND）と設定の画面を通す。取り消したら、その項目はホームから外す。
+     */
+    private fun restoreNextWidget() {
+        if (pendingWidget != null) return
+        lifecycleScope.launch {
+            val layout = launcherApp.store.layout.first()
+            val item = layout.pages.flatMap { it.items }.filterIsInstance<WidgetItem>()
+                .firstOrNull { it.unbound && it.id !in restoreTried } ?: return@launch
+            if (pendingWidget != null) return@launch
+            restoreTried += item.id
+            val provider = ComponentName.unflattenFromString(item.provider)
+            val info = provider?.let { p ->
+                withContext(Dispatchers.IO) {
+                    AppWidgetManager.getInstance(this@LauncherActivity).getInstalledProvidersForProfile(Process.myUserHandle()).firstOrNull { it.provider == p }
+                }
+            }
+            if (info == null) {
+                viewModel.removeItem(item.id)
+                restoreNextWidget()
+                return@launch
+            }
+            val host = launcherApp.widgets
+            val id = host.allocateId()
+            val pending = PendingWidget(id, info, item.span, 0, restoreItem = item.id)
+            pendingWidget = pending
+            if (host.bindIfAllowed(id, info.provider)) {
+                configureOrPlace(pending)
+            } else {
+                bindWidget.launch(
+                    Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider),
+                )
+            }
+        }
     }
 
     override fun onPause() {
@@ -223,12 +274,22 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
 
     private fun placeWidget(p: PendingWidget) {
         pendingWidget = null
-        viewModel.addWidget(p.id, p.info.provider, p.span, p.page)
+        if (p.restoreItem != null) {
+            viewModel.bindRestoredWidget(p.restoreItem, p.id)
+            restoreNextWidget()
+        } else {
+            viewModel.addWidget(p.id, p.info.provider, p.span, p.page)
+        }
     }
 
     private fun cancelWidget() {
-        pendingWidget?.let { launcherApp.widgets.deleteId(it.id) }
+        val p = pendingWidget
         pendingWidget = null
+        p?.let { launcherApp.widgets.deleteId(it.id) }
+        if (p?.restoreItem != null) {
+            viewModel.removeItem(p.restoreItem)
+            restoreNextWidget()
+        }
     }
 
     private companion object {

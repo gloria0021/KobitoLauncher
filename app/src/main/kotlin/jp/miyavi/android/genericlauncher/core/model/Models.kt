@@ -57,6 +57,14 @@ data class WidgetItem(
     val glassPlate: Boolean = true,
 ) : HomeItem {
     override fun moved(to: Cell) = copy(cell = to)
+
+    /** まだ結び付けていない（バックアップから戻した）か。ホームに戻ったときに結び直す。 */
+    val unbound: Boolean get() = appWidgetId < 0
+
+    companion object {
+        /** 結び付ける前の ID（バックアップから戻した直後）。 */
+        const val UNBOUND = -1
+    }
 }
 
 @Serializable
