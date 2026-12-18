@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">GenericLauncher</string>
     <string name="settings_title">ランチャーの設定</string>
-    <string name="badge_listener_label">GenericLauncher の通知の件数</string>
+    <string name="badge_listener_label">GenericLauncher の通知ドット</string>
     <string name="gesture_service_label">GenericLauncher のジェスチャー</string>
     <string name="gesture_service_description">ホームで下へスワイプしたときに通知を開き、ダブルタップしたときに画面を消すためだけに使います。画面の中身は読みません。</string>
 
@@ -123,7 +123,7 @@
     <string name="badge_count">件数</string>
     <string name="badge_dot">ドット</string>
     <string name="badge_none">出さない</string>
-    <string name="badge_permission_summary">件数を出すには「通知へのアクセス」の許可が要ります。数えるのは件数だけで、通知の中身は読みません。</string>
+    <string name="badge_permission_summary">通知ドットを出すには「通知へのアクセス」の許可が要ります。数えるのは件数だけで、通知の中身は読みません。</string>
 
     <string name="gesture_notifications">下へのスワイプで通知</string>
     <string name="gesture_double_tap">ダブルタップで画面ロック</string>
