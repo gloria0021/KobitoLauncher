@@ -127,7 +127,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 tv.setTag(TAG_FONT_APPLIED, null)
             } else {
                 // 元の太さと斜体を保つ（見出しの太字などはそのまま）
-                tv.typeface = android.graphics.Typeface.create(custom, original.weight, original.isItalic)
+                tv.typeface = android.graphics.Typeface.create(custom, original.weight.coerceIn(1, 1000), original.isItalic)
                 tv.setTag(TAG_FONT_APPLIED, custom)
             }
         }
