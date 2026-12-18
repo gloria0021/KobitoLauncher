@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
  * アプリのショートカット（FR-048〜051、research R16）。既定のホームアプリのときだけ使える。
  */
 class ShortcutRepository(context: Context) {
+    private val ownPackage = context.packageName
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val density = context.resources.displayMetrics.densityDpi
     private val myUser = Process.myUserHandle()
@@ -48,7 +49,7 @@ class ShortcutRepository(context: Context) {
             .setActivity(component)
             .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
         return runCatching { launcherApps.getShortcuts(query, myUser).orEmpty() }.getOrDefault(emptyList())
-            .filter { it.isEnabled }
+            .filter { it.isEnabled && !(component.packageName == ownPackage && it.id.startsWith("bubble:")) }
             .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
             .take(MAX_MENU_SHORTCUTS)
     }

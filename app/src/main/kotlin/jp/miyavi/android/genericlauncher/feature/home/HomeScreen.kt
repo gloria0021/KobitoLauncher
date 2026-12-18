@@ -222,6 +222,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val pager = rememberPagerState { pageCount.intValue }
     val drawer = remember { DrawerController(scope, { hapticsRef.value }, { removed }) }
     var menu by remember { mutableStateOf<MenuRequest?>(null) }
+    var bubble by remember { mutableStateOf<AppEntry?>(null) }
+    bubble?.let { BubbleRequest(it) { bubble = null } }
     var folder by remember { mutableStateOf<OpenFolder?>(null) }
     var resizing by remember { mutableStateOf<Long?>(null) }
     var showPicker by remember { mutableStateOf(false) }
@@ -707,6 +709,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // メニュー
             menu?.let { request ->
                 MenuOverlay(
+                    onBubble = { bubble = it },
                     request = request,
                     visible = menuVisible,
                     state = state,
@@ -1002,6 +1005,7 @@ private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag
 
 @Composable
 private fun MenuOverlay(
+    onBubble: (AppEntry) -> Unit,
     request: MenuRequest,
     visible: androidx.compose.animation.core.MutableTransitionState<Boolean>,
     state: HomeUiState,
@@ -1026,10 +1030,13 @@ private fun MenuOverlay(
                 if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
             }
             val list = buildList {
-                // アプリの長押しはアプリ情報とランチャーの設定だけ（マスター指定 2026-12-18）。ホームから外すのは上端の × へドラッグ、
+                // アプリの長押しはアプリ情報・バブル・ランチャーの設定（マスター指定 2026-12-18）。ホームから外すのは上端の × へドラッグ、
                 // 隠すのはアプリ一覧の置き場から、壁紙はホームの何も無い所の長押しから
                 if (entry != null) {
                     add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
+                    if (entry.user == android.os.Process.myUserHandle() && entry.component.packageName != context.packageName) {
+                        add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_bubble)) { onDismiss(); onBubble(entry) })
+                    }
                 }
                 add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
             }

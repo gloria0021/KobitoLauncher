@@ -817,7 +817,7 @@ private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, 
 }
 
 /** 許可の状態（カードの見た目を決める）。 */
-private enum class PermissionState { Needed, Granted, Limited }
+internal enum class PermissionState { Needed, Granted, Limited }
 
 /**
  * 透過効果が壁紙まで届くかのカード（案 A。許可のカードと同じ作り）。ランチャーで選んだ壁紙なら「届いている」、
@@ -863,7 +863,7 @@ private fun WallpaperCard(state: WallpaperState, busy: Boolean, failed: Boolean,
  * このカードの下の項目は、許可されるまで [Gated] で触れなくする。
  */
 @Composable
-private fun PermissionCard(
+internal fun PermissionCard(
     icon: Int,
     title: String,
     summary: String,
@@ -1475,7 +1475,7 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
                     .glassSurface(menuSpec(), RoundedCornerShape(20.dp))
                     .padding(vertical = Spacing.xs),
             ) {
-                listOf(R.string.menu_app_info, R.string.menu_hide, R.string.menu_settings).forEach {
+                listOf(R.string.menu_app_info, R.string.menu_bubble, R.string.menu_settings).forEach {
                     Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s))
                 }
             }

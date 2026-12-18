@@ -195,4 +195,10 @@
     <string name="font_status_available">使える</string>
     <string name="font_status_not_found">この端末では使えない</string>
     <string name="font_status_unavailable">今は取れない</string>
+    <string name="menu_bubble">バブル</string>
+    <string name="bubble_notify">小窓を表示するために通知を使います。ほかのアプリの通知は読みません。</string>
+    <string name="bubble_enable">端末のバブルをオンにし、このランチャーの「すべての会話」を許可してください。</string>
+    <string name="bubble_channel">「バブル」の通知カテゴリで通知とバブルを許可してください。</string>
+    <string name="bubble_settings">設定を開く</string>
+    <string name="bubble_failed">バブルを開けませんでした</string>
 </resources>
