@@ -107,7 +107,8 @@ sealed interface DropTarget {
     data class Grid(val page: Int, val cell: Cell, val displaced: Map<Long, Cell>) : DropTarget
     data class DockSlot(val index: Int) : DropTarget
     /** 重ねてフォルダを作る・入れる。 */
-    data class Merge(val page: Int?, val dockIndex: Int?, val targetId: Long) : DropTarget
+    /** [displaced] は重ねる前に場所を空けていた要素（そのまま残す。台のアイコンが元の場所へ跳ね戻らないように）。 */
+    data class Merge(val page: Int?, val dockIndex: Int?, val targetId: Long, val displaced: Map<Long, Cell> = emptyMap()) : DropTarget
     /** 開いたフォルダの中の並べ替え。 */
     data class FolderSlot(val folderId: Long, val index: Int) : DropTarget
     data object Invalid : DropTarget
@@ -235,17 +236,20 @@ class DragController(
         }
         val page = pager.currentPage
         val pageItems = layout().pages.getOrNull(page)?.items.orEmpty()
-        val under = g.cellUnder(pointer)
-        // 重ねてフォルダ（1×1 の要素の中心の近くで少し待つ）
+        // 重ねてフォルダ（1×1 の要素の中心の近くで少し待つ）。指ではなく、持ち上げた絵の中心で見る（端を持っても、絵を重ねれば台になる）。
+        // 台は今見えている位置で探す（並べ替えで隣へずれたアイコンにも重ねられる。マスター指摘 2026-12-18: 重ねてもフォルダが作れない）
+        val dragCenter = pointer - grab + Offset(visualSize.width / 2, visualSize.height / 2)
+        val under = g.cellUnder(dragCenter)
+        val shown = displacedFor(page)
         if (under != null && current is LeafItem) {
-            val occupant = pageItems.firstOrNull { it.cell == under && it.span == Span() && it.id != current.id }
-            if (occupant != null && (occupant is LeafItem || occupant is FolderItem) && g.nearCellCenter(pointer, under, MERGE_ZONE)) {
+            val occupant = pageItems.firstOrNull { (shown[it.id] ?: it.cell) == under && it.span == Span() && it.id != current.id }
+            if (occupant != null && (occupant is LeafItem || occupant is FolderItem) && g.nearCellCenter(dragCenter, under, MERGE_ZONE)) {
                 if (hoverCell != page to under) {
                     cancelHover()
                     hoverCell = page to under
                     hoverJob = scope.launch {
                         delay(FOLDER_HOVER_MS)
-                        target = DropTarget.Merge(page, null, occupant.id)
+                        target = DropTarget.Merge(page, null, occupant.id, shown)
                         haptics().detent()
                     }
                 }
@@ -355,7 +359,8 @@ class DragController(
 
     private fun mergeDestination(goal: DropTarget.Merge): Offset? = when {
         goal.dockIndex != null -> slotTopLeft(geometry.dockSlotRect(goal.dockIndex))
-        else -> layout().pages.getOrNull(goal.page ?: return null)?.items?.firstOrNull { it.id == goal.targetId }?.let { geometry.cellTopLeft(it.cell) }
+        else -> layout().pages.getOrNull(goal.page ?: return null)?.items?.firstOrNull { it.id == goal.targetId }
+            ?.let { geometry.cellTopLeft(goal.displaced[it.id] ?: it.cell) }
     }
 
     fun cancel() {
@@ -374,7 +379,11 @@ class DragController(
     }
 
     /** 置く先の要素の扱い（場所を空けるアイコンの行き先・フォルダの台）。 */
-    fun displacedFor(page: Int): Map<Long, Cell> = (target as? DropTarget.Grid)?.takeIf { it.page == page }?.displaced.orEmpty()
+    fun displacedFor(page: Int): Map<Long, Cell> = when (val t = target) {
+        is DropTarget.Grid -> t.displaced.takeIf { t.page == page }
+        is DropTarget.Merge -> t.displaced.takeIf { t.page == page }
+        else -> null
+    }.orEmpty()
 
     fun mergeTargetId(): Long? = (target as? DropTarget.Merge)?.targetId
 
@@ -382,7 +391,7 @@ class DragController(
         /**
          * フォルダの台になる範囲（セルの中心の 40%）。広いと、並べ替えたいのにフォルダ待ちで止まっていた（マスター指摘 2026-12-18）。
          */
-        const val MERGE_ZONE = 0.4f
+        const val MERGE_ZONE = 0.5f
         /** 指が止まってから、ほかのアイコンをずらすまでの時間。 */
         const val REORDER_DELAY_MS = 150L
         /** 端でページを送る幅（格子の幅に対する割合）。 */

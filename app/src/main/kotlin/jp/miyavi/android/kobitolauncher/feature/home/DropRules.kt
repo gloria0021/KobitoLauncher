@@ -52,6 +52,12 @@ object DropRules {
             }
             is DropTarget.Merge -> {
                 if (item !is LeafItem) return null
+                // 重ねる前に場所を空けていた要素は、そのままの位置で確定する
+                if (target.page != null && target.displaced.isNotEmpty()) {
+                    next = next.copy(pages = next.pages.mapIndexed { i, p ->
+                        if (i != target.page) p else p.copy(items = p.items.map { o -> target.displaced[o.id]?.let { o.moved(it) } ?: o })
+                    })
+                }
                 val host = GridPlacement.findItem(next, target.targetId) ?: return null
                 val merged: HomeItem = when (host) {
                     is FolderItem -> FolderRules.add(host, item)

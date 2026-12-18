@@ -65,6 +65,16 @@ class DropRulesTest {
         assertEquals(3, added.pages[0].items.filterIsInstance<FolderItem>().single().contents.size)
     }
 
+    @Test fun mergeOntoShiftedIconKeepsShiftedPlaces() {
+        // 並べ替えで 1 が (1,0)→(2,0)、3 が (2,0)→(3,0) へずれていた所で、ずれた 1 に重ねる: 位置はずれたまま確定する
+        val layout = HomeLayout(pages = listOf(Page(1, listOf(app(2, 0, 1), app(1, 1, 0), app(3, 2, 0)))), nextId = 20)
+        val shown = mapOf(1L to Cell(2, 0), 3L to Cell(3, 0))
+        val merged = DropRules.apply(layout, app(2, 0, 1), DragOrigin.Page(0, Cell(0, 1)), DropTarget.Merge(0, null, 1, shown), 4, 6)!!
+        val items = merged.pages[0].items
+        assertEquals(Cell(2, 0), items.filterIsInstance<FolderItem>().single().cell)
+        assertEquals(Cell(3, 0), items.single { it.id == 3L }.cell)
+    }
+
     @Test fun takeOutOfFolderUnwrapsLastOne() {
         val folder = FolderItem(9, "", listOf(app(1), app(2)), Cell(0, 0))
         val layout = HomeLayout(pages = listOf(Page(1, listOf(folder))))
