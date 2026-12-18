@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "jp.miyavi.android.genericlauncher.benchmark"
+    namespace = "jp.miyavi.android.kobitolauncher.benchmark"
     compileSdk = 37
 
     defaultConfig {

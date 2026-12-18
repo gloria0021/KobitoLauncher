@@ -1,0 +1,125 @@
+package jp.miyavi.android.kobitolauncher.feature.widgets
+
+import android.appwidget.AppWidgetProviderInfo
+import android.util.SizeF
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import jp.miyavi.android.kobitolauncher.core.widgets.WidgetTypefaces
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.viewinterop.AndroidView
+import jp.miyavi.android.kobitolauncher.R
+import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassSource
+import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.designsystem.commonSpec
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
+import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
+import jp.miyavi.android.kobitolauncher.launcherApp
+import kotlin.math.ceil
+
+/** システムのウィジェットの角丸に合わせる。 */
+@Composable
+fun widgetShape(): RoundedCornerShape = RoundedCornerShape(dimensionResource(android.R.dimen.system_app_widget_background_radius))
+
+/**
+ * 置いたウィジェット（FR-021・022）。台は敷かない（マスター指定 2026-12-18）。
+ * [translucent]（ウィジェットに透過効果を適用する）がオンなら、ウィジェットの背景を設定の不透明度（既定 50%）にし、
+ * その背景とぴったり同じ所にだけ透過効果を敷く（壁紙だけを透かす。はみ出した縁は作らない）。
+ * 長押しはホストビューで拾い、ランチャーのメニューとドラッグへ渡す。
+ */
+@Composable
+fun WidgetFrame(
+    item: WidgetItem,
+    widthDp: Dp,
+    heightDp: Dp,
+    translucent: Boolean,
+    /** 背景の不透明度（%）。 */
+    opacityPercent: Int,
+    onLongPress: (rootBounds: androidx.compose.ui.geometry.Rect, pointerInRoot: Offset) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 押した（長押しでない）。アプリを開く動きに使う。 */
+    onTap: () -> Unit = {},
+    /** 「カスタムフォントを適用」のときのフォント名（Google Fonts）。null なら元のフォント。 */
+    fontName: String? = null,
+) {
+    val context = LocalContext.current
+    // フォントは裏で取り、取れたら当てる（取れるまで・取れないときは元のフォント）
+    val typeface by produceState(fontName?.let { WidgetTypefaces.peek(it) }, fontName) {
+        value = fontName?.let { WidgetTypefaces.get(context, it) }
+    }
+    val host = context.launcherApp.widgets
+    val shape = widgetShape()
+    var bounds = remember { androidx.compose.ui.geometry.Rect.Zero }
+    var background by remember(item.appWidgetId) { mutableStateOf<android.graphics.RectF?>(null) }
+    val density = LocalDensity.current
+    Box(
+        modifier
+            .fillMaxSize()
+            .padding(Spacing.xs)
+            .onGloballyPositioned { bounds = it.boundsInRoot() },
+    ) {
+        val bg = background
+        if (translucent && bg != null) {
+            with(density) {
+                Box(
+                    Modifier
+                        .offset { IntOffset(bg.left.toInt(), bg.top.toInt()) }
+                        .size(bg.width().toDp(), bg.height().toDp())
+                        // メニューと同じ濃さ。壁紙だけを映す（自分の上のウィジェットは映さない。壁紙の層が無ければ色味だけ）
+                        .glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape),
+                )
+            }
+        }
+        // 結び直したら（バックアップから戻した直後は未接続）作り直す
+        androidx.compose.runtime.key(item.appWidgetId) { AndroidView(
+            factory = { ctx -> host.createView(ctx, item.appWidgetId) ?: android.view.View(ctx) },
+            modifier = Modifier.fillMaxSize(),
+            update = { view ->
+                (view as? jp.miyavi.android.kobitolauncher.core.widgets.LauncherAppWidgetHostView)?.let { hv ->
+                    hv.onBackgroundBounds = { background = it }
+                    hv.translucentAlpha = (opacityPercent * 255 + 50) / 100
+                    hv.translucent = translucent
+                    hv.onLongPress = { x, y -> onLongPress(bounds, Offset(bounds.left + x, bounds.top + y)) }
+                    hv.onTap = onTap
+                    hv.customTypeface = typeface
+                    val w = (widthDp - Spacing.xs * 2).value
+                    val h = (heightDp - Spacing.xs * 2).value
+                    hv.setSizeIfChanged(SizeF(w, h))
+                }
+            },
+        ) }
+    }
+}
+
+/** 提供元の大きさから、格子のセルの数を決める（targetCell があればそれを使う）。 */
+fun spanFor(info: AppWidgetProviderInfo, cellWidthPx: Float, cellHeightPx: Float, cols: Int, rows: Int): Pair<Int, Int> {
+    val w = if (info.targetCellWidth > 0) info.targetCellWidth else ceil(info.minWidth / cellWidthPx).toInt()
+    val h = if (info.targetCellHeight > 0) info.targetCellHeight else ceil(info.minHeight / cellHeightPx).toInt()
+    return w.coerceIn(1, cols) to h.coerceIn(1, rows)
+}
+
+/** 大きさを変えられる下限（セル）。 */
+fun minSpanFor(info: AppWidgetProviderInfo?, cellWidthPx: Float, cellHeightPx: Float): Pair<Int, Int> {
+    if (info == null) return 1 to 1
+    val minW = if (info.minResizeWidth > 0) info.minResizeWidth else info.minWidth
+    val minH = if (info.minResizeHeight > 0) info.minResizeHeight else info.minHeight
+    return ceil(minW / cellWidthPx).toInt().coerceAtLeast(1) to ceil(minH / cellHeightPx).toInt().coerceAtLeast(1)
+}

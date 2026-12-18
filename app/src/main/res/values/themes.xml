@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- ホーム: 透明で、システムの壁紙を後ろに見せる（壁紙を描けないときと、アプリの起動・戻りの間） -->
-    <style name="Theme.GenericLauncher.Home" parent="android:Theme.DeviceDefault.Wallpaper.NoTitleBar">
+    <style name="Theme.KobitoLauncher.Home" parent="android:Theme.DeviceDefault.Wallpaper.NoTitleBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowNoTitle">true</item>
@@ -13,14 +13,14 @@
         <item name="android:enforceStatusBarContrast">false</item>
     </style>
 
-    <style name="Theme.GenericLauncher.Settings" parent="android:Theme.DeviceDefault.DayNight">
+    <style name="Theme.KobitoLauncher.Settings" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <style name="Theme.GenericLauncher.Translucent" parent="android:Theme.DeviceDefault.DayNight">
+    <style name="Theme.KobitoLauncher.Translucent" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
         <item name="android:windowIsTranslucent">true</item>

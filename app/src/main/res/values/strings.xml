@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GenericLauncher</string>
+    <string name="app_name">KobitoLauncher</string>
     <string name="settings_title">ランチャーの設定</string>
-    <string name="badge_listener_label">GenericLauncher の通知ドット</string>
-    <string name="gesture_service_label">GenericLauncher のジェスチャー</string>
+    <string name="badge_listener_label">KobitoLauncher の通知ドット</string>
+    <string name="gesture_service_label">KobitoLauncher のジェスチャー</string>
     <string name="gesture_service_description">ホームで下へスワイプしたときに通知を開き、ダブルタップしたときに画面を消すためだけに使います。画面の中身は読みません。</string>
     <string name="search_google">「%1$s」を Google アプリで検索</string>
     <string name="search_none">見つかりません</string>

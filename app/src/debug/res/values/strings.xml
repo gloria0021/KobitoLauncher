@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- デバッグ版はリリース版と並んで入るので、既定のホームアプリの一覧で見分けられる名前にする -->
-    <string name="app_name">GenericLauncher Debug</string>
+    <string name="app_name">KobitoLauncher Debug</string>
     <string name="settings_title">ランチャーの設定 Debug</string>
 </resources>

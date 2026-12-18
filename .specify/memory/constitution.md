@@ -42,9 +42,9 @@ Sync Impact Report
   - 解決済み（2026-12-17）: 本プロジェクトの AGENTS.md を spec 001 の plan で作成
 -->
 
-# GenericLauncher Constitution
+# KobitoLauncher Constitution
 
-GenericLauncher は、Pixel（Android 13 以上）で Pixel Launcher の代わりに使うホームアプリである。
+KobitoLauncher は、Pixel（Android 13 以上）で Pixel Launcher の代わりに使うホームアプリである。
 差は、ガラスとぼかし（Haze）の素材感と、Material 3 Expressive ＋ Google AI Era の見た目で出す。
 本憲章は開発判断の優先順位と、譲れない規則を定める。見た目の細則は本プロジェクトの `AGENTS.md` を正とする。
 
