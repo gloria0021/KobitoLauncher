@@ -100,10 +100,12 @@ private const val FOLDER_RIM_ALPHA_LIGHT = 0.7f
 /** 大のフォルダの寸法（案 B）。 */
 object FolderDimens {
     /** 肩（持ち上げた左側）の幅・つなぎの幅・高さ。 */
-    val shoulderWidth = 44.dp
-    val rampWidth = 22.dp
-    val stepHeight = 9.dp
-    val corner = 18.dp
+    val shoulderWidth = 40.dp
+    /** つなぎは広く取り、なだらかに下ろす（急に盛り上がって見えた。マスター指摘 2026-12-18）。 */
+    val rampWidth = 34.dp
+    /** 段差は前の板の上の辺と同じ高さ、角も前の板と同じ丸み（右側は前の板と縁がそろい、肩だけが見える）。 */
+    val stepHeight = 13.dp
+    val corner = 22.dp
     /** 前の板の上の辺（後ろの板の上の辺から）。肩の段差より少し下げて、肩を覗かせる。 */
     val flapTop = 13.dp
     val flapCorner = 22.dp
@@ -124,11 +126,12 @@ object FolderDimens {
 object SmallFolderRatio {
     /** 高さ（幅はアイコンの大きさ）。 */
     const val HEIGHT = 0.9f
-    const val SHOULDER_WIDTH = 0.36f
-    const val RAMP_WIDTH = 0.18f
-    /** 段差の高さ（高さに対する割合）。 */
-    const val STEP = 0.09f
-    const val CORNER = 0.2f
+    const val SHOULDER_WIDTH = 0.32f
+    const val RAMP_WIDTH = 0.3f
+    /** 段差の高さ（高さに対する割合。前の板の上の辺と同じ）。 */
+    const val STEP = 0.13f
+    /** 角の丸み（前の板と同じ）。 */
+    const val CORNER = 0.25f
     /** 前の板の上の辺（高さに対する割合）。 */
     const val FLAP_TOP = 0.13f
     const val FLAP_CORNER = 0.25f

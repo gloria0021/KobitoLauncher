@@ -253,8 +253,7 @@ fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp
         Box(Modifier.size(size, h)) {
             // 後ろの板は上の肩の部分だけ。前の板の下へ入る所は薄れて消える（下や横から覗かない。マスター指摘 2026-12-18）
             val topH = h - flapH
-            val stripH = topH + size * SmallFolderRatio.FLAP_CORNER
-            Box(Modifier.fillMaxWidth().height(stripH).background(backStrip(colors.back, topH / stripH), back))
+            Box(Modifier.matchParentSize().background(backStrip(colors.back, topH, topH * BACK_FADE_RATIO), back))
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -320,8 +319,7 @@ fun LargeFolder(
     ) {
         // 後ろの板（左の肩だけ少し持ち上がる。案 B）と、少し下げて重ねた前の板。名前と件数は前の板の左上に小さく
         // 後ろの板は上の肩の部分だけ（前の板の下で薄れて消える。下や横から覗かない）
-        val stripH = FolderDimens.flapTop + FolderDimens.flapCorner
-        Box(Modifier.fillMaxWidth().height(stripH).background(backStrip(colors.back, FolderDimens.flapTop / stripH), back))
+        Box(Modifier.matchParentSize().background(backStrip(colors.back, FolderDimens.flapTop, FolderDimens.flapTop * BACK_FADE_RATIO), back))
         Column(
             Modifier
                 .fillMaxSize()
@@ -447,6 +445,17 @@ fun LauncherSettings.homeAppearance() = home
 /** アプリのアイコンの絵のキャッシュの鍵（版が変われば変わる）。 */
 fun appIconKey(entry: AppEntry): String = "${entry.componentKey()}@${entry.versionStamp}"
 
-/** 後ろの板の色: 上から [solidUntil]（割合）までは色のまま、そこから下は消える。 */
-private fun backStrip(color: androidx.compose.ui.graphics.Color, solidUntil: Float): Brush =
-    Brush.verticalGradient(0f to color, solidUntil.coerceIn(0f, 1f) to color, 1f to color.copy(alpha = 0f))
+/**
+ * 後ろの板の色: 上から [solid]（前の板の上の辺）までは色のまま、そこから [fade] で消える。板は大きさいっぱいの形で描き
+ * （右上の角の丸みを前の板と同じにするため）、色だけで消す。
+ */
+@Composable
+private fun backStrip(color: androidx.compose.ui.graphics.Color, solid: Dp, fade: Dp): Brush {
+    val d = LocalDensity.current
+    val s = with(d) { solid.toPx() }
+    val e = s + with(d) { fade.toPx() }
+    return Brush.verticalGradient(0f to color, (s / e) to color, 1f to color.copy(alpha = 0f), startY = 0f, endY = e)
+}
+
+/** 前の板の下で後ろの板が消えるまでの長さ（前の板の上の辺までの高さに対する割合）。 */
+private const val BACK_FADE_RATIO = 0.6f

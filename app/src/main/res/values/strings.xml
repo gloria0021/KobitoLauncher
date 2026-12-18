@@ -46,7 +46,7 @@
     <string name="menu_shortcuts_collapse">ショートカットを閉じる</string>
     <string name="menu_shortcut_add">%s をホームに追加</string>
     <string name="menu_settings">ランチャーの設定</string>
-    <string name="menu_settings_short">ランチャー設定</string>
+    <string name="menu_settings_short">ホーム設定</string>
     <string name="menu_remove_widget">削除</string>
     <string name="menu_widget_settings">ウィジェットの設定</string>
     <string name="menu_resize">大きさを変える</string>
