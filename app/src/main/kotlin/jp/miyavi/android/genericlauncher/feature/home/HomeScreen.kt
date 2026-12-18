@@ -387,7 +387,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         val icon = context.launcherApp.icons.peek(appIconKey(entry), iconSpec)
         // アイコンが中央へ飛び込み、OS の窓がそこへ重なる（押した瞬間にアプリを開く。待たせない）
         val flying = icon != null && !removed && !bounds.isEmpty
-        if (flying) flight.start(scope, icon!!, bounds, settings.iconShape, itemId, motion.defaultSpatialSpec())
+        if (flying) flight.start(scope, icon!!, bounds, settings.iconShape, itemId, LargeMotionScheme.fastSpatialSpec())
         recede()
         // 飛び込む動きのときは、OS にアイコンから広がる指定を渡さない（古い Android で動きが二重にならないように）
         actions.launchApp(entry, bounds, icon, systemAnimation = !flying)

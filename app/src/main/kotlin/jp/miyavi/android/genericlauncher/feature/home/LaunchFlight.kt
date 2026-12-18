@@ -4,6 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
+import android.view.RoundedCorner
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,12 +84,16 @@ class LaunchFlight {
 @Composable
 fun LaunchFlightLayer(state: LaunchFlight, modifier: Modifier = Modifier) {
     val f = state.flight ?: return
-    val endCorner = 32.dp
+    // 行き先の角は画面の角の丸み（アプリの窓と同じ形で引き継ぐ）。取れなければ 32dp
+    val view = LocalView.current
+    val screenCorner = remember(view) {
+        view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()
+    }
     Box(
         modifier.fillMaxSize().drawBehind {
             val p = state.progress.value
             val t = p.coerceIn(0f, 1.15f)
-            // 行き先: 画面の中央の、OS の窓が出始める大きさ（画面の 86%）
+            // 行き先: 画面の中央の、[LAUNCH_FLIGHT_TARGET] の大きさ（画面いっぱい）
             val tw = size.width * LAUNCH_FLIGHT_TARGET
             val th = size.height * LAUNCH_FLIGHT_TARGET
             val to = Rect(Offset((size.width - tw) / 2f, (size.height - th) / 2f), Size(tw, th))
@@ -95,7 +102,8 @@ fun LaunchFlightLayer(state: LaunchFlight, modifier: Modifier = Modifier) {
             val w = lerp(f.from.width, to.width, t).coerceAtLeast(1f)
             val h = lerp(f.from.height, to.height, t).coerceAtLeast(1f)
             val startCorner = if (f.circle) f.from.width / 2f else f.from.width * SQUARE_CORNER_FRACTION
-            val corner = lerp(startCorner, endCorner.toPx(), t.coerceIn(0f, 1f)).coerceAtMost(minOf(w, h) / 2f)
+            val endCorner = screenCorner ?: FALLBACK_CORNER.toPx()
+            val corner = lerp(startCorner, endCorner, t.coerceIn(0f, 1f)).coerceAtMost(minOf(w, h) / 2f)
             // 最後の少しで消えて、OS の窓に引き継ぐ
             val alpha = if (p <= LAUNCH_FLIGHT_FADE_FROM) 1f else (1f - (p - LAUNCH_FLIGHT_FADE_FROM) / (1f - LAUNCH_FLIGHT_FADE_FROM)).coerceIn(0f, 1f)
             if (alpha <= 0f) return@drawBehind
@@ -119,3 +127,6 @@ fun LaunchFlightLayer(state: LaunchFlight, modifier: Modifier = Modifier) {
 }
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+/** 画面の角の丸みが取れないときの、行き先の角。 */
+private val FALLBACK_CORNER = 32.dp

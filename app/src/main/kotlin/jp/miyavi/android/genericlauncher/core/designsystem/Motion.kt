@@ -30,12 +30,15 @@ const val LAUNCH_WIDGET_PULL = 0.35f
 /** 押してから、アプリが開かなかったとみなすまでの時間（ホームを元へ戻す）。 */
 const val LAUNCH_SETTLE_MS = 700L
 /**
- * アイコンが画面の中央へ飛び込む動き（案 A。LaunchFlight.kt）。行き先は画面の [LAUNCH_FLIGHT_TARGET]（OS の窓が出始める大きさ）、
+ * アイコンが画面の中央へ飛び込む動き（案 A。LaunchFlight.kt）。行き先は画面いっぱい（[LAUNCH_FLIGHT_TARGET]。角は画面の角の丸み）、
  * 真ん中のアイコンは [LAUNCH_FLIGHT_ICON_GROW] 倍まで大きくなり、進み具合が [LAUNCH_FLIGHT_FADE_FROM] を越えたら消えて OS の窓に引き継ぐ。
+ * 実機の録画（2026-12-18）では、OS の窓は押してから約 120ms で画面いっぱいのまま透けて重なり始め、約 250ms で覆いきった。
+ * 前の値（画面の 86%、弾むばね）では、四角が画面の 45% のうちに窓に覆われ「中央から四角が出るだけ」に見えた。
+ * そこで弾まない速いばね（標準のスキームの fastSpatialSpec）で、窓が覆いきる前に画面いっぱいへ届かせる。
  */
-const val LAUNCH_FLIGHT_TARGET = 0.86f
-const val LAUNCH_FLIGHT_ICON_GROW = 1.6f
-const val LAUNCH_FLIGHT_FADE_FROM = 0.75f
+const val LAUNCH_FLIGHT_TARGET = 1f
+const val LAUNCH_FLIGHT_ICON_GROW = 1.8f
+const val LAUNCH_FLIGHT_FADE_FROM = 0.9f
 
 /** ウィジェットを押してから、この時間のうちにホームが隠れたら「ウィジェットからアプリを開いた」とみなす。 */
 const val WIDGET_LAUNCH_WINDOW_MS = 600L
