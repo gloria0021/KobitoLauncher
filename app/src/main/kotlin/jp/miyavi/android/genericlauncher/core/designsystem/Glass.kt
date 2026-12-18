@@ -24,6 +24,8 @@ import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.glass.GlassStyle
+import androidx.compose.ui.graphics.luminance
+import dev.chrisbanes.haze.glass.OpticalSizeValue
 import dev.chrisbanes.haze.glass.RefractionProfile
 import dev.chrisbanes.haze.glass.SurfaceProfile
 import dev.chrisbanes.haze.glass.hazeGlass
@@ -64,6 +66,9 @@ private const val TINT_SATURATION = 0.5f
 private const val TINT_DARKEN = 0.3f
 private const val TINT_ALPHA = 0.2f
 private const val ACHROMATIC_SATURATION = 0.08f
+
+/** ガラスの後ろの軽いぼかしの半径（すりガラス）。 */
+private val GLASS_FROST_BLUR = 10.dp
 
 /** ぼかしの強さ 10 のときの半径。 */
 private val BLUR_RADIUS_MAX = 48.dp
@@ -158,9 +163,17 @@ fun commonSpec(opacity: SurfaceOpacity, source: GlassSource = GlassSource.All, f
 @Composable
 fun glassTint(): Color {
     val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    if (!dark) {
+        // ライトは scrim を混ぜると灰色に濁ったので、白に近い面へテーマの色をわずかに足した明るいすりガラスにする（マスター指摘 2026-12-18）
+        return lerp(colors.surfaceContainerLowest, nuance(colors.primary), LIGHT_TINT_HUE)
+    }
     val themed = lerp(nuance(colors.primary), colors.scrim, TINT_DARKEN)
     return themed.copy(alpha = TINT_ALPHA).compositeOver(colors.surface)
 }
+
+/** ライトの色味に足すテーマの色の割合。 */
+private const val LIGHT_TINT_HUE = 0.08f
 
 private fun nuance(primary: Color): Color {
     val hsl = FloatArray(3)
@@ -212,14 +225,15 @@ private fun Modifier.refractSurface(state: HazeState, spec: SurfaceSpec, shape: 
     val colors = MaterialTheme.colorScheme
     val dark = surface.run { (red + green + blue) / 3f } < 0.5f
     val refraction = spec.strength.coerceIn(0, 10) / 10f
-    val rimShadow = colors.scrim.copy(alpha = if (dark) 0.28f else 0.16f)
-    val base = remember(shape, refraction, rimShadow) {
+    val rimShadow = colors.scrim.copy(alpha = if (dark) 0.28f else 0.08f)
+    val base = remember(shape, refraction, rimShadow, dark) {
         GlassStyle.clear.then {
             shape(shape)
             whitePoint(0f)
             surfaceProfile(SurfaceProfile.Squircle)
             ambientResponse(0.08f)
-            specularIntensity(0.4f)
+            // ライトは縁の光を強めて、明るい面の上でもガラスの輪郭が見えるように
+            specularIntensity(if (dark) 0.4f else 0.6f)
             edgeShadow(rimShadow)
             chromaticAberrationStrength(0.12f * refraction)
             optics {
@@ -228,12 +242,14 @@ private fun Modifier.refractSurface(state: HazeState, spec: SurfaceSpec, shape: 
                     refractionDisplacement = (refraction * 56f).dp,
                     refractionProfile = RefractionProfile.Edge((12f + 24f * refraction).dp),
                     refractionDetailIntensity = 0f,
+                    // 後ろを軽くぼかす（すりガラス）。後ろのアイコンやウィジェットは形と色だけ残り、文字とぶつからない（マスター 2026-12-18）
+                    blurRadius = OpticalSizeValue.Fixed(GLASS_FROST_BLUR),
                 )
             }
         }
     }
     val style = base.material3(containerColor = surface, tint = tint.copy(alpha = spec.opacity))
-    hazeGlass(input = inputOf(state, spec.source), style = style)
+    hazeGlass(input = inputOf(state, spec.source), style = style, performanceMode = HazePerformanceMode.Performance)
 }
 
 /**
@@ -276,12 +292,11 @@ fun searchBarColor(): Color {
 fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = BLUR_RADIUS_MAX * (strength.coerceIn(4, 10) / 10f)
 
 /**
- * メニュー・ポップアップの面。ガラスはぼかさないので、後ろのアイコンがくっきり映って文字と重なり読みにくかった
- * （マスター指摘 2026-12-18）。ガラスのときは壁紙だけを映す（アイコンは面の下で消え、文字の後ろが静かになる）。
- * ぼかしのときはアイコンも溶けるので、壁紙＋ページのまま。
+ * メニュー・ポップアップの面。後ろのアイコン・ウィジェットも映す（壁紙だけにすると後ろが透けず穴に見えた）。
+ * ガラスは後ろを軽くぼかすので（GLASS_FROST_BLUR）、映った物は形と色だけ残り、文字とぶつからない（マスター 2026-12-18）。
  */
 @Composable
 fun menuSpec(): SurfaceSpec {
     val env = LocalGlass.current
-    return commonSpec(CommonOpacity.menu, source = if (env.commonKind == GlassKind.Glass) GlassSource.WallpaperOnly else GlassSource.All)
+    return commonSpec(CommonOpacity.menu, source = GlassSource.All)
 }
