@@ -141,6 +141,25 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
             return out.asImageBitmap()
         }
 
+        /**
+         * アプリ一覧の後ろの、ぼかし済みの壁紙（1 回だけ作る）。開く割合で重ねる濃さだけを変えるので、毎フレームはぼかさない
+         * （毎フレーム半径を変えてぼかすと、120Hz で間に合わなかった。マスター指摘 2026-12-18）。
+         * ぼけた絵は細部が無いので 1/4 の大きさで持ち、描くときに引き伸ばす。先に GPU へ送っておく。
+         */
+        fun depthBlurred(source: ImageBitmap, radiusPx: Float): ImageBitmap {
+            val original = source.asAndroidBitmap()
+            val w = (original.width / DEPTH_DOWNSCALE).coerceAtLeast(1)
+            val h = (original.height / DEPTH_DOWNSCALE).coerceAtLeast(1)
+            val small = Bitmap.createScaledBitmap(original, w, h, true)
+            val radius = (radiusPx / DEPTH_DOWNSCALE).coerceAtLeast(1f)
+            val soft = runCatching { gpuBlur(small, radius) }.getOrNull() ?: boxBlur(small, radius.roundToInt())
+            if (soft !== small) small.recycle()
+            soft.prepareToDraw()
+            return soft.asImageBitmap()
+        }
+
+        private const val DEPTH_DOWNSCALE = 4
+
         /** 縮めてからぼかす割合。 */
         private const val BLUR_DOWNSCALE = 2
         /** 段 1 つあたりのぼかしの半径（元の大きさの px）。 */

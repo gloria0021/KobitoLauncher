@@ -87,10 +87,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.SWIPE_DOWN_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.HOME_DEPTH_SCRIM
 import jp.miyavi.android.genericlauncher.core.designsystem.WALLPAPER_DIM_DARK
-import jp.miyavi.android.genericlauncher.core.designsystem.HOME_DEPTH_FADE
 import jp.miyavi.android.genericlauncher.core.designsystem.HOME_DEPTH_SCALE
-import jp.miyavi.android.genericlauncher.core.designsystem.drawerBackdropRadius
-import jp.miyavi.android.genericlauncher.core.designsystem.depthBlurEffect
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.composeShape
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSource
@@ -290,7 +287,6 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
     val dim = if (dark) WALLPAPER_DIM_DARK else 0f
-    val depthRadiusPx = with(density) { drawerBackdropRadius(settings.drawerSurface.strength).toPx() }
 
     fun startItemDrag(item: HomeItem, entry: AppEntry?, origin: DragOrigin, bounds: Rect, pointer: Offset, withMenu: Boolean = true) {
         haptics.grab()
@@ -372,24 +368,25 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             state.wallpaperImage?.let { image ->
                 WallpaperLayer(
                     image, pager, dim, scroll = settings.wallpaperScroll,
-                    modifier = Modifier
-                        .glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f)
-                        // アプリ一覧を開く割合で、壁紙のぼけが育つ
-                        .graphicsLayer { renderEffect = depthBlurEffect(depthRadiusPx * drawer.progress.value, clampEdges = true) },
+                    modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f),
                 )
             }
+            // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
+            state.wallpaperDepth?.let { depth ->
+                WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { drawer.progress.value })
+            }
 
-            // ホーム（アプリ一覧を開くほど、少し縮んで奥へ下がり、ぼけながら薄くなる。Pixel と同じ奥行き）
+            // ホーム（アプリ一覧を開くほど、少し縮んで奥へ下がり、薄くなる。後ろの壁紙はぼけていく）
             Column(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val p = drawer.progress.value
-                        alpha = 1f - HOME_DEPTH_FADE * p
+                        // 一覧の面は色を塗らないので、ホームは消えきる（二重に見せない）
+                        alpha = 1f - p
                         val scale = 1f - (1f - HOME_DEPTH_SCALE) * p
                         scaleX = scale
                         scaleY = scale
-                        renderEffect = if (state.glassReal) depthBlurEffect(depthRadiusPx * p, clampEdges = false) else null
                     }
                     .statusBarsPadding()
                     .navigationBarsPadding(),

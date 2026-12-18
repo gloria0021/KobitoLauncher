@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeSourceSelection
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -34,6 +35,7 @@ import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
 
 // ガラスとぼかしの共通部品（AGENTS.md 2.7、research R3）。Haze の API はこのファイルの外から呼ばない。
+// ぼかしは低い解像度で計算する（HazePerformanceMode.Performance。ぼけた絵は細部を持たないので見た目はほぼ同じ。AGENTS.md 2.8）。
 
 /** 透かす元のキー。壁紙とページの 2 層。 */
 const val HAZE_KEY_WALLPAPER = "wallpaper"
@@ -173,7 +175,7 @@ private fun Modifier.blurSurface(state: HazeState, spec: SurfaceSpec, tint: Colo
             colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = spec.opacity))))
         }
     }
-    hazeBlur(input = inputOf(state, spec.source), style = style)
+    hazeBlur(input = inputOf(state, spec.source), style = style, performanceMode = HazePerformanceMode.Performance)
 }
 
 /** ガラス: ぼかさず、縁の屈折で見せる（SumahoClaw 2.10 と同じ）。強さは屈折の強さ。 */
@@ -223,7 +225,7 @@ fun Modifier.backdropBlur(strength: Int): Modifier = composed {
                 colorEffects(listOf(HazeColorEffect.tint(scrim.copy(alpha = 0.15f))))
             }
         }
-        hazeBlur(input = inputOf(state, GlassSource.All), style = style)
+        hazeBlur(input = inputOf(state, GlassSource.All), style = style, performanceMode = HazePerformanceMode.Performance)
     }
 }
 
@@ -240,18 +242,6 @@ fun searchBarColor(): Color {
     val alpha = (SEARCH_BAR_ALPHA * env.commonOpacity / LauncherSettings.DEFAULT_GLASS_OPACITY).coerceIn(0f, 1f)
     return MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
 }
-
-/**
- * アプリ一覧を開く割合で強まるぼかし（Pixel と同じく、ぼけの強さそのものが育つ。マスター指定 2026-12-18）。
- * 毎フレームの値なので graphicsLayer の中から呼ぶ（再構成しない。AGENTS.md 2.8）。半径が小さいうちは掛けない。
- * [clampEdges] は壁紙のように画面いっぱいの絵（端の色を伸ばして縁を暗くしない）。
- */
-fun depthBlurEffect(radiusPx: Float, clampEdges: Boolean): androidx.compose.ui.graphics.RenderEffect? =
-    if (radiusPx < MIN_BLUR_PX) null
-    else androidx.compose.ui.graphics.BlurEffect(radiusPx, radiusPx, if (clampEdges) androidx.compose.ui.graphics.TileMode.Clamp else androidx.compose.ui.graphics.TileMode.Decal)
-
-/** これより小さい半径はぼかさない（見えず、計算だけ増える）。 */
-private const val MIN_BLUR_PX = 0.5f
 
 /** アプリ一覧の後ろのぼかしの最大の半径（アプリ一覧の強さ 10 のとき）。 */
 fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = BLUR_RADIUS_MAX * (strength.coerceIn(4, 10) / 10f)

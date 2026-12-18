@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
 import jp.miyavi.android.genericlauncher.feature.drawer.searchBarSurface
 import jp.miyavi.android.genericlauncher.feature.home.labelStyle
 import jp.miyavi.android.genericlauncher.core.designsystem.OnWallpaper
@@ -233,6 +234,14 @@ fun SettingsScreen(onBack: () -> Unit) {
             .mapNotNull { item -> all.firstOrNull { it.component.packageName == item.app.packageName && it.component.className == item.app.className } }
         (onHome + all).distinctBy { it.component }.take(ICON_PREVIEW_COUNT)
     }
+    // ドックの見本に出すアプリ（今のドックの並び。数の設定に合わせて切る・足す）
+    val dockApps = remember(layout, apps, s.dockSize) {
+        val all = apps.orEmpty()
+        val dock = layout?.dock.orEmpty().map { item ->
+            (item as? AppItem)?.let { a -> all.firstOrNull { it.component.packageName == a.app.packageName && it.component.className == a.app.className } }
+        }
+        List(s.dockSize) { i -> dock.getOrNull(i) }
+    }
 
     // 階層（最初の画面は項目の一覧、押すとその項目のページ。非表示のアプリはアプリ一覧の下の 3 階層目。マスター指定 2026-12-18）
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -383,14 +392,14 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                     }
                     SettingsPage.Dock -> {
-                    item { SurfacePreview(wallpaper, powerSave, s, s.dockSurface, isDock = true) }
+                    item { SurfacePreview(wallpaper, powerSave, s, s.dockSurface, isDock = true, iconSpec = iconSpec, apps = dockApps) }
                     surfaceControls(s.dockSurface, allowNone = true, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
                     item { StepSlider(stringResource(R.string.icon_scale), s.dock.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(dock = s.dock.copy(iconScale = it))) }, { commit() }, suffix = "%") }
 
                     }
                     SettingsPage.Drawer -> {
-                    item { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface, isDock = false) }
+                    item { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface, isDock = false, iconSpec = iconSpec, apps = previewApps) }
                     surfaceControls(s.drawerSurface, allowNone = false, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) }, onBlurUsed = ::askBlur, showOpacity = false, showCorner = false)
 
                         item { Spacer(Modifier.height(Spacing.m)) }
@@ -547,7 +556,16 @@ private fun LazyListScope.surfaceControls(
 
 /** 今の壁紙の上に載せた、その面の見本（FR-039）。 */
 @Composable
-private fun SurfacePreview(wallpaper: WallpaperState, powerSave: Boolean, settings: LauncherSettings, style: SurfaceStyle, isDock: Boolean) {
+private fun SurfacePreview(
+    wallpaper: WallpaperState,
+    powerSave: Boolean,
+    settings: LauncherSettings,
+    style: SurfaceStyle,
+    isDock: Boolean,
+    iconSpec: IconSpec,
+    /** 見本に描く実際のアプリ（ドックは並びどおり、空きは null）。 */
+    apps: List<AppEntry?>,
+) {
     val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
@@ -565,16 +583,21 @@ private fun SurfacePreview(wallpaper: WallpaperState, powerSave: Boolean, settin
             }
             val corner = if (isDock) style.cornerDp.dp else DRAWER_CORNER
             if (isDock) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(Spacing.l)
-                        .fillMaxWidth()
-                        .height(72.dp)
-                        .glassSurface(style.toSpec(), RoundedCornerShape(corner)),
-                ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = Spacing.l), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        repeat(4) { PreviewIcon(settings, Dimens.iconBase * 0.8f) }
+                // ホームのドックと同じ決め方: 数で割った幅に入る大きさを上限に、アイコンの大きさを掛ける
+                BoxWithConstraints(Modifier.align(Alignment.BottomCenter).padding(Spacing.l).fillMaxWidth()) {
+                    val slot = (maxWidth - Spacing.l * 2) / settings.dockSize
+                    val icon = minOf(Dimens.iconBase * (settings.dock.iconScale / 100f), slot - Spacing.xs * 2)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(icon + Dimens.dockVerticalPadding * 2)
+                            .glassSurface(style.toSpec(), RoundedCornerShape(corner))
+                            .padding(horizontal = Spacing.l),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        apps.forEach { entry ->
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { PreviewAppIcon(entry, iconSpec, settings, icon) }
+                        }
                     }
                 }
             } else {
@@ -601,11 +624,11 @@ private fun SurfacePreview(wallpaper: WallpaperState, powerSave: Boolean, settin
                             .height(32.dp)
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f), CircleShape),
                     )
-                    repeat(2) {
+                    repeat(2) { rowIndex ->
                         Row(Modifier.fillMaxWidth().padding(top = Spacing.m), horizontalArrangement = Arrangement.SpaceEvenly) {
                             repeat(4) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                    PreviewIcon(settings, 40.dp)
+                                    PreviewAppIcon(apps.getOrNull(it + rowIndex * 4), iconSpec, settings, 40.dp)
                                     Box(Modifier.size(width = 32.dp, height = 6.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
                                 }
                             }
@@ -924,6 +947,13 @@ private fun PageRow(page: SettingsPage, shape: RoundedCornerShape, summary: Stri
 /** アプリ一覧の見本の高さと、その中のシートの高さ。 */
 private val DRAWER_PREVIEW_HEIGHT = 240.dp
 private val DRAWER_PREVIEW_SHEET = 212.dp
+
+/** 見本のアイコン（実際のアプリがあればその絵、無ければ形だけ）。 */
+@Composable
+private fun PreviewAppIcon(entry: AppEntry?, spec: IconSpec, settings: LauncherSettings, size: Dp) {
+    val image = rememberAppIcon(entry, spec)
+    if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(size)) else PreviewIcon(settings, size)
+}
 
 @Composable
 private fun PreviewIcon(settings: LauncherSettings, size: Dp) {

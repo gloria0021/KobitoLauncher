@@ -59,6 +59,35 @@ fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Bo
     )
 }
 
+/**
+ * アプリ一覧の後ろのぼけた壁紙。ぼかし済みの絵を開く割合 [progress] の濃さで重ねるだけ（毎フレームぼかさない）。
+ * 透かす元（haze）には入れない（ドックや検索欄のガラスを毎フレーム描き直さない）。
+ */
+@Composable
+fun WallpaperDepthLayer(image: ImageBitmap, pager: PagerState, scroll: Boolean, dim: Float, progress: () -> Float, modifier: Modifier = Modifier) {
+    val scrim = MaterialTheme.colorScheme.scrim
+    Spacer(
+        modifier.fillMaxSize().drawWithCache {
+            val scale = size.height / image.height
+            val drawW = image.width * scale
+            onDrawBehind {
+                val p = progress()
+                if (p <= 0f) return@onDrawBehind
+                val fraction = wallpaperFraction(pager, scroll)
+                val dx = if (drawW > size.width) -(drawW - size.width) * fraction else (size.width - drawW) / 2f
+                drawImage(
+                    image,
+                    dstOffset = IntOffset(dx.roundToInt(), 0),
+                    dstSize = IntSize(drawW.roundToInt(), size.height.roundToInt()),
+                    alpha = p,
+                )
+                // 下の壁紙と同じ暗さを保つ
+                if (dim > 0f) drawRect(scrim.copy(alpha = dim * p))
+            }
+        },
+    )
+}
+
 /** 壁紙を置く横の位置（0〜1）。「ページに合わせて壁紙を動かす」がオフなら真ん中で止める。 */
 fun wallpaperFraction(pager: PagerState, scroll: Boolean): Float = if (scroll) pagerFraction(pager) else WALLPAPER_CENTER
 

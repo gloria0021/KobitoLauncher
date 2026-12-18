@@ -20,6 +20,7 @@ import jp.miyavi.android.genericlauncher.core.model.ShortcutItem
 import jp.miyavi.android.genericlauncher.core.model.Span
 import jp.miyavi.android.genericlauncher.core.model.WidgetItem
 import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperSource
+import jp.miyavi.android.genericlauncher.core.designsystem.drawerBackdropRadius
 import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperState
 import jp.miyavi.android.genericlauncher.launcherApp
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,8 @@ data class HomeUiState(
     val wallpaper: WallpaperState = WallpaperState.Unknown,
     /** 調整（ぼかし）済みの壁紙。 */
     val wallpaperImage: ImageBitmap? = null,
+    /** アプリ一覧の後ろに重ねる、ぼかし済みの壁紙（1/4 の大きさ）。 */
+    val wallpaperDepth: ImageBitmap? = null,
     val powerSave: Boolean = false,
     val shortcutsVersion: Int = 0,
     val appsLoaded: Boolean = false,
@@ -73,6 +76,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         (state as? WallpaperState.Ready)?.let { WallpaperSource.blurred(it.bitmap, blur) }
     }.flowOn(Dispatchers.Default)
 
+    private val depthWallpaper = combine(
+        blurredWallpaper,
+        store.settings.map { it.drawerSurface.strength }.distinctUntilChanged(),
+    ) { image, strength ->
+        val density = application.resources.displayMetrics.density
+        image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * density) }
+    }.flowOn(Dispatchers.Default)
+
     private val appsFlow = combine(app.apps.apps, store.hidden) { apps, hidden ->
         val hiddenKeys = hidden.map { componentKey(it.packageName, it.className) }.toSet()
         val list = apps.orEmpty()
@@ -94,8 +105,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    val state: StateFlow<HomeUiState> = combine(base, app.wallpaper.state, blurredWallpaper, app.powerSave.powerSave) { s, wp, img, ps ->
-        s.copy(wallpaper = wp, wallpaperImage = img, powerSave = ps)
+    val state: StateFlow<HomeUiState> = combine(base, app.wallpaper.state, blurredWallpaper, depthWallpaper, app.powerSave.powerSave) { s, wp, img, depth, ps ->
+        s.copy(wallpaper = wp, wallpaperImage = img, wallpaperDepth = depth, powerSave = ps)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
 
     private val settings get() = state.value.settings

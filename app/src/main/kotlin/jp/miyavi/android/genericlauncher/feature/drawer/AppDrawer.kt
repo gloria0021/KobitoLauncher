@@ -3,6 +3,7 @@ package jp.miyavi.android.genericlauncher.feature.drawer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.searchBarColor
@@ -270,10 +271,14 @@ fun AppDrawerSheet(
     // 面に色味を塗らない（DRAWER_OPACITY）ので、名前は常に影で読ませる
     val shadowLabels = DRAWER_OPACITY < DRAWER_LABEL_SHADOW_BELOW
 
+    // 面の透過効果は中身と別の層に置く（スクロールのたびに透過効果を描き直さない）。
+    // ぼかしのときは後ろの壁紙がもうぼけている（WallpaperDepthLayer）ので、面では何もしない
+    if (surface.kind != SurfaceKind.Blur) {
+        Box(modifier.fillMaxSize().glassSurface(surface.toDrawerSpec(), shape))
+    }
     Column(
         modifier
             .fillMaxSize()
-            .glassSurface(surface.toDrawerSpec(), shape)
             .statusBarsPadding(),
     ) {
         // 面に色を塗らないので、中身は壁紙の上の文字（白＋影）として描く（マスター指摘 2026-12-18: 黒文字で見えない）

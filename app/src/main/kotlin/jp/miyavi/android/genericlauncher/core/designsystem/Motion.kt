@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.LocalContext
  * どれも開く割合にそのまま比例させる（別の動きを持たない。AGENTS.md 2.8）。
  */
 const val HOME_DEPTH_SCALE = 0.94f
-const val HOME_DEPTH_FADE = 0.45f
 
 /** ダークのときに壁紙へ重ねる scrim の不透明度（固定。マスター指定 2026-12-18）。 */
 const val WALLPAPER_DIM_DARK = 0.3f

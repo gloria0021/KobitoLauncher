@@ -123,7 +123,8 @@
 | アイコンを持ち上げる（1.1 倍、定数 `DRAG_LIFT_SCALE`）・押した反応 | `fastSpatialSpec()` |
 | セルへの吸い込み・場所を空けるアイコン・メニューの出現 | `defaultSpatialSpec()` |
 | シートを離した後・ページを離した後 | 標準のスキームの `defaultSpatialSpec()`（弾ませない）＋離した速さ |
-| シートの後ろのぼけ・暗さ | 開く割合にそのまま比例（別の動きを持たない）。ぼけは半径そのものを育て（`depthBlurEffect`）、ホームは `HOME_DEPTH_SCALE` まで縮んで奥へ下がる |
+| シートの後ろのぼけ・暗さ | 開く割合にそのまま比例（別の動きを持たない）。ぼけは 1 回だけ作ったぼかし済みの壁紙を開く割合で重ね（`WallpaperDepthLayer`。毎フレームぼかさない）、ホームは `HOME_DEPTH_SCALE` まで縮んで奥へ下がりながら消える
+| 透過効果の面と中身 | 面（`glassSurface`）はスクロールする中身と別の層に置く。中身を包むと、スクロールのたびに透過効果を描き直す | |
 | 件数の出現・数の変化 | 出るとき `defaultSpatialSpec()` の拡大、消えるとき `fastEffectsSpec()` |
 | 色・不透明度の切り替え（代わりの面との切り替えを含む） | `defaultEffectsSpec()`、消える側は `fastEffectsSpec()` |
 

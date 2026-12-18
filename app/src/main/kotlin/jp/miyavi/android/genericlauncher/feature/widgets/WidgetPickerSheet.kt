@@ -176,17 +176,18 @@ fun WidgetPickerSheet(
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { close() },
         )
         val shape = RoundedCornerShape(topStart = SEGMENT_OUTER + 4.dp, topEnd = SEGMENT_OUTER + 4.dp)
+        val sheetLayer = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = Spacing.s)
+            .graphicsLayer {
+                heightPx = size.height.coerceAtLeast(1f)
+                translationY = (1f - progress.value) * size.height
+            }
+        // 面の透過効果は中身と別の層に置く（スクロールのたびに描き直さない）
+        Box(sheetLayer.glassSurface(commonSpec(CommonOpacity.settingsSheet), shape))
         Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(top = Spacing.s)
-                .graphicsLayer {
-                    heightPx = size.height.coerceAtLeast(1f)
-                    translationY = (1f - progress.value) * size.height
-                }
-                .glassSurface(commonSpec(CommonOpacity.settingsSheet), shape)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
+            sheetLayer.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
         ) {
             // 持ち手と見出し: ここを引くと閉じる
             Column(
