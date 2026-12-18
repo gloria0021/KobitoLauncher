@@ -153,7 +153,7 @@ private fun ShortcutSection(
                 .padding(start = Spacing.l, end = Spacing.s),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.menu_shortcuts), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.menu_shortcuts), style = MenuTextStyle, modifier = Modifier.weight(1f))
             Box(
                 Modifier.size(width = 52.dp, height = 36.dp).background(colors.primaryContainer, CircleShape),
                 contentAlignment = androidx.compose.ui.Alignment.Center,
@@ -209,7 +209,7 @@ private fun ActionRow(action: MenuAction) {
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
         Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(20.dp))
-        Text(action.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(action.label, style = MenuTextStyle, modifier = Modifier.weight(1f))
         if (action.toggle != null) Switch(checked = on, onCheckedChange = null)
     }
 }
@@ -243,8 +243,8 @@ private fun ShortcutRow(
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        Box(Modifier.size(32.dp)) { image?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
-        Text(info.label(), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Box(Modifier.size(28.dp)) { image?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
+        Text(info.label(), style = MenuTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (onAdd != null) {
             IconButton(onClick = { onAdd(info) }) {
                 Box(Modifier.size(24.dp).background(colors.onSurfaceVariant, CircleShape), contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -265,10 +265,13 @@ fun rememberMenuVisibility(key: Any?, onGone: () -> Unit): MutableTransitionStat
     return state
 }
 
-private val MENU_WIDTH = 264.dp
+private val MENU_WIDTH = 232.dp
+/** メニューの文字（14sp。Pixel のランチャーのメニューと同じ大きさ。マスター指摘 2026-12-18: 16sp は大きい）。 */
+private val MenuTextStyle @Composable get() = MaterialTheme.typography.bodyMedium
+
 /** 面の角丸・面どうしの間・行の高さ（Pixel のメニューに合わせる）。 */
 private val MENU_CORNER = 28.dp
 private val MENU_CARD_GAP = 4.dp
-private val MENU_ROW_HEIGHT = 56.dp
+private val MENU_ROW_HEIGHT = 52.dp
 /** これより多いショートカットは畳む。 */
 private const val COLLAPSE_SHORTCUTS_OVER = 3
