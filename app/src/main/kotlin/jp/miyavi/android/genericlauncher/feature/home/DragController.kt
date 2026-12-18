@@ -158,6 +158,9 @@ class DragController(
     private var grab = Offset.Zero
     private var pressPoint = Offset.Zero
     private var hoverJob: Job? = null
+    private var reorderJob: Job? = null
+    /** 待っている並べ替え（待ち時間の間に離したら、これで置く）。 */
+    private var pendingTarget: DropTarget? = null
     private var hoverCell: Pair<Int, Cell>? = null
     private var flipJob: Job? = null
     private var rejectedWhileLocked = false
@@ -247,19 +250,36 @@ class DragController(
                     }
                 }
                 if (target is DropTarget.Merge) return
-                // 待っている間は場所を空けない
-                target = DropTarget.Invalid
+                // 待っている間は今の置き先のまま（Invalid にすると、ここで離したとき元へ戻されていた）
                 return
             }
         }
         cancelHover()
         val cell = g.cellFor(pointer - grab, current.span) ?: run { target = DropTarget.Invalid; return }
+        val current0 = target as? DropTarget.Grid
+        if (current0 != null && current0.page == page && current0.cell == cell) { reorderJob?.cancel(); return }
         val originCell = (origin as? DragOrigin.Page)?.takeIf { it.page == page }?.cell
         val displaced = GridPlacement.makeRoom(pageItems, current.id, cell, current.span, g.cols, g.rows, originCell)
-        target = if (displaced == null) DropTarget.Invalid else DropTarget.Grid(page, cell, displaced)
+        val next = if (displaced == null) DropTarget.Invalid else DropTarget.Grid(page, cell, displaced)
+        reorderJob?.cancel()
+        pendingTarget = null
+        if (displaced.isNullOrEmpty()) {
+            // 空いたセル（どかす物が無い）・置けない所はすぐ反映する
+            target = next
+        } else {
+            // ほかのアイコンを動かすのは、指が少し止まってから（セルの境を通り過ぎるたびに並びが揺れないように。Pixel と同じ）
+            pendingTarget = next
+            reorderJob = scope.launch {
+                delay(REORDER_DELAY_MS)
+                target = next
+                pendingTarget = null
+            }
+        }
     }
 
     private fun cancelHover() {
+        reorderJob?.cancel()
+        reorderJob = null
         hoverJob?.cancel()
         hoverJob = null
         hoverCell = null
@@ -294,6 +314,8 @@ class DragController(
     /** 指を離した。 */
     fun end() {
         val current = item ?: return
+        if (reorderJob?.isActive == true) pendingTarget?.let { target = it }
+        pendingTarget = null
         cancelHover(); flipJob?.cancel(); flipJob = null
         val from = origin ?: return clear()
         if (pending) {
@@ -353,8 +375,12 @@ class DragController(
     fun mergeTargetId(): Long? = (target as? DropTarget.Merge)?.targetId
 
     companion object {
-        /** フォルダの台になる範囲（セルの中心の 60%）。 */
-        const val MERGE_ZONE = 0.6f
+        /**
+         * フォルダの台になる範囲（セルの中心の 40%）。広いと、並べ替えたいのにフォルダ待ちで止まっていた（マスター指摘 2026-12-18）。
+         */
+        const val MERGE_ZONE = 0.4f
+        /** 指が止まってから、ほかのアイコンをずらすまでの時間。 */
+        const val REORDER_DELAY_MS = 150L
         /** 端でページを送る幅（格子の幅に対する割合）。 */
         const val EDGE_ZONE_FRACTION = 0.07f
     }

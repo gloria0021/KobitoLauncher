@@ -46,9 +46,9 @@ object GridPlacement {
     }
 
     /**
-     * ドラッグ中に [target] へ置くとき、どかす要素の行き先（FR-044）。
-     * 重なるのが 1×1 の要素 1 つだけなら、元の位置（同じページから動かしているとき）か近くの空きへ移す。
-     * どかせなければ null（置けない）。何も重ならなければ空の Map。
+     * ドラッグ中に [target] へ置くとき、どかす要素の行き先（FR-044）。どかせなければ null（置けない）。何も重ならなければ空の Map。
+     * 1×1 の要素は Pixel と同じく読む順（左上から右へ、行の終わりで次の行）に詰め直す（[reorder]）。
+     * ウィジェットなど大きい要素を動かすときは、重なる 1×1 の要素 1 つを近くの空きへ移す。
      */
     fun makeRoom(
         items: List<HomeItem>,
@@ -60,6 +60,7 @@ object GridPlacement {
         origin: Cell?,
     ): Map<Long, Cell>? {
         if (!fits(target, span, cols, rows)) return null
+        if (span == Span()) return reorder(items, draggedId, target, cols, rows, origin)
         val hit = items.filter { it.id != draggedId && overlaps(it.cell, it.span, target, span) }
         if (hit.isEmpty()) return emptyMap()
         if (hit.size != 1 || hit[0].span != Span()) return null
@@ -75,6 +76,42 @@ object GridPlacement {
         )
         val spot = nearestEmpty(placed, victim.cell, Span(), cols, rows, ignoreIds = emptySet()) ?: return null
         return mapOf(victim.id to spot)
+    }
+
+    /**
+     * 1×1 の並べ替え（Pixel と同じ考え方。マスター指摘 2026-12-18: 入れ替えが直感的でない）。
+     * 置く先にいる要素から、空いたセルの方へ向かって、続いて並んでいる要素だけを 1 つずつ読む順にずらす。
+     * - 同じページから動かすとき: 元の位置（空く）へ向かってずらす。遠くへ動かしても、間の要素が 1 つずつ詰まるだけ
+     * - 別のページ・アプリ一覧から来たとき: 後ろの最初の空きへ向かってずらす。後ろに空きが無ければ前へ
+     * ウィジェットなど 1×1 でない要素は動かさず、そのセルは飛ばす。置く先がその上なら置けない。
+     */
+    fun reorder(items: List<HomeItem>, draggedId: Long?, target: Cell, cols: Int, rows: Int, origin: Cell?): Map<Long, Cell>? {
+        val others = items.filter { it.id != draggedId }
+        val blocked = others.filter { it.span != Span() }
+        fun isBlocked(c: Cell) = blocked.any { overlaps(it.cell, it.span, c, Span()) }
+        if (isBlocked(target)) return null
+        // 動かせるセルを読む順に並べる
+        val slots = buildList { for (y in 0 until rows) for (x in 0 until cols) Cell(x, y).takeUnless(::isBlocked)?.let(::add) }
+        val at = slots.associateWith { c -> others.firstOrNull { it.span == Span() && it.cell == c } }
+        val t = slots.indexOf(target)
+        if (at[target] == null) return emptyMap()
+        val o = origin?.let { slots.indexOf(it) }?.takeIf { it >= 0 }
+        fun shift(step: Int): Map<Long, Cell>? {
+            val moved = mutableMapOf<Long, Cell>()
+            var i = t
+            while (true) {
+                val next = i + step
+                if (next !in slots.indices) return null
+                val item = at[slots[i]] ?: return moved
+                moved[item.id] = slots[next]
+                if (at[slots[next]] == null || next == o) return moved
+                i = next
+            }
+        }
+        return when {
+            o != null -> shift(if (o > t) 1 else -1)
+            else -> shift(1) ?: shift(-1)
+        }
     }
 
     /** 要素を [page] の空きへ。無ければ後ろのページ、それでも無ければ新しいページ（FR-040・FR-048）。 */

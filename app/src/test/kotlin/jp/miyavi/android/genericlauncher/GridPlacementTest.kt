@@ -37,6 +37,29 @@ class GridPlacementTest {
         assertEquals(mapOf(2L to Cell(0, 0)), GridPlacement.makeRoom(items, 1, Cell(1, 0), Span(), 4, 6, origin = Cell(0, 0)))
     }
 
+    @Test fun reorderShiftsChainTowardOriginInReadingOrder() {
+        // 0,1,2,3 が 1 行目に並ぶ。0 を 3 の所へ動かすと、1・2・3 が 1 つずつ左へ詰まる（遠くへ飛ばない）
+        val items = listOf(app(1, 0, 0), app(2, 1, 0), app(3, 2, 0), app(4, 3, 0))
+        val moved = GridPlacement.makeRoom(items, 1, Cell(3, 0), Span(), 4, 6, origin = Cell(0, 0))
+        assertEquals(mapOf(2L to Cell(0, 0), 3L to Cell(1, 0), 4L to Cell(2, 0)), moved)
+    }
+
+    @Test fun reorderStopsAtFirstEmptyCell() {
+        // 3 の右が空いていれば、そこまでしかずらさない
+        val items = listOf(app(1, 0, 1), app(2, 1, 0), app(3, 2, 0))
+        val moved = GridPlacement.makeRoom(items, 1, Cell(1, 0), Span(), 4, 6, origin = Cell(0, 1))
+        assertEquals(mapOf(2L to Cell(2, 0), 3L to Cell(3, 0)), moved)
+    }
+
+    @Test fun reorderWrapsToNextRowAndSkipsWidgets() {
+        val widget = WidgetItem(9, 1, "a/b", Cell(0, 1), Span(2, 1))
+        val items = listOf(app(1, 3, 0), widget, app(5, 0, 2))
+        // 別のページから (3,0) へ: 3,0 の要素は次の空き (2,1)（ウィジェットのセルを飛ばす）へ
+        val moved = GridPlacement.makeRoom(items, 99, Cell(3, 0), Span(), 4, 6, origin = null)
+        assertEquals(mapOf(1L to Cell(2, 1)), moved)
+        assertNull(GridPlacement.makeRoom(items, 99, Cell(1, 1), Span(), 4, 6, origin = null))
+    }
+
     @Test fun makeRoomRejectsWidgetTarget() {
         val items = listOf(WidgetItem(3, 1, "a/b", Cell(0, 0), Span(2, 2)))
         assertNull(GridPlacement.makeRoom(items, 9, Cell(1, 1), Span(), 4, 6, origin = null))
