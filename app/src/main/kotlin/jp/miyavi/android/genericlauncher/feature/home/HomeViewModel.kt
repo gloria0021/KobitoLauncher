@@ -188,6 +188,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** ショートカットをホームに置いたときはピン留めを保つ。 */
+    /** メニューの「＋」: ショートカットをホームの空きへ置く（今のページから探し、無ければ新しいページ）。 */
+    fun addShortcut(packageName: String, shortcutId: String, preferredPage: Int) {
+        viewModelScope.launch {
+            var added: ShortcutItem? = null
+            store.updateLayout { layout ->
+                val item = ShortcutItem(layout.nextId, packageName, shortcutId, 0L)
+                added = item
+                val s = settings
+                GridPlacement.addToHome(layout.copy(nextId = layout.nextId + 1), item, preferredPage, s.columns, s.rows)
+            }
+            added?.let { pinShortcutIfNeeded(it) }
+        }
+    }
+
     fun pinShortcutIfNeeded(item: HomeItem) {
         if (item is ShortcutItem) app.shortcuts.pin(item.packageName, item.shortcutId)
         if (item is FolderItem) item.contents.filterIsInstance<ShortcutItem>().forEach { app.shortcuts.pin(it.packageName, it.shortcutId) }

@@ -587,6 +587,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onWidgets = { dismissMenu(); showPicker = true },
                     onWidgetSettings = { item -> dismissMenu(); actions.reconfigureWidget(item.appWidgetId) },
                     onResize = { item -> dismissMenu(); resizing = item.id },
+                    onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pager.currentPage) },
                     onShortcutDrag = { info, bounds, pointer ->
                         val item = ShortcutItem(layoutRef.value.nextId, info.`package`, info.id, 0L)
                         haptics.grab()
@@ -847,6 +848,7 @@ private fun MenuOverlay(
     onWidgetSettings: (WidgetItem) -> Unit,
     onResize: (WidgetItem) -> Unit,
     onShortcutDrag: (android.content.pm.ShortcutInfo, Rect, Offset) -> Unit,
+    onShortcutAdd: (android.content.pm.ShortcutInfo) -> Unit,
 ) {
     val context = LocalContext.current
     val locked = state.settings.layoutLocked
@@ -877,6 +879,7 @@ private fun MenuOverlay(
                 shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.genericlauncher.core.model.IconShape.Circle, themed = false),
                 onShortcut = { info, bounds -> onDismiss(); actions.startShortcut(info.`package`, info.id, bounds) },
                 onShortcutLongPress = onShortcutDrag,
+                onShortcutAdd = if (LayoutLock.allows(locked, LayoutLock.Action.Remove)) ({ info -> onDismiss(); onShortcutAdd(info) }) else null,
             )
         }
         is MenuRequest.Home -> {

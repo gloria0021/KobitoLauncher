@@ -310,9 +310,37 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
 
-                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer)) { page = it }
-                        settingsGroup(listOf(SettingsPage.Badges, SettingsPage.Gestures, SettingsPage.Haptics)) { page = it }
-                        settingsGroup(listOf(SettingsPage.Layout)) { page = it }
+                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Gestures)) { page = it }
+                        // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18）
+                        section(R.string.section_badges)
+                    item {
+                        PermissionRow(stringResource(R.string.section_badges), stringResource(R.string.badge_permission_summary), notifGranted, null) {
+                            context.startActivity(
+                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, BadgeListenerService::class.java).flattenToString())
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    }
+                    item {
+                        Choice(
+                            stringResource(R.string.badge_style),
+                            listOf(BadgeStyle.Count to R.string.badge_count, BadgeStyle.Dot to R.string.badge_dot, BadgeStyle.None to R.string.badge_none),
+                            s.badgeStyle,
+                        ) { commit(s.copy(badgeStyle = it)) }
+                    }
+                        section(R.string.section_haptics)
+                    val h = s.haptics
+                    item { SwitchRow(stringResource(R.string.haptic_grab), null, h.grab) { commit(s.copy(haptics = h.copy(grab = it))) } }
+                    item { SwitchRow(stringResource(R.string.haptic_drop), null, h.drop) { commit(s.copy(haptics = h.copy(drop = it))) } }
+                    item { SwitchRow(stringResource(R.string.haptic_threshold), null, h.threshold) { commit(s.copy(haptics = h.copy(threshold = it))) } }
+                    item { SwitchRow(stringResource(R.string.haptic_detent), null, h.detent) { commit(s.copy(haptics = h.copy(detent = it))) } }
+                    item { SwitchRow(stringResource(R.string.haptic_toggle), null, h.toggle) { commit(s.copy(haptics = h.copy(toggle = it))) } }
+                    section(R.string.section_layout_lock)
+                    item { SwitchRow(stringResource(R.string.layout_lock), stringResource(R.string.layout_lock_summary), s.layoutLocked) { commit(s.copy(layoutLocked = it)) } }
+                    section(R.string.section_backup)
+                    item { ActionRow(stringResource(R.string.backup_export), null) { exporter.launch("genericlauncher-backup.json") } }
+                    item { ActionRow(stringResource(R.string.backup_import), null) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }
                     }
                     SettingsPage.Look -> {
                     item {
@@ -433,25 +461,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                             }
                         }
                     }
-                    SettingsPage.Badges -> {
-                    item {
-                        PermissionRow(stringResource(R.string.section_badges), stringResource(R.string.badge_permission_summary), notifGranted, null) {
-                            context.startActivity(
-                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, BadgeListenerService::class.java).flattenToString())
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    }
-                    item {
-                        Choice(
-                            stringResource(R.string.badge_style),
-                            listOf(BadgeStyle.Count to R.string.badge_count, BadgeStyle.Dot to R.string.badge_dot, BadgeStyle.None to R.string.badge_none),
-                            s.badgeStyle,
-                        ) { commit(s.copy(badgeStyle = it)) }
-                    }
-
-                    }
                     SettingsPage.Gestures -> {
                     item { SwitchRow(stringResource(R.string.gesture_notifications), null, s.gestureNotifications) { commit(s.copy(gestureNotifications = it)) } }
                     item { SwitchRow(stringResource(R.string.gesture_double_tap), null, s.gestureDoubleTapLock) { commit(s.copy(gestureDoubleTapLock = it)) } }
@@ -463,20 +472,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
 
-                    }
-                    SettingsPage.Haptics -> {
-                    val h = s.haptics
-                    item { SwitchRow(stringResource(R.string.haptic_grab), null, h.grab) { commit(s.copy(haptics = h.copy(grab = it))) } }
-                    item { SwitchRow(stringResource(R.string.haptic_drop), null, h.drop) { commit(s.copy(haptics = h.copy(drop = it))) } }
-                    item { SwitchRow(stringResource(R.string.haptic_threshold), null, h.threshold) { commit(s.copy(haptics = h.copy(threshold = it))) } }
-                    item { SwitchRow(stringResource(R.string.haptic_detent), null, h.detent) { commit(s.copy(haptics = h.copy(detent = it))) } }
-                    item { SwitchRow(stringResource(R.string.haptic_toggle), null, h.toggle) { commit(s.copy(haptics = h.copy(toggle = it))) } }
-
-                    }
-                    SettingsPage.Layout -> {
-                    item { SwitchRow(stringResource(R.string.layout_lock), stringResource(R.string.layout_lock_summary), s.layoutLocked) { commit(s.copy(layoutLocked = it)) } }
-                    item { ActionRow(stringResource(R.string.backup_export), null) { exporter.launch("genericlauncher-backup.json") } }
-                    item { ActionRow(stringResource(R.string.backup_import), null) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }
                     }
                 }
                 item { Spacer(Modifier.height(Spacing.xxl)) }
@@ -824,10 +819,7 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     Home(R.string.section_home, R.string.page_home_summary, R.drawable.ic_huge_home),
     Dock(R.string.section_dock, R.string.page_dock_summary, R.drawable.ic_huge_layers),
     Drawer(R.string.section_drawer, R.string.page_drawer_summary, R.drawable.ic_huge_grid),
-    Badges(R.string.section_badges, R.string.page_badges_summary, R.drawable.ic_huge_notification),
     Gestures(R.string.section_gestures, R.string.page_gestures_summary, R.drawable.ic_huge_drag),
-    Haptics(R.string.section_haptics, R.string.page_haptics_summary, R.drawable.ic_huge_touch),
-    Layout(R.string.section_layout, R.string.page_layout_summary, R.drawable.ic_huge_lock),
     /** 3 階層目（アプリ一覧の下）。 */
     HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off, parent = Drawer),
 }

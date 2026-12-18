@@ -7,6 +7,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
+import jp.miyavi.android.genericlauncher.R
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -62,8 +71,10 @@ import kotlinx.coroutines.withContext
 data class MenuAction(val icon: Int, val label: String, val toggle: Boolean? = null, val onClick: () -> Unit)
 
 /**
- * ガラスのメニュー（AGENTS.md 2.7）。長押しした所から出る（FR-043）。外を押すと閉じる。
- * [shortcuts] はアプリ別の項目（押すと開く・長押しでホームへドラッグ。FR-050）。
+ * ガラスのメニュー（AGENTS.md 2.7。Pixel のランチャーと同じ形。マスター指定 2026-12-18）。長押しした所から出る（FR-043）。外を押すと閉じる。
+ * 操作の面と、アプリ別の項目（ショートカット）の面を分け、ショートカットの面をアイコンの近くに置く。
+ * ショートカットは押すと開き、「＋」でホームに置き、長押しでホームへドラッグできる（FR-050）。
+ * [COLLAPSE_SHORTCUTS_OVER] より多いときは「ショートカット」の行に畳み、押すと開く。
  */
 @Composable
 fun GlassMenu(
@@ -75,30 +86,33 @@ fun GlassMenu(
     shortcutSpec: IconSpec? = null,
     onShortcut: (ShortcutInfo, Rect) -> Unit = { _, _ -> },
     onShortcutLongPress: (ShortcutInfo, Rect, Offset) -> Unit = { _, _, _ -> },
+    onShortcutAdd: ((ShortcutInfo) -> Unit)? = null,
 ) {
     val motion = MaterialTheme.motionScheme
-    val shape = MaterialTheme.shapes.large as? RoundedCornerShape ?: RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(MENU_CORNER)
+    var above by remember { mutableStateOf(true) }
     Box(
         Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } },
     ) {
-        AnchoredLayout(anchor) {
+        AnchoredLayout(anchor, onPlaced = { above = it }) {
             AnimatedVisibility(
                 visibleState = visible,
-                enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.85f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeIn(motion.defaultEffectsSpec()),
+                enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.85f, transformOrigin = TransformOrigin(0.5f, if (above) 1f else 0f)) + fadeIn(motion.defaultEffectsSpec()),
                 exit = fadeOut(motion.fastEffectsSpec()),
                 label = "glassMenu",
             ) {
-                Column(
-                    Modifier
-                        .width(MENU_WIDTH)
-                        .glassSurface(commonSpec(CommonOpacity.menu), shape)
-                        .pointerInput(Unit) { detectTapGestures { } }
-                        .padding(vertical = Spacing.xs),
-                ) {
-                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                        shortcuts.forEach { info -> ShortcutRow(info, shortcutSpec, onShortcut, onShortcutLongPress) }
-                        if (shortcuts.isNotEmpty() && actions.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = Spacing.xs), color = MaterialTheme.colorScheme.outline)
-                        actions.forEach { ActionRow(it) }
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    val actionCard: @Composable () -> Unit = {
+                        if (actions.isNotEmpty()) MenuCard(shape) { actions.forEach { ActionRow(it) } }
+                    }
+                    val shortcutCard: @Composable () -> Unit = {
+                        if (shortcuts.isNotEmpty()) {
+                            MenuCard(shape) { ShortcutSection(shortcuts, shortcutSpec, onShortcut, onShortcutLongPress, onShortcutAdd) }
+                        }
+                    }
+                    // ショートカットの面をアイコンの近くに（上に出すときは下、下に出すときは上）
+                    Column(Modifier.width(MENU_WIDTH), verticalArrangement = Arrangement.spacedBy(MENU_CARD_GAP)) {
+                        if (above) { actionCard(); shortcutCard() } else { shortcutCard(); actionCard() }
                     }
                 }
             }
@@ -106,17 +120,76 @@ fun GlassMenu(
     }
 }
 
-/** 押した要素の上（入らなければ下）に置く。左右は画面の中に収める。 */
 @Composable
-private fun AnchoredLayout(anchor: Rect, content: @Composable () -> Unit) {
+private fun MenuCard(shape: RoundedCornerShape, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .glassSurface(commonSpec(CommonOpacity.menu), shape)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(vertical = Spacing.xs),
+    ) { content() }
+}
+
+@Composable
+private fun ShortcutSection(
+    shortcuts: List<ShortcutInfo>,
+    spec: IconSpec?,
+    onClick: (ShortcutInfo, Rect) -> Unit,
+    onLongPress: (ShortcutInfo, Rect, Offset) -> Unit,
+    onAdd: ((ShortcutInfo) -> Unit)?,
+) {
+    val collapsible = shortcuts.size > COLLAPSE_SHORTCUTS_OVER
+    var expanded by remember(shortcuts) { mutableStateOf(!collapsible) }
+    val motion = MaterialTheme.motionScheme
+    val colors = MaterialTheme.colorScheme
+    if (collapsible) {
+        val turn by animateFloatAsState(if (expanded) -90f else 90f, motion.defaultSpatialSpec(), label = "shortcutToggle")
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = MENU_ROW_HEIGHT)
+                .clickable { expanded = !expanded }
+                .padding(start = Spacing.l, end = Spacing.s),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.menu_shortcuts), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Box(
+                Modifier.size(width = 52.dp, height = 36.dp).background(colors.primaryContainer, CircleShape),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_huge_chevron_right),
+                    contentDescription = stringResource(if (expanded) R.string.menu_shortcuts_collapse else R.string.menu_shortcuts_expand),
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turn },
+                )
+            }
+        }
+    }
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+        label = "shortcutList",
+    ) {
+        Column { shortcuts.forEach { info -> ShortcutRow(info, spec, onClick, onLongPress, onAdd) } }
+    }
+}
+
+/** 押した要素の上（入らなければ下）に置く。左右は画面の中に収める。どちらに置いたかを [onPlaced]（上なら true）で返す。 */
+@Composable
+private fun AnchoredLayout(anchor: Rect, onPlaced: (Boolean) -> Unit, content: @Composable () -> Unit) {
     Layout(content = content, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
         val placeable = measurables.firstOrNull()?.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight))
         layout(constraints.maxWidth, constraints.maxHeight) {
             placeable ?: return@layout
             val margin = Spacing.s.roundToPx()
             val x = (anchor.center.x - placeable.width / 2f).toInt().coerceIn(margin, (constraints.maxWidth - placeable.width - margin).coerceAtLeast(margin))
-            val above = anchor.top - placeable.height - margin
-            val y = if (above > margin * 4) above.toInt() else (anchor.bottom + margin).toInt().coerceAtMost(constraints.maxHeight - placeable.height - margin)
+            val aboveY = anchor.top - placeable.height - margin
+            val above = aboveY > margin * 4
+            onPlaced(above)
+            val y = if (above) aboveY.toInt() else (anchor.bottom + margin).toInt().coerceAtMost(constraints.maxHeight - placeable.height - margin)
             placeable.place(x, y)
         }
     }
@@ -129,7 +202,7 @@ private fun ActionRow(action: MenuAction) {
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = Dimens.minTouchTarget)
+            .heightIn(min = MENU_ROW_HEIGHT)
             .clickable { if (action.toggle != null) toggle(!on) else action.onClick() }
             .padding(horizontal = Spacing.l),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -142,9 +215,16 @@ private fun ActionRow(action: MenuAction) {
 }
 
 @Composable
-private fun ShortcutRow(info: ShortcutInfo, spec: IconSpec?, onClick: (ShortcutInfo, Rect) -> Unit, onLongPress: (ShortcutInfo, Rect, Offset) -> Unit) {
+private fun ShortcutRow(
+    info: ShortcutInfo,
+    spec: IconSpec?,
+    onClick: (ShortcutInfo, Rect) -> Unit,
+    onLongPress: (ShortcutInfo, Rect, Offset) -> Unit,
+    onAdd: ((ShortcutInfo) -> Unit)?,
+) {
     val context = LocalContext.current
     val app = context.launcherApp
+    val colors = MaterialTheme.colorScheme
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val image by produceState<ImageBitmap?>(null, info.id, spec) {
         if (spec != null) value = withContext(Dispatchers.IO) {
@@ -154,17 +234,24 @@ private fun ShortcutRow(info: ShortcutInfo, spec: IconSpec?, onClick: (ShortcutI
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = Dimens.minTouchTarget)
+            .heightIn(min = MENU_ROW_HEIGHT)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .pointerInput(info.id) {
                 detectTapGestures(onTap = { onClick(info, bounds) }, onLongPress = { p -> onLongPress(info, bounds, bounds.topLeft + p) })
             }
-            .padding(horizontal = Spacing.l),
+            .padding(start = Spacing.m, end = Spacing.xs),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        Box(Modifier.size(28.dp)) { image?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
-        Text(info.label(), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+        Box(Modifier.size(32.dp)) { image?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
+        Text(info.label(), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (onAdd != null) {
+            IconButton(onClick = { onAdd(info) }) {
+                Box(Modifier.size(24.dp).background(colors.onSurfaceVariant, CircleShape), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_huge_plus), contentDescription = stringResource(R.string.menu_shortcut_add, info.label()), tint = colors.surface, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
     }
 }
 
@@ -178,4 +265,10 @@ fun rememberMenuVisibility(key: Any?, onGone: () -> Unit): MutableTransitionStat
     return state
 }
 
-private val MENU_WIDTH = 248.dp
+private val MENU_WIDTH = 264.dp
+/** 面の角丸・面どうしの間・行の高さ（Pixel のメニューに合わせる）。 */
+private val MENU_CORNER = 28.dp
+private val MENU_CARD_GAP = 4.dp
+private val MENU_ROW_HEIGHT = 56.dp
+/** これより多いショートカットは畳む。 */
+private const val COLLAPSE_SHORTCUTS_OVER = 3
