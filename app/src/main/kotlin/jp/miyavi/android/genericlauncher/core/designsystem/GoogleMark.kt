@@ -22,6 +22,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.core.graphics.ColorUtils
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -95,8 +98,18 @@ fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modif
         return
     }
     // ダークは明るいクリーム色 → primary、ライトは濃い色 → primary（onSurface へ寄せた色から始める）
-    val stops = remember(colors.primary, colors.onSurface) {
-        listOf(lerp(colors.primary, colors.onSurface, MARK_HIGHLIGHT), colors.primary)
+    // 検索のピルの面（色味）。ダークは暗い面、ライトは白に近い面で、透けるほど後ろの壁紙に寄る
+    val dark = colors.surface.luminance() < 0.5f
+    val pill = glassTint()
+    val stops = remember(colors.primary, colors.onSurface, pill, dark) {
+        if (dark) {
+            // ダーク: 明るい側から primary（見えていた。変えない）
+            listOf(lerp(colors.primary, colors.onSurface, MARK_HIGHLIGHT), colors.primary)
+        } else {
+            // ライト: 濃い側（onSurface）から、少し濃くした primary へ。面に対して 3:1 以上（WCAG の図形の基準）を必ず取る。
+            // 前は明るい側から始めていたので、白に近い面と明るい壁紙の上で沈んだ（マスター指摘 2026-12-18）
+            listOf(colors.onSurface, contrastAtLeast(lerp(colors.primary, colors.onSurface, MARK_LIGHT_DEEPEN), pill, colors.onSurface))
+        }
     }
     Image(
         image,
@@ -115,5 +128,21 @@ fun GoogleMark(size: Dp, contentDescription: String?, modifier: Modifier = Modif
     )
 }
 
-/** G の明るい側を onSurface へ寄せる割合。 */
+/** G の明るい側を onSurface へ寄せる割合（ダーク）。 */
 private const val MARK_HIGHLIGHT = 0.55f
+/** ライトで primary を onSurface へ寄せて濃くする割合。 */
+private const val MARK_LIGHT_DEEPEN = 0.3f
+/** G と面の明るさの比の下限（WCAG の図形の基準）。後ろの壁紙が透けるぶんの余裕を足す。 */
+private const val MARK_MIN_CONTRAST = 4.0
+
+/** [color] が [background] に対して比 [MARK_MIN_CONTRAST] に届くまで、[toward] へ寄せる。 */
+private fun contrastAtLeast(color: Color, background: Color, toward: Color): Color {
+    var c = color
+    var t = 0f
+    val bg = background.copy(alpha = 1f).toArgb()
+    while (ColorUtils.calculateContrast(c.copy(alpha = 1f).toArgb(), bg) < MARK_MIN_CONTRAST && t < 1f) {
+        t += 0.1f
+        c = lerp(color, toward, t)
+    }
+    return c
+}
