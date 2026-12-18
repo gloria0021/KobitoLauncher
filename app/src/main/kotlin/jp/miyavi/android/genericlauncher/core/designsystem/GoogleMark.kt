@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -84,9 +85,9 @@ private fun loadMark(context: Context): ImageBitmap? {
 }
 
 /**
- * 検索欄の G。Pixel のホームと同じく、テーマの色の濃淡だけで斜めに塗る（左上が明るく、右下が primary）。
- * 色相は回さない（Pixel の画面と見比べて合わせた。マスター 2026-12-18）。動かさない（AGENTS.md 2.8）。
- * G が取れないときは検索の印（primary）。
+ * 検索欄の G。Pixel のホームと同じく、公式の 4 色の G（上: 赤・左: 黄・下: 緑・右と横棒: 青）を、テーマの色の 4 つの役に
+ * 置き換え、中心から回るグラデーションで境目を溶かして塗る（単色・2 色の斜めでは安っぽかった。マスター指摘 2026-12-18）。
+ * 動かさない（AGENTS.md 2.8）。G が取れないときは検索の印（primary）。
  */
 @Composable
 fun GoogleMark(
@@ -106,23 +107,10 @@ fun GoogleMark(
     }
     // G の後ろに実際に見えている色（ピルの面の色を、後ろの壁紙の色の上に重ねた色）で、明るい G か濃い G かを決める。
     // テーマの明暗では決めない（ライトでピルが薄いと後ろは暗い壁紙になり、濃い G が沈んだ。マスター指摘 2026-12-18）
-    val themeDark = colors.surface.luminance() < 0.5f
     val wall = LocalWallpaperBackdrop.current
     val face = surface ?: glassTint()
     val backdrop = if (wall == null) face.copy(alpha = 1f) else face.compositeOver(wall)
-    val lightInk = if (themeDark) colors.onSurface else colors.surface
-    val darkInk = if (themeDark) colors.surface else colors.onSurface
-    val lightPrimary = if (themeDark) colors.primary else colors.inversePrimary
-    val deepPrimary = if (themeDark) colors.inversePrimary else colors.primary
-    val stops = remember(backdrop, lightInk, darkInk, lightPrimary, deepPrimary) {
-        if (backdrop.luminance() > BACKDROP_LIGHT) {
-            // 明るい後ろ: 濃い色 → 濃い primary
-            listOf(contrastAtLeast(lerp(deepPrimary, darkInk, MARK_HIGHLIGHT), backdrop, darkInk), contrastAtLeast(deepPrimary, backdrop, darkInk))
-        } else {
-            // 暗い後ろ: 明るい色 → 明るい primary（Pixel のダークと同じ）
-            listOf(contrastAtLeast(lerp(lightPrimary, lightInk, MARK_HIGHLIGHT), backdrop, lightInk), contrastAtLeast(lightPrimary, backdrop, lightInk))
-        }
-    }
+    val stops = remember(backdrop, colors) { googleMarkStops(MarkRoles.of(colors), backdrop) }
     Image(
         image,
         contentDescription = contentDescription,
@@ -130,32 +118,97 @@ fun GoogleMark(
             .size(size)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
-                val brush = Brush.linearGradient(stops, start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset(this.size.width, this.size.height))
+                val brush = Brush.sweepGradient(*stops, center = this.size.center)
+                val bar = stops.first().second
+                val barTop = this.size.height * (0.5f - MARK_BAR_HALF)
+                val barSize = androidx.compose.ui.geometry.Size(this.size.width / 2f, this.size.height * MARK_BAR_HALF * 2f)
                 onDrawWithContent {
                     drawContent()
-                    // G の形の中だけをグラデーションで塗る
+                    // G の形の中だけを回るグラデーションで塗る
                     drawRect(brush, blendMode = BlendMode.SrcIn)
+                    // 横棒は 1 色（中心のそばは回る色が乱れるため。Pixel も横棒は 1 色）。中心より右の帯にあるのは横棒と右の弧だけ
+                    drawRect(bar, topLeft = androidx.compose.ui.geometry.Offset(this.size.width / 2f, barTop), size = barSize, blendMode = BlendMode.SrcAtop)
                 }
             },
     )
 }
 
-/** G の明るい側を onSurface へ寄せる割合（ダーク）。 */
-private const val MARK_HIGHLIGHT = 0.55f
-/** 後ろの色がこれより明るければ濃い G にする（相対輝度）。 */
+/**
+ * G を塗るテーマの色。深い側（明るい後ろの上で使う tone 30〜40）と明るい側（暗い後ろの上で使う tone 80〜90）を、
+ * テーマの明暗に関係なく取り出す（ライトの primary とダークの primary は明暗が逆なので）。
+ */
+internal data class MarkRoles(
+    val deepPrimary: Color, val deepSecondary: Color, val deepTertiary: Color, val darkInk: Color,
+    val lightPrimary: Color, val lightSecondary: Color, val lightTertiary: Color, val lightInk: Color,
+) {
+    companion object {
+        fun of(c: androidx.compose.material3.ColorScheme): MarkRoles {
+            val themeDark = c.surface.luminance() < 0.5f
+            return if (themeDark) MarkRoles(
+                c.primaryContainer, c.secondaryContainer, c.tertiaryContainer, c.surface,
+                c.primary, c.secondary, c.tertiary, c.onSurface,
+            ) else MarkRoles(
+                c.primary, c.secondary, c.tertiary, c.onSurface,
+                c.inversePrimary, c.secondaryContainer, c.tertiaryContainer, c.surface,
+            )
+        }
+    }
+}
+
+/**
+ * G の 4 つの部分の色と、回るグラデーションの止め位置（3 時の向きから時計回り、1 周 = 1）。
+ * Pixel のホーム（ライト）から拾った並び: 上 = primary、下 = primary を少し後ろへ溶かした色、
+ * 左 = secondary を後ろへ半分溶かした淡い色、右下と横棒 = tertiary。境目は 25〜35° かけて溶かす。
+ * 上と下は後ろに対して 4:1、右は 3:1、左は 2:1 を下回らない（左は Pixel でも淡い差し色）。
+ */
+internal fun googleMarkStops(r: MarkRoles, backdrop: Color): Array<Pair<Float, Color>> {
+    val bg = backdrop.copy(alpha = 1f)
+    val lightBehind = bg.luminance() > BACKDROP_LIGHT
+    val ink = if (lightBehind) r.darkInk else r.lightInk
+    val primary = if (lightBehind) r.deepPrimary else r.lightPrimary
+    val secondary = if (lightBehind) r.deepSecondary else r.lightSecondary
+    val tertiary = if (lightBehind) r.deepTertiary else r.lightTertiary
+    val top = contrastAtLeast(primary, bg, ink, MARK_MAIN_CONTRAST)
+    val bottom = contrastAtLeast(lerp(primary, bg, MARK_BOTTOM_SOFTEN), bg, ink, MARK_MAIN_CONTRAST)
+    val left = contrastAtLeast(lerp(secondary, bg, MARK_LEFT_SOFTEN), bg, ink, MARK_LEFT_CONTRAST)
+    val right = contrastAtLeast(lerp(tertiary, bg, MARK_RIGHT_SOFTEN), bg, ink, MARK_RIGHT_CONTRAST)
+    return arrayOf(
+        0f to right,        // 横棒（3 時）
+        0.13f to right,     // 右下の弧
+        0.21f to bottom,
+        0.36f to bottom,    // 下の弧
+        0.44f to left,
+        0.53f to left,      // 左の弧
+        0.63f to top,
+        0.88f to top,       // 上の弧（右上の切れ目まで）
+        0.93f to right,     // 切れ目（G の無い所）で横棒の色へ戻す
+        1f to right,
+    )
+}
+
+/** 横棒を 1 色で塗り直す帯の半分の高さ（G の高さに対する割合。Pixel の G の横棒は中心の上下 0.09〜0.1）。 */
+private const val MARK_BAR_HALF = 0.11f
+/** 後ろの色がこれより明るければ深い色の G にする（相対輝度）。 */
 private const val BACKDROP_LIGHT = 0.4f
+/** 下の弧を後ろへ溶かす割合（上の弧より一段明るく見せる）。 */
+private const val MARK_BOTTOM_SOFTEN = 0.15f
+/** 左の弧を後ろへ溶かす割合（淡い差し色）。 */
+private const val MARK_LEFT_SOFTEN = 0.5f
+/** 右の弧と横棒を後ろへ溶かす割合。 */
+private const val MARK_RIGHT_SOFTEN = 0.2f
+/** G と後ろの明るさの比の下限。上と下の弧で G の形を保ち、左右は差し色として少し淡くてよい。 */
+private const val MARK_MAIN_CONTRAST = 4.0
+private const val MARK_RIGHT_CONTRAST = 3.0
+private const val MARK_LEFT_CONTRAST = 2.0
 
 /** G の後ろの壁紙の色（ホームの一番下あたり。ホームが与える）。null なら面の色だけで決める。 */
 val LocalWallpaperBackdrop = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
-/** G と面の明るさの比の下限（WCAG の図形の基準）。後ろの壁紙が透けるぶんの余裕を足す。 */
-private const val MARK_MIN_CONTRAST = 4.0
-
-/** [color] が [background] に対して比 [MARK_MIN_CONTRAST] に届くまで、[toward] へ寄せる。 */
-private fun contrastAtLeast(color: Color, background: Color, toward: Color): Color {
+/** [color] が [background] に対して比 [min] に届くまで、[toward] へ寄せる。 */
+private fun contrastAtLeast(color: Color, background: Color, toward: Color, min: Double): Color {
     var c = color
     var t = 0f
     val bg = background.copy(alpha = 1f).toArgb()
-    while (ColorUtils.calculateContrast(c.copy(alpha = 1f).toArgb(), bg) < MARK_MIN_CONTRAST && t < 1f) {
+    while (ColorUtils.calculateContrast(c.copy(alpha = 1f).toArgb(), bg) < min && t < 1f) {
         t += 0.1f
         c = lerp(color, toward, t)
     }
