@@ -92,7 +92,8 @@
     <string name="show_label">名前を表示</string>
     <string name="show_search_pill">検索欄を表示</string>
     <string name="widget_translucent">ウィジェットに透過効果を適用する</string>
-    <string name="widget_translucent_summary">ウィジェットの背景を 50% にして、後ろに透過効果を見せます。文字やアイコンはそのままです</string>
+    <string name="widget_translucent_summary">ウィジェットの背景を薄くして、後ろに透過効果を見せます。文字やアイコンはそのままです</string>
+    <string name="widget_opacity">ウィジェットの背景の不透明度</string>
     <string name="wallpaper_scroll">ページに合わせて壁紙を動かす</string>
     <string name="wallpaper_scroll_summary">ページを送ると、壁紙も横にずれます</string>
     <string name="show_search_pill_summary">ドックの下の検索欄。消しても、アプリ一覧の上の検索欄は使えます</string>

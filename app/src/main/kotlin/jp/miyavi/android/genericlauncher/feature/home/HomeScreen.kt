@@ -650,7 +650,7 @@ private fun HomeItemView(
     var pressed by remember { mutableStateOf(false) }
     if (item is WidgetItem) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }) {
-            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, translucent = state.settings.widgetTranslucent, onLongPress = onWidgetLongPress)
+            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, translucent = state.settings.widgetTranslucent, opacityPercent = state.settings.widgetOpacity, onLongPress = onWidgetLongPress)
         }
         return
     }

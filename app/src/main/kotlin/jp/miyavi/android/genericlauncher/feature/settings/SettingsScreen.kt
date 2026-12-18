@@ -369,6 +369,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                             if (it) askBlur()
                         }
                     }
+                    if (s.widgetTranslucent) {
+                        item { StepSlider(stringResource(R.string.widget_opacity), s.widgetOpacity, LauncherSettings.OPACITY, 5, { preview(s.copy(widgetOpacity = it)) }, { commit() }, suffix = "%") }
+                    }
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
 
                         section(R.string.section_wallpaper)

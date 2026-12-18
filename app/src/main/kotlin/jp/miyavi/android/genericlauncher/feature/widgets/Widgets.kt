@@ -40,7 +40,7 @@ fun widgetShape(): RoundedCornerShape = RoundedCornerShape(dimensionResource(and
 
 /**
  * 置いたウィジェット（FR-021・022）。台は敷かない（マスター指定 2026-12-18）。
- * [translucent]（ウィジェットに透過効果を適用する）がオンなら、ウィジェットの背景を 50% にし、
+ * [translucent]（ウィジェットに透過効果を適用する）がオンなら、ウィジェットの背景を設定の不透明度（既定 50%）にし、
  * その背景とぴったり同じ所にだけ透過効果を敷く（壁紙だけを透かす。はみ出した縁は作らない）。
  * 長押しはホストビューで拾い、ランチャーのメニューとドラッグへ渡す。
  */
@@ -50,6 +50,8 @@ fun WidgetFrame(
     widthDp: Dp,
     heightDp: Dp,
     translucent: Boolean,
+    /** 背景の不透明度（%）。 */
+    opacityPercent: Int,
     onLongPress: (rootBounds: androidx.compose.ui.geometry.Rect, pointerInRoot: Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -82,6 +84,7 @@ fun WidgetFrame(
             update = { view ->
                 (view as? jp.miyavi.android.genericlauncher.core.widgets.LauncherAppWidgetHostView)?.let { hv ->
                     hv.onBackgroundBounds = { background = it }
+                    hv.translucentAlpha = (opacityPercent * 255 + 50) / 100
                     hv.translucent = translucent
                     hv.onLongPress = { x, y -> onLongPress(bounds, Offset(bounds.left + x, bounds.top + y)) }
                     val w = (widthDp - Spacing.xs * 2).value

@@ -74,6 +74,15 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
             applyTranslucency()
         }
 
+    /** 透過効果のときの背景の不透明度（0〜255）。 */
+    var translucentAlpha: Int = DEFAULT_TRANSLUCENT_ALPHA
+        set(value) {
+            val v = value.coerceIn(0, 255)
+            if (field == v) return
+            field = v
+            applyTranslucency()
+        }
+
     /** 背景の位置（このビューの中の px）。見つからなければ null。透過効果を背景とぴったり同じ所に敷くために使う。 */
     var onBackgroundBounds: ((android.graphics.RectF?) -> Unit)? = null
     private var reportedBounds: android.graphics.RectF? = null
@@ -106,7 +115,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     private fun applyTranslucency() {
         val bg = backgroundView() ?: return
-        val target = if (translucent) TRANSLUCENT_ALPHA else -1
+        val target = if (translucent) translucentAlpha else -1
         setDrawableAlpha(bg.background, bg, target)
         // Glance などは背景を、背景のビューいっぱいの画像として子に持つ
         if (bg is android.view.ViewGroup) {
@@ -130,8 +139,8 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     }
 
     private companion object {
-        /** 背景の不透明度 50%。 */
-        const val TRANSLUCENT_ALPHA = 128
+        /** 背景の不透明度の既定（50%）。 */
+        const val DEFAULT_TRANSLUCENT_ALPHA = 128
         /** 元の不透明度を覚えておくタグ。 */
         val TAG_ORIGINAL_ALPHA = jp.miyavi.android.genericlauncher.R.id.widget_original_alpha
     }

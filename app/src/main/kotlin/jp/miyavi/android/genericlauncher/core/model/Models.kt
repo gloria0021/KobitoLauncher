@@ -156,6 +156,8 @@ data class LauncherSettings(
     val showSearchPill: Boolean = true,
     /** ウィジェットの背景を 50% にして、後ろに透過効果を見せる（マスター指定 2026-12-18）。 */
     val widgetTranslucent: Boolean = true,
+    /** そのときのウィジェットの背景の不透明度（%。0〜100、既定 50。マスター指定 2026-12-18）。 */
+    val widgetOpacity: Int = 50,
     /** ページを送ると壁紙も横にずれる（マスター指定 2026-12-18）。 */
     val wallpaperScroll: Boolean = true,
     val gestureNotifications: Boolean = false,
@@ -179,6 +181,7 @@ data class LauncherSettings(
     fun sanitized(): LauncherSettings = copy(
         glassStrength = glassStrength.coerceIn(STRENGTH),
         glassOpacity = glassOpacity.coerceIn(OPACITY),
+        widgetOpacity = widgetOpacity.coerceIn(OPACITY),
         columns = columns.coerceIn(COLUMNS),
         rows = rows.coerceIn(ROWS),
         dockSize = dockSize.coerceIn(DOCK_SIZE),
