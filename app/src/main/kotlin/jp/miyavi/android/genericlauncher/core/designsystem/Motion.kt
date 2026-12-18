@@ -18,6 +18,20 @@ const val WALLPAPER_DIM_DARK = 0.3f
 /** 壁紙を描けないとき（システムの壁紙のまま）の、ぼかしの代わりの暗さ。 */
 const val HOME_DEPTH_SCRIM = 0.35f
 
+/**
+ * アプリを開くとき、ホームが奥へ下がる量（Pixel と同じ奥行き。開いたアプリは押したアイコン・ウィジェットから手前へ広がる）。
+ * 戻ってきたときは、ここから元の大きさへ戻る。
+ */
+const val LAUNCH_DEPTH_SCALE = 0.92f
+const val LAUNCH_DEPTH_FADE = 0.4f
+/** 押したウィジェットが手前へ迫る大きさと、画面の真ん中へ寄る割合。 */
+const val LAUNCH_WIDGET_SCALE = 1.12f
+const val LAUNCH_WIDGET_PULL = 0.35f
+/** 押してから、アプリが開かなかったとみなすまでの時間（ホームを元へ戻す）。 */
+const val LAUNCH_SETTLE_MS = 700L
+/** ウィジェットを押してから、この時間のうちにホームが隠れたら「ウィジェットからアプリを開いた」とみなす。 */
+const val WIDGET_LAUNCH_WINDOW_MS = 600L
+
 /** アイコンを持ち上げたときの大きさ（AGENTS.md 2.8）。 */
 const val DRAG_LIFT_SCALE = 1.1f
 

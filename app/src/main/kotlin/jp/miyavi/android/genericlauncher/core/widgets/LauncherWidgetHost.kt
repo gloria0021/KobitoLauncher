@@ -62,6 +62,9 @@ class LauncherWidgetHost(private val context: Context) {
  */
 class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var onLongPress: ((x: Float, y: Float) -> Unit)? = null
+    /** 押した（長押し・スクロールでない）。 */
+    var onTap: (() -> Unit)? = null
+    private var movedBeyondSlop = false
 
     /**
      * 「ウィジェットに透過効果を適用する」（マスター指定 2026-12-18）。ウィジェットの背景（android:id/background。
@@ -198,11 +201,15 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                downX = ev.x; downY = ev.y; longPressed = false
+                downX = ev.x; downY = ev.y; longPressed = false; movedBeyondSlop = false
                 postDelayed(trigger, android.view.ViewConfiguration.getLongPressTimeout().toLong())
             }
-            android.view.MotionEvent.ACTION_MOVE -> if (kotlin.math.hypot(ev.x - downX, ev.y - downY) > slop) removeCallbacks(trigger)
-            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> removeCallbacks(trigger)
+            android.view.MotionEvent.ACTION_MOVE -> if (kotlin.math.hypot(ev.x - downX, ev.y - downY) > slop) { movedBeyondSlop = true; removeCallbacks(trigger) }
+            android.view.MotionEvent.ACTION_UP -> {
+                removeCallbacks(trigger)
+                if (!longPressed && !movedBeyondSlop) onTap?.invoke()
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> removeCallbacks(trigger)
         }
         return longPressed
     }

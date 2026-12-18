@@ -124,6 +124,23 @@ import jp.miyavi.android.genericlauncher.feature.drawer.searchBarSurface
 import jp.miyavi.android.genericlauncher.feature.widgets.minSpanFor
 import jp.miyavi.android.genericlauncher.launcherApp
 import kotlinx.coroutines.CancellationException
+import androidx.compose.animation.core.Animatable
+import jp.miyavi.android.genericlauncher.core.designsystem.WIDGET_LAUNCH_WINDOW_MS
+import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_SETTLE_MS
+import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_WIDGET_PULL
+import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_WIDGET_SCALE
+import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_DEPTH_FADE
+import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_DEPTH_SCALE
+import jp.miyavi.android.genericlauncher.core.designsystem.LargeMotionScheme
+import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.DisposableEffect
+import android.os.SystemClock
 import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPrompt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -135,7 +152,7 @@ import kotlin.math.roundToInt
 
 /** ホームから頼む、Activity でしかできない操作。 */
 interface LauncherActions {
-    fun launchApp(entry: AppEntry, bounds: Rect)
+    fun launchApp(entry: AppEntry, bounds: Rect, icon: ImageBitmap? = null)
     fun startShortcut(packageName: String, id: String, bounds: Rect): Boolean
     fun openAppInfo(entry: AppEntry, bounds: Rect)
     fun uninstall(packageName: String)
@@ -304,9 +321,60 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         if (withMenu) menu = MenuRequest.Item(item, entry, origin, bounds)
     }
 
+    // アプリを開くときのホームの奥行き（0 = いつも、1 = 奥へ下がりきった）と、手前へ迫るウィジェット
+    val launchDepth = remember { Animatable(0f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var launchingWidget by remember { mutableStateOf<Long?>(null) }
+    var widgetTapAt by remember { mutableLongStateOf(0L) }
+    var widgetTapId by remember { mutableStateOf<Long?>(null) }
+    fun recede() {
+        if (removed) return
+        scope.launch {
+            launchDepth.animateTo(1f, LargeMotionScheme.defaultSpatialSpec())
+        }
+        // アプリが開かなかったとき（拒まれた・すでに前にある）はホームを戻す
+        scope.launch {
+            delay(LAUNCH_SETTLE_MS)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                launchingWidget = null
+                launchDepth.animateTo(0f, LargeMotionScheme.defaultSpatialSpec())
+            }
+        }
+    }
+    // 戻ってきたら、奥から元の大きさへ（Pixel と同じくホームが手前へ戻る）
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    // ウィジェットを押した直後にホームが隠れた: ウィジェットからアプリが開いた
+                    if (widgetTapId != null && SystemClock.uptimeMillis() - widgetTapAt < WIDGET_LAUNCH_WINDOW_MS && launchDepth.value == 0f) {
+                        launchingWidget = widgetTapId
+                        recede()
+                    }
+                    widgetTapId = null
+                }
+                Lifecycle.Event.ON_RESUME -> if (launchDepth.value > 0f || launchDepth.targetValue > 0f) {
+                    scope.launch {
+                        if (removed) launchDepth.snapTo(0f) else launchDepth.animateTo(0f, LargeMotionScheme.defaultSpatialSpec())
+                        launchingWidget = null
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun launchEntry(entry: AppEntry, bounds: Rect) {
+        val icon = context.launcherApp.icons.peek(appIconKey(entry), iconSpec)
+        recede()
+        actions.launchApp(entry, bounds, icon)
+    }
+
     fun launchLeaf(item: HomeItem, bounds: Rect) {
         when (item) {
-            is AppItem -> state.app(item.app)?.let { actions.launchApp(it, bounds) }
+            is AppItem -> state.app(item.app)?.let { launchEntry(it, bounds) }
             is ShortcutItem -> {
                 if (!actions.startShortcut(item.packageName, item.shortcutId, bounds)) {
                     Toast.makeText(context, R.string.shortcut_disabled, Toast.LENGTH_SHORT).show()
@@ -390,8 +458,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     .graphicsLayer {
                         val p = drawer.progress.value
                         // 一覧の面は色を塗らないので、ホームは消えきる（二重に見せない）
-                        alpha = 1f - p
-                        val scale = 1f - (1f - HOME_DEPTH_SCALE) * p
+                        val l = launchDepth.value
+                        alpha = (1f - p) * (1f - LAUNCH_DEPTH_FADE * l)
+                        val scale = (1f - (1f - HOME_DEPTH_SCALE) * p) * (1f - (1f - LAUNCH_DEPTH_SCALE) * l)
                         scaleX = scale
                         scaleY = scale
                     }
@@ -460,6 +529,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                         val entry = (item as? AppItem)?.let { state.app(it.app) }
                                         startItemDrag(item, entry, DragOrigin.Page(index, item.cell), bounds, pointer, withMenu = item !is FolderItem)
                                     },
+                                    onWidgetTap = { widgetTapId = item.id; widgetTapAt = SystemClock.uptimeMillis() },
+                                    launching = { if (launchingWidget == item.id) launchDepth.value else 0f },
                                     onWidgetLongPress = { bounds, pointer ->
                                         haptics.grab()
                                         drag.start(item, DragOrigin.Page(index, item.cell), bounds, pointer) { dismissMenu() }
@@ -517,7 +588,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     drawer = drawer,
                     iconSpec = iconSpec,
                     flingPx = flingPx,
-                    onLaunch = { entry, bounds -> actions.launchApp(entry, bounds) },
+                    onLaunch = { entry, bounds -> launchEntry(entry, bounds) },
                     onLongPress = { entry, bounds, pointer ->
                         val item = viewModel.newLeafFromApp(entry, layoutRef.value.nextId)
                         // アプリ一覧の長押しはドラッグだけ（メニューを出さない。マスター指定 2026-12-18）
@@ -651,12 +722,33 @@ private fun HomeItemView(
     onTap: (Rect) -> Unit,
     onLongPress: (Rect, Offset) -> Unit,
     onWidgetLongPress: (Rect, Offset) -> Unit = { _, _ -> },
+    onWidgetTap: () -> Unit = {},
+    /** アプリを開くとき、このウィジェットが手前へ迫る割合（0〜1）。毎フレームの値なのでラムダ。 */
+    launching: () -> Float = { 0f },
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var pressed by remember { mutableStateOf(false) }
     if (item is WidgetItem) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }) {
-            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, translucent = state.settings.widgetTranslucent, opacityPercent = state.settings.widgetOpacity, onLongPress = onWidgetLongPress)
+        val screen = LocalWindowInfo.current.containerSize
+        var widgetBounds by remember { mutableStateOf(Rect.Zero) }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { widgetBounds = it.boundsInRoot() }
+                .graphicsLayer {
+                    alpha = if (hidden) 0f else 1f
+                    // 押したウィジェットは、ホームが奥へ下がる中で手前へ迫り、画面の真ん中へ寄る（アプリの画面へ変わっていく）
+                    val l = launching()
+                    if (l > 0f) {
+                        val s = 1f + (LAUNCH_WIDGET_SCALE / LAUNCH_DEPTH_SCALE - 1f) * l
+                        scaleX = s
+                        scaleY = s
+                        translationX = (screen.width / 2f - widgetBounds.center.x) * LAUNCH_WIDGET_PULL * l
+                        translationY = (screen.height / 2f - widgetBounds.center.y) * LAUNCH_WIDGET_PULL * l
+                    }
+                },
+        ) {
+            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, translucent = state.settings.widgetTranslucent, opacityPercent = state.settings.widgetOpacity, onLongPress = onWidgetLongPress, onTap = onWidgetTap)
         }
         return
     }

@@ -53,6 +53,8 @@ fun WidgetFrame(
     opacityPercent: Int,
     onLongPress: (rootBounds: androidx.compose.ui.geometry.Rect, pointerInRoot: Offset) -> Unit,
     modifier: Modifier = Modifier,
+    /** 押した（長押しでない）。アプリを開く動きに使う。 */
+    onTap: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val host = context.launcherApp.widgets
@@ -87,6 +89,7 @@ fun WidgetFrame(
                     hv.translucentAlpha = (opacityPercent * 255 + 50) / 100
                     hv.translucent = translucent
                     hv.onLongPress = { x, y -> onLongPress(bounds, Offset(bounds.left + x, bounds.top + y)) }
+                    hv.onTap = onTap
                     val w = (widthDp - Spacing.xs * 2).value
                     val h = (heightDp - Spacing.xs * 2).value
                     hv.setSizeIfChanged(SizeF(w, h))

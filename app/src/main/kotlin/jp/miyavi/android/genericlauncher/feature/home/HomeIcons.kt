@@ -78,7 +78,7 @@ fun rememberAppIcon(entry: AppEntry?, spec: IconSpec): ImageBitmap? {
     val context = LocalContext.current
     val cache = context.launcherApp.icons
     val dpi = context.resources.displayMetrics.densityDpi
-    val key = entry?.let { "${it.componentKey()}@${it.versionStamp}" }
+    val key = entry?.let(::appIconKey)
     val image by produceState(initialValue = key?.let { cache.peek(it, spec) }, key, spec) {
         if (key != null && entry != null) value = cache.get(key, spec) { entry.info.getIcon(dpi) }
     }
@@ -215,3 +215,6 @@ fun LeafImage(leaf: LeafItem, state: HomeUiState, spec: IconSpec, size: Dp) {
 
 /** 設定から、その面の名前の見た目の要否。 */
 fun LauncherSettings.homeAppearance() = home
+
+/** アプリのアイコンの絵のキャッシュの鍵（版が変われば変わる）。 */
+fun appIconKey(entry: AppEntry): String = "${entry.componentKey()}@${entry.versionStamp}"

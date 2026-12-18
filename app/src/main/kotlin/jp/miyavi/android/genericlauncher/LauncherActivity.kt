@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -110,8 +111,19 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
 
     // ---- LauncherActions ----
 
-    private fun options(bounds: androidx.compose.ui.geometry.Rect): Bundle? {
+    /**
+     * アプリを開く動き。アイコンの絵があれば、その絵が押した所から画面いっぱいへ広がりながらアプリに変わる
+     * （ActivityOptions.makeThumbnailScaleUpAnimation。公開の API で Pixel の「アイコンが窓に変わる」に一番近い）。
+     * 絵が無ければ、アプリの窓が押した所から広がる。
+     */
+    private fun options(bounds: androidx.compose.ui.geometry.Rect, icon: androidx.compose.ui.graphics.ImageBitmap? = null): Bundle? {
         if (bounds.isEmpty) return null
+        val w = bounds.width.toInt().coerceAtLeast(1)
+        val h = bounds.height.toInt().coerceAtLeast(1)
+        if (icon != null) {
+            val thumb = android.graphics.Bitmap.createScaledBitmap(icon.asAndroidBitmap(), w, h, true)
+            return ActivityOptions.makeThumbnailScaleUpAnimation(window.decorView, thumb, bounds.left.toInt(), bounds.top.toInt()).toBundle()
+        }
         return ActivityOptions.makeScaleUpAnimation(
             window.decorView,
             bounds.left.toInt(), bounds.top.toInt(), bounds.width.toInt(), bounds.height.toInt(),
@@ -121,8 +133,8 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     private fun androidx.compose.ui.geometry.Rect.toAndroid(): Rect? =
         if (isEmpty) null else Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
 
-    override fun launchApp(entry: AppEntry, bounds: androidx.compose.ui.geometry.Rect) {
-        runCatching { launcherApp.apps.launch(entry, bounds.toAndroid(), options(bounds)) }
+    override fun launchApp(entry: AppEntry, bounds: androidx.compose.ui.geometry.Rect, icon: androidx.compose.ui.graphics.ImageBitmap?) {
+        runCatching { launcherApp.apps.launch(entry, bounds.toAndroid(), options(bounds, icon)) }
     }
 
     override fun startShortcut(packageName: String, id: String, bounds: androidx.compose.ui.geometry.Rect): Boolean =
