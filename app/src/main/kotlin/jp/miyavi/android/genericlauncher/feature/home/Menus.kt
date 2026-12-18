@@ -86,7 +86,7 @@ fun GlassMenu(
     visible: MutableTransitionState<Boolean>,
     onDismiss: () -> Unit,
     actions: List<MenuAction>,
-    /** 操作の面の下に、左から並べる丸いボタン（印だけ。マスター指定 2026-12-18）。 */
+    /** メニューの一番下に、左から並べる丸いボタン（印だけ。マスター指定 2026-12-18）。 */
     quickActions: List<MenuAction> = emptyList(),
     shortcuts: List<ShortcutInfo> = emptyList(),
     shortcutSpec: IconSpec? = null,
@@ -110,6 +110,8 @@ fun GlassMenu(
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     val actionCard: @Composable () -> Unit = {
                         if (actions.isNotEmpty()) MenuCard(shape) { actions.forEach { ActionRow(it) } }
+                    }
+                    val quickRow: @Composable () -> Unit = {
                         if (quickActions.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) { quickActions.forEach { QuickButton(it) } }
                         }
@@ -122,6 +124,8 @@ fun GlassMenu(
                     // ショートカットの面をアイコンの近くに（上に出すときは下、下に出すときは上）
                     Column(Modifier.width(MENU_WIDTH), verticalArrangement = Arrangement.spacedBy(MENU_CARD_GAP)) {
                         if (above) { actionCard(); shortcutCard() } else { shortcutCard(); actionCard() }
+                        // 丸いボタンは、どちらに出すときもメニューの一番下（ショートカットの下。マスター指定 2026-12-18）
+                        quickRow()
                     }
                 }
             }

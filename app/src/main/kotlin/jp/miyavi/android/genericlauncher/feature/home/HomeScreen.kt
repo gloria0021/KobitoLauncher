@@ -1044,7 +1044,7 @@ private fun MenuOverlay(
             val shortcuts by produceState(emptyList<android.content.pm.ShortcutInfo>(), entry) {
                 if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
             }
-            // アプリの長押し: 面の行はアプリ情報だけ。バブルとランチャーの設定は、その下に左から並ぶ丸いボタン（マスター指定 2026-12-18）。
+            // アプリの長押し: 面の行はアプリ情報だけ。バブルとランチャーの設定は、メニューの一番下（ショートカットの下）に左から並ぶ丸いボタン（マスター指定 2026-12-18）。
             // ホームから外すのは上端の × へドラッグ、隠すのはアプリ一覧の置き場から、壁紙はホームの何も無い所の長押しから
             val list = buildList {
                 if (entry != null) add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
