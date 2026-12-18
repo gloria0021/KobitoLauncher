@@ -118,20 +118,71 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         val custom = customTypeface
         if (custom == null && !force) return
         walkText(this) { tv ->
-            val applied = tv.getTag(TAG_FONT_APPLIED)
-            if (!force && applied === custom) return@walkText
             val original = tv.getTag(TAG_ORIGINAL_TYPEFACE) as? android.graphics.Typeface
                 ?: (tv.typeface ?: android.graphics.Typeface.DEFAULT).also { tv.setTag(TAG_ORIGINAL_TYPEFACE, it) }
+            val applied = tv.getTag(TAG_FONT_APPLIED)
             if (custom == null) {
-                if (applied != null) tv.typeface = original
+                if (applied != null) {
+                    tv.typeface = original
+                    // 文字に重ねたフォントの指定を外す
+                    (tv.text as? android.text.Spanned)?.let { text ->
+                        if (text.getSpans(0, text.length, FontMark::class.java).isNotEmpty()) tv.text = withoutFontMarks(text)
+                    }
+                }
                 tv.setTag(TAG_FONT_APPLIED, null)
-            } else {
-                // 元の太さと斜体を保つ（見出しの太字などはそのまま）
-                tv.typeface = android.graphics.Typeface.create(custom, original.weight.coerceIn(1, 1000), original.isItalic)
-                tv.setTag(TAG_FONT_APPLIED, custom)
+                return@walkText
             }
+            val text = tv.text
+            val spanned = text as? android.text.Spanned
+            val marked = spanned != null && spanned.getSpans(0, spanned.length, FontMark::class.java).isNotEmpty()
+            if (!force && applied === custom && (spanned == null || marked || !hasFontSpans(spanned))) return@walkText
+            // 元の太さと斜体を保つ（見出しの太字などはそのまま）
+            tv.typeface = android.graphics.Typeface.create(custom, original.weight.coerceIn(1, 1000), original.isItalic)
+            tv.setTag(TAG_FONT_APPLIED, custom)
+            // Glance などは文字の中に太さ・フォントの指定（TextAppearanceSpan・TypefaceSpan）を持ち、部品のフォントを上書きする。
+            // その上から、同じ太さのフォントの指定を重ねる（後から足した指定が勝つ）
+            if (spanned != null && hasFontSpans(spanned)) tv.text = withFont(withoutFontMarks(spanned), custom)
         }
     }
+
+    private fun hasFontSpans(text: android.text.Spanned): Boolean =
+        text.getSpans(0, text.length, android.text.style.TextAppearanceSpan::class.java).isNotEmpty() ||
+            text.getSpans(0, text.length, android.text.style.TypefaceSpan::class.java).any { it !is FontMark } ||
+            text.getSpans(0, text.length, android.text.style.StyleSpan::class.java).isNotEmpty()
+
+    private fun withFont(text: android.text.Spanned, custom: android.graphics.Typeface): CharSequence {
+        val out = android.text.SpannableString(text)
+        fun mark(start: Int, end: Int, weight: Int, italic: Boolean) {
+            if (start >= end) return
+            out.setSpan(FontMark(android.graphics.Typeface.create(custom, weight.coerceIn(1, 1000), italic)), start, end, android.text.Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+        }
+        for (span in text.getSpans(0, text.length, android.text.style.TextAppearanceSpan::class.java)) {
+            val bold = span.textStyle and android.graphics.Typeface.BOLD != 0
+            val weight = if (span.textFontWeight > 0) span.textFontWeight else if (bold) BOLD_WEIGHT else NORMAL_WEIGHT
+            mark(text.getSpanStart(span), text.getSpanEnd(span), weight, span.textStyle and android.graphics.Typeface.ITALIC != 0)
+        }
+        for (span in text.getSpans(0, text.length, android.text.style.StyleSpan::class.java)) {
+            val bold = span.style and android.graphics.Typeface.BOLD != 0
+            val weight = if (span.fontWeightAdjustment != 0) NORMAL_WEIGHT + span.fontWeightAdjustment else if (bold) BOLD_WEIGHT else NORMAL_WEIGHT
+            mark(text.getSpanStart(span), text.getSpanEnd(span), weight, span.style and android.graphics.Typeface.ITALIC != 0)
+        }
+        for (span in text.getSpans(0, text.length, android.text.style.TypefaceSpan::class.java)) {
+            if (span is FontMark) continue
+            mark(text.getSpanStart(span), text.getSpanEnd(span), span.typeface?.weight ?: NORMAL_WEIGHT, span.typeface?.isItalic == true)
+        }
+        return out
+    }
+
+    private fun withoutFontMarks(text: android.text.Spanned): android.text.Spanned {
+        val marks = text.getSpans(0, text.length, FontMark::class.java)
+        if (marks.isEmpty()) return text
+        val out = android.text.SpannableString(text)
+        marks.forEach(out::removeSpan)
+        return out
+    }
+
+    /** こちらで重ねたフォントの指定（見分けるための印）。 */
+    private class FontMark(typeface: android.graphics.Typeface) : android.text.style.TypefaceSpan(typeface)
 
     private fun walkText(view: android.view.View, block: (android.widget.TextView) -> Unit) {
         if (view is android.widget.TextView) block(view)
@@ -239,6 +290,8 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         /** 元のフォントと、当てたフォントを覚えておくタグ。 */
         val TAG_ORIGINAL_TYPEFACE = jp.miyavi.android.genericlauncher.R.id.widget_original_typeface
         val TAG_FONT_APPLIED = jp.miyavi.android.genericlauncher.R.id.widget_font_applied
+        const val NORMAL_WEIGHT = 400
+        const val BOLD_WEIGHT = 700
     }
     private var downX = 0f
     private var downY = 0f
