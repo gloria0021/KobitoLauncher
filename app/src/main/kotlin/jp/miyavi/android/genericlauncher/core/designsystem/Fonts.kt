@@ -21,12 +21,34 @@ val GoogleFontProvider = GoogleFont.Provider(
     certificates = R.array.com_google_android_gms_fonts_certs,
 )
 
-/** 選べるフォント（日本語が読めるものを先に。英字だけのフォントは、日本語の文字は端末のフォントで描かれる）。 */
-data class FontChoice(val name: String, val japanese: Boolean)
+/**
+ * 選べるフォント（日本語が読めるものを先に。英字だけのフォントは、日本語の文字は端末のフォントで描かれる）。
+ * [builtin] は APK に入れたフォント（取得に頼らず必ず使える）。
+ */
+data class FontChoice(val name: String, val japanese: Boolean, val builtin: Boolean = false)
+
+/**
+ * APK に入れたフォント（マスター指定 2026-12-18。LINE Seed JP は Google Fonts にあるが、端末の取得元から取れなかった）。
+ * ライセンスは assets/licenses/line-seed-jp-OFL.md（SIL OFL 1.1）。
+ */
+val BuiltinFonts: Map<String, FontFamily> = mapOf(
+    "LINE Seed JP" to FontFamily(
+        androidx.compose.ui.text.font.Font(R.font.line_seed_jp_regular, FontWeight.Normal),
+        androidx.compose.ui.text.font.Font(R.font.line_seed_jp_regular, FontWeight.Medium),
+        androidx.compose.ui.text.font.Font(R.font.line_seed_jp_bold, FontWeight.SemiBold),
+        androidx.compose.ui.text.font.Font(R.font.line_seed_jp_bold, FontWeight.Bold),
+    ),
+)
+
+/** 名前のフォント。内蔵のフォントならそれ、ほかは Google Fonts から取る。 */
+fun fontFamilyFor(name: String): FontFamily = BuiltinFonts[name] ?: googleFontFamily(name)
+
+/** 取得のときの問い合わせ（Compose の Google Fonts と同じ書き方。状態の確かめにも使う）。 */
+fun googleFontQuery(name: String): String = "name=$name&weight=400&italic=0&besteffort=true"
 
 val FontCatalog: List<FontChoice> = listOf(
     // 日本語（Google Fonts の日本語のフォント全部。よく使う読みやすいものを先に、あとは名前の順。2026-12-18 時点）
-    "LINE Seed JP", "Noto Sans JP", "M PLUS Rounded 1c", "Zen Maru Gothic", "Zen Kaku Gothic New", "BIZ UDPGothic",
+    "Noto Sans JP", "M PLUS Rounded 1c", "Zen Maru Gothic", "Zen Kaku Gothic New", "BIZ UDPGothic",
     "IBM Plex Sans JP", "M PLUS 2", "Murecho", "Kiwi Maru", "Klee One", "Noto Serif JP", "Shippori Mincho",
     "Aoboshi One", "BIZ UDGothic", "BIZ UDMincho", "BIZ UDPMincho", "Cherry Bomb One", "Chokokutai", "Darumadrop One",
     "Dela Gothic One", "DotGothic16", "Hachi Maru Pop", "Hina Mincho", "Kaisei Decol", "Kaisei HarunoUmi",
@@ -37,7 +59,7 @@ val FontCatalog: List<FontChoice> = listOf(
     "WDXL Lubrifont JP N", "Yomogi", "Yuji Boku", "Yuji Hentaigana Akari", "Yuji Hentaigana Akebono", "Yuji Mai",
     "Yuji Syuku", "Yusei Magic", "Zen Antique", "Zen Antique Soft", "Zen Kaku Gothic Antique", "Zen Kurenaido",
     "Zen Old Mincho",
-).map { FontChoice(it, japanese = true) } + listOf(
+).map { FontChoice(it, japanese = true) }.let { listOf(FontChoice("LINE Seed JP", japanese = true, builtin = true)) + it } + listOf(
     // 英字だけ
     "Roboto", "Roboto Flex", "Inter", "Figtree", "Outfit", "Manrope", "Plus Jakarta Sans", "DM Sans", "Lexend", "Rubik",
     "Nunito", "Quicksand", "Poppins", "Montserrat", "Space Grotesk", "Work Sans", "Lato", "Open Sans", "Noto Sans",

@@ -70,12 +70,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.focus.FocusRequester
 import jp.miyavi.android.genericlauncher.core.designsystem.FontCatalog
-import jp.miyavi.android.genericlauncher.core.designsystem.googleFontFamily
+import jp.miyavi.android.genericlauncher.core.designsystem.fontFamilyFor
+import jp.miyavi.android.genericlauncher.core.designsystem.FontAvailability
+import jp.miyavi.android.genericlauncher.core.designsystem.FontStatus
 import jp.miyavi.android.genericlauncher.feature.drawer.SearchField
 import androidx.compose.ui.graphics.Color
 import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperLook
@@ -520,7 +523,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             FontRow(null, stringResource(R.string.font_device), japanese = true, selected = s.fontFamily == null) { commit(s.copy(fontFamily = null)) }
                         }
                         items(matches, key = { "font:" + it.name }) { choice ->
-                            FontRow(choice.name, choice.name, choice.japanese, selected = s.fontFamily == choice.name) { commit(s.copy(fontFamily = choice.name)) }
+                            FontRow(choice.name, choice.name, choice.japanese, selected = s.fontFamily == choice.name, builtin = choice.builtin) { commit(s.copy(fontFamily = choice.name)) }
                         }
                         // 一覧に無い名前でも、Google Fonts の名前どおりなら使える
                         if (q.isNotEmpty() && FontCatalog.none { it.name.equals(q, ignoreCase = true) }) {
@@ -975,10 +978,19 @@ private const val LOCKED_ALPHA = 0.38f
  * 英字だけのフォントは、その旨を添える（日本語は端末のフォントで描かれる）。
  */
 @Composable
-private fun FontRow(name: String?, title: String, japanese: Boolean, selected: Boolean, unknown: Boolean = false, onClick: () -> Unit) {
+private fun FontRow(name: String?, title: String, japanese: Boolean, selected: Boolean, unknown: Boolean = false, builtin: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    val family = remember(name) { name?.let { googleFontFamily(it) } ?: FontFamily.Default }
+    val family = remember(name) { name?.let { fontFamilyFor(it) } ?: FontFamily.Default }
+    // 使えるかを取得元に問い合わせる（見えている行だけ）。使えないフォントは薄くして選べなくする
+    val context = LocalContext.current
+    val status by produceState(name?.let { FontAvailability.peek(it) } ?: FontStatus.Builtin, name) {
+        if (name != null && value != FontStatus.Builtin && value != FontStatus.Available) {
+            value = FontStatus.Checking
+            value = FontAvailability.check(context, name)
+        }
+    }
+    val usable = status != FontStatus.NotFound
     val container by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, motion.defaultEffectsSpec(), label = "fontRowContainer")
     val corner by animateDpAsState(if (selected) GROUP_OUTER else FONT_ROW_CORNER, motion.fastSpatialSpec(), label = "fontRowCorner")
     Row(
@@ -987,7 +999,8 @@ private fun FontRow(name: String?, title: String, japanese: Boolean, selected: B
             .fillMaxWidth()
             .clip(RoundedCornerShape(corner))
             .background(container)
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .graphicsLayer { alpha = if (usable) 1f else LOCKED_ALPHA }
+            .selectable(selected = selected, enabled = usable, onClick = onClick, role = Role.RadioButton)
             .heightIn(min = 72.dp)
             .padding(horizontal = Spacing.l, vertical = Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
@@ -1003,6 +1016,7 @@ private fun FontRow(name: String?, title: String, japanese: Boolean, selected: B
             )
             if (!japanese && !unknown) Text(stringResource(R.string.font_latin_only), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
+        if (name != null) FontStatusChip(if (builtin) FontStatus.Builtin else status)
         if (selected) {
             Box(Modifier.size(28.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
@@ -1010,6 +1024,35 @@ private fun FontRow(name: String?, title: String, japanese: Boolean, selected: B
         }
     }
 }
+
+/**
+ * フォントの状態の小さな札。内蔵・使える（取れた）は落ち着いた色、問い合わせ中は進む印、使えないは error の色と × の形で示す
+ * （色が無くても形と文字で分かる。AGENTS.md 2.2）。
+ */
+@Composable
+private fun FontStatusChip(status: FontStatus) {
+    val colors = MaterialTheme.colorScheme
+    when (status) {
+        FontStatus.Checking -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onSurfaceVariant)
+        else -> {
+            val (label, container, content, icon) = when (status) {
+                FontStatus.Builtin -> FontChip(R.string.font_status_builtin, colors.tertiaryContainer, colors.onTertiaryContainer, R.drawable.ic_huge_check)
+                FontStatus.Available -> FontChip(R.string.font_status_available, colors.surfaceContainerHighest, colors.onSurfaceVariant, R.drawable.ic_huge_check)
+                FontStatus.NotFound -> FontChip(R.string.font_status_not_found, colors.errorContainer, colors.onErrorContainer, R.drawable.ic_huge_close)
+                else -> FontChip(R.string.font_status_unavailable, colors.secondaryContainer, colors.onSecondaryContainer, R.drawable.ic_huge_info)
+            }
+            Row(
+                Modifier.clip(CircleShape).background(container).padding(horizontal = Spacing.s, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(12.dp))
+                Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = content, modifier = Modifier.padding(start = 2.dp))
+            }
+        }
+    }
+}
+
+private data class FontChip(val label: Int, val container: androidx.compose.ui.graphics.Color, val content: androidx.compose.ui.graphics.Color, val icon: Int)
 
 /** 選んでいないフォントの行の角。 */
 private val FONT_ROW_CORNER = 12.dp

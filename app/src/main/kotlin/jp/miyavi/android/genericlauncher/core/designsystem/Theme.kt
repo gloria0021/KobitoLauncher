@@ -54,7 +54,7 @@ fun LauncherTheme(
     val dark = isSystemInDarkTheme()
     val scheme = colorSchemeFor(theme, customSeedArgb, dark)
     val base = MaterialTheme.typography
-    val typography = remember(fontFamily, base) { if (fontFamily == null) base else base.withFamily(googleFontFamily(fontFamily)) }
+    val typography = remember(fontFamily, base) { if (fontFamily == null) base else base.withFamily(fontFamilyFor(fontFamily)) }
     // 通知ドットの色: ダイナミック・カスタムはテーマの色（primary）、標準は赤（error）（マスター指定 2026-12-18）
     val badge = when (theme) {
         ColorTheme.Standard -> BadgeColors(scheme.error, scheme.onError)
