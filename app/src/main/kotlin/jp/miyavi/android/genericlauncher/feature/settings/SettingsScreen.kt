@@ -469,6 +469,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+                    // 選んだフォントをウィジェットの文字にも当てる（崩れるウィジェットもあるので既定オフ。フォントが端末のままなら触れない）
+                    item {
+                        Gated(s.fontFamily == null, onLockedTap = { page = SettingsPage.Fonts }) {
+                            SwitchRow(
+                                stringResource(R.string.widget_custom_font),
+                                if (s.fontFamily == null) stringResource(R.string.widget_custom_font_none) else stringResource(R.string.widget_custom_font_summary, s.fontFamily),
+                                s.widgetCustomFont && s.fontFamily != null,
+                            ) { commit(s.copy(widgetCustomFont = it)) }
+                        }
+                    }
 
                     section(R.string.section_wallpaper)
                     // 壁紙を選ぶ場所はここ 1 つ（マスター指定 2026-12-18）。ランチャーで選んだ壁紙だけ透過効果が壁紙まで届く（案 A）。

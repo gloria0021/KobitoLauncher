@@ -188,4 +188,7 @@
     <string name="font_sample_latin">The quick brown fox 0123</string>
     <string name="font_latin_only">英字のみ（日本語は端末のフォント）</string>
     <string name="font_try_name">「%1$s」を使う</string>
+    <string name="widget_custom_font">カスタムフォントを適用</string>
+    <string name="widget_custom_font_summary">ウィジェットの文字も %1$s にします。文字を絵で描くウィジェットには効かず、はみ出すこともあります</string>
+    <string name="widget_custom_font_none">見た目でフォントを選ぶと使えます</string>
 </resources>

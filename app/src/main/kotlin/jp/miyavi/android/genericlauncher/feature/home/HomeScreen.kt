@@ -799,7 +799,8 @@ private fun HomeItemView(
                     }
                 },
         ) {
-            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, translucent = state.settings.widgetTranslucent, opacityPercent = state.settings.widgetOpacity, onLongPress = onWidgetLongPress, onTap = onWidgetTap)
+            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, translucent = state.settings.widgetTranslucent, opacityPercent = state.settings.widgetOpacity, onLongPress = onWidgetLongPress, onTap = onWidgetTap,
+                fontName = state.settings.fontFamily?.takeIf { state.settings.widgetCustomFont })
         }
         return
     }

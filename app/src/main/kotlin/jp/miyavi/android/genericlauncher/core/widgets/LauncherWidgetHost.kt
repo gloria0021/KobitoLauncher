@@ -86,14 +86,66 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
             applyTranslucency()
         }
 
+    /**
+     * 「カスタムフォントを適用」（マスター指定 2026-12-18）。ウィジェットの中の文字の部品（TextView）のフォントだけを差し替える。
+     * 太さ・斜体はウィジェットが決めたまま残す。null なら元のフォントに戻す。文字を絵で描くウィジェットには効かない。
+     */
+    var customTypeface: android.graphics.Typeface? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            applyFont(force = true)
+        }
+
+    /** 中身が組み直された・スクロールで行が足されたときに、新しい文字の部品へ当てる。 */
+    private val fontObserver = android.view.ViewTreeObserver.OnGlobalLayoutListener { applyFont(force = false) }
+    private val scrollObserver = android.view.ViewTreeObserver.OnScrollChangedListener { applyFont(force = false) }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnGlobalLayoutListener(fontObserver)
+        viewTreeObserver.addOnScrollChangedListener(scrollObserver)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnGlobalLayoutListener(fontObserver)
+        viewTreeObserver.removeOnScrollChangedListener(scrollObserver)
+        super.onDetachedFromWindow()
+    }
+
+    /** [force] でなければ、まだ当てていない部品だけ（毎回全部を当て直さない）。 */
+    private fun applyFont(force: Boolean) {
+        val custom = customTypeface
+        if (custom == null && !force) return
+        walkText(this) { tv ->
+            val applied = tv.getTag(TAG_FONT_APPLIED)
+            if (!force && applied === custom) return@walkText
+            val original = tv.getTag(TAG_ORIGINAL_TYPEFACE) as? android.graphics.Typeface
+                ?: (tv.typeface ?: android.graphics.Typeface.DEFAULT).also { tv.setTag(TAG_ORIGINAL_TYPEFACE, it) }
+            if (custom == null) {
+                if (applied != null) tv.typeface = original
+                tv.setTag(TAG_FONT_APPLIED, null)
+            } else {
+                // 元の太さと斜体を保つ（見出しの太字などはそのまま）
+                tv.typeface = android.graphics.Typeface.create(custom, original.weight, original.isItalic)
+                tv.setTag(TAG_FONT_APPLIED, custom)
+            }
+        }
+    }
+
+    private fun walkText(view: android.view.View, block: (android.widget.TextView) -> Unit) {
+        if (view is android.widget.TextView) block(view)
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walkText(view.getChildAt(i), block)
+    }
+
     /** 背景の位置（このビューの中の px）。見つからなければ null。透過効果を背景とぴったり同じ所に敷くために使う。 */
     var onBackgroundBounds: ((android.graphics.RectF?) -> Unit)? = null
     private var reportedBounds: android.graphics.RectF? = null
 
     override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
         super.updateAppWidget(remoteViews)
-        // 中身が組み直されると背景の不透明度も元に戻るので、毎回かけ直す
-        post { applyTranslucency() }
+        // 中身が組み直されると背景の不透明度とフォントも元に戻るので、毎回かけ直す
+        post { applyTranslucency(); applyFont(force = false) }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -184,6 +236,9 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         const val DEFAULT_TRANSLUCENT_ALPHA = 128
         /** 元の不透明度を覚えておくタグ。 */
         val TAG_ORIGINAL_ALPHA = jp.miyavi.android.genericlauncher.R.id.widget_original_alpha
+        /** 元のフォントと、当てたフォントを覚えておくタグ。 */
+        val TAG_ORIGINAL_TYPEFACE = jp.miyavi.android.genericlauncher.R.id.widget_original_typeface
+        val TAG_FONT_APPLIED = jp.miyavi.android.genericlauncher.R.id.widget_font_applied
     }
     private var downX = 0f
     private var downY = 0f

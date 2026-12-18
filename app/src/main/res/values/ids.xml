@@ -2,4 +2,7 @@
 <resources>
     <!-- ウィジェットの背景の元の不透明度（LauncherAppWidgetHostView） -->
     <item name="widget_original_alpha" type="id" />
+    <!-- ウィジェットの文字の元のフォントと、当てたフォント（カスタムフォントを適用） -->
+    <item name="widget_original_typeface" type="id" />
+    <item name="widget_font_applied" type="id" />
 </resources>

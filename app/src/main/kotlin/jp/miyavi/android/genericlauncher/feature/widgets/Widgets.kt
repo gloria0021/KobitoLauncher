@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import jp.miyavi.android.genericlauncher.core.widgets.WidgetTypefaces
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,8 +57,14 @@ fun WidgetFrame(
     modifier: Modifier = Modifier,
     /** 押した（長押しでない）。アプリを開く動きに使う。 */
     onTap: () -> Unit = {},
+    /** 「カスタムフォントを適用」のときのフォント名（Google Fonts）。null なら元のフォント。 */
+    fontName: String? = null,
 ) {
     val context = LocalContext.current
+    // フォントは裏で取り、取れたら当てる（取れるまで・取れないときは元のフォント）
+    val typeface by produceState(fontName?.let { WidgetTypefaces.peek(it) }, fontName) {
+        value = fontName?.let { WidgetTypefaces.get(context, it) }
+    }
     val host = context.launcherApp.widgets
     val shape = widgetShape()
     var bounds = remember { androidx.compose.ui.geometry.Rect.Zero }
@@ -90,6 +98,7 @@ fun WidgetFrame(
                     hv.translucent = translucent
                     hv.onLongPress = { x, y -> onLongPress(bounds, Offset(bounds.left + x, bounds.top + y)) }
                     hv.onTap = onTap
+                    hv.customTypeface = typeface
                     val w = (widthDp - Spacing.xs * 2).value
                     val h = (heightDp - Spacing.xs * 2).value
                     hv.setSizeIfChanged(SizeF(w, h))
