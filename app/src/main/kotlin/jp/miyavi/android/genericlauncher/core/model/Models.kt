@@ -131,7 +131,7 @@ data class LauncherSettings(
     /** カスタムの種の色（ARGB）。まだ選んでいなければ null。 */
     val customSeedArgb: Int? = null,
     val glassKind: GlassKind = GlassKind.Glass,
-    /** 使っていない（種類ごとに固定。Glass.kt の fixedCommonStrength）。古い保存を読めるように残す。 */
+    /** 透過効果の強さ（0〜10）。全部の面（ドック・アプリ一覧を含む）で共通（マスター指定 2026-12-18）。 */
     val glassStrength: Int = 6,
     /**
      * 使っていない（種類ごとに固定。Glass.kt の fixedCommonOpacity）。古い保存を読めるように残す。

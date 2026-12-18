@@ -77,22 +77,17 @@ private val BLUR_RADIUS_MAX = 48.dp
 const val DRAWER_LABEL_SHADOW_BELOW = 0.5f
 
 /**
- * 共通の透過効果の強さと不透明度（種類ごとに固定。設定のスライダーは無い。マスター指定 2026-12-18）。
- * 不透明度はメニューの値で、ほかの面（検索欄・フォルダ・シート）は決めた比のまま一緒に決まる。
+ * 共通の面の不透明度（種類ごとに固定。マスター指定 2026-12-18）。メニューの値で、ほかの面（検索欄・フォルダ・シート）は決めた比のまま一緒に決まる。
+ * 強さは「見た目」の 1 つのスライダーで、ドック・アプリ一覧も含めて全部の面に効く。
  */
-fun fixedCommonStrength(kind: GlassKind): Int = when (kind) {
-    GlassKind.Glass -> 10
-    GlassKind.Blur -> 5
-}
-
 fun fixedCommonOpacity(kind: GlassKind): Int = when (kind) {
     GlassKind.Glass -> 30
     GlassKind.Blur -> 60
 }
 
-/** 共通の透過効果の環境（種類から、固定の強さと不透明度を入れる）。 */
-fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind): GlassEnvironment =
-    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = fixedCommonStrength(kind), commonOpacity = fixedCommonOpacity(kind))
+/** 共通の透過効果の環境（種類と、見た目の強さ。不透明度は種類ごとの固定）。 */
+fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind, strength: Int): GlassEnvironment =
+    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = strength, commonOpacity = fixedCommonOpacity(kind))
 
 /**
  * 面を描く環境。[real] が false（壁紙が使えない・省電力モード）のときは、どの面も代わりの面で描く。
@@ -107,7 +102,7 @@ data class GlassEnvironment(
     val commonOpacity: Int = LauncherSettings.DEFAULT_GLASS_OPACITY,
 )
 
-val LocalGlass = staticCompositionLocalOf { glassEnvironment(hazeState = null, real = false, kind = GlassKind.Glass) }
+val LocalGlass = staticCompositionLocalOf { glassEnvironment(hazeState = null, real = false, kind = GlassKind.Glass, strength = LauncherSettings().glassStrength) }
 
 /** 1 つの面の描き方。 */
 @Immutable
@@ -122,10 +117,11 @@ data class SurfaceSpec(
 fun SurfaceStyle.toSpec(): SurfaceSpec = SurfaceSpec(kind, strength, opacity / 100f)
 
 /**
- * 透過効果の種類は「見た目」の 1 つだけで決める（ドック・アプリ一覧も同じ。マスター指定 2026-12-18）。
- * 面ごとに持つのは強さ・角丸・不透明度だけ。保存に残る面ごとの種類は使わない。
+ * 透過効果の種類と強さは「見た目」の 1 つだけで決める（ドック・アプリ一覧も同じ。マスター指定 2026-12-18）。
+ * 面ごとに持つのは角丸・不透明度だけ。保存に残る面ごとの種類・強さは使わない。
  */
-fun SurfaceStyle.withKind(kind: GlassKind): SurfaceStyle = copy(
+fun SurfaceStyle.withCommon(kind: GlassKind, strength: Int): SurfaceStyle = copy(
+    strength = strength,
     kind = when (kind) {
         GlassKind.Glass -> SurfaceKind.Glass
         GlassKind.Blur -> SurfaceKind.Blur

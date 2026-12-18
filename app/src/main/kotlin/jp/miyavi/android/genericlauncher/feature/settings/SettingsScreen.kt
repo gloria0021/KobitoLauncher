@@ -122,7 +122,7 @@ import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPr
 import jp.miyavi.android.genericlauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
-import jp.miyavi.android.genericlauncher.core.designsystem.withKind
+import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
@@ -382,6 +382,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             s.glassKind,
                         ) { commit(s.copy(glassKind = it)); askBlur() }
                     }
+                    item { StepSlider(stringResource(R.string.glass_strength), s.glassStrength, LauncherSettings.STRENGTH, 1, { preview(s.copy(glassStrength = it)) }, { commit(); askBlur() }) }
                     // アイコンと名前の大きさ（ホーム・ドック・アプリ一覧で共通）
                     item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
                     item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
@@ -419,14 +420,13 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                     }
                     SettingsPage.Dock -> {
-                    previewHeader("dock") { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withKind(s.glassKind), isDock = true, iconSpec = iconSpec, apps = dockApps) }
+                    previewHeader("dock") { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withCommon(s.glassKind, s.glassStrength), isDock = true, iconSpec = iconSpec, apps = dockApps) }
                     surfaceControls(s.dockSurface, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
 
                     }
                     SettingsPage.Drawer -> {
-                    previewHeader("drawer") { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface.withKind(s.glassKind), isDock = false, iconSpec = iconSpec, apps = previewApps) }
-                    surfaceControls(s.drawerSurface, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) }, onBlurUsed = ::askBlur, showOpacity = false, showCorner = false)
+                    // アプリ一覧の透過効果は見た目の種類・強さに従い、角丸 48dp・不透明度 0% は固定なので、ここで調整する物は無い
 
                         item { Spacer(Modifier.height(Spacing.m)) }
                         item(key = "page:HiddenApps") {
@@ -528,9 +528,8 @@ private fun LazyListScope.surfaceControls(
     showOpacity: Boolean = true,
     showCorner: Boolean = true,
 ) {
-    // 種類（ガラス／ぼかし）は「見た目」の 1 つで決める。ここは強さ・角丸・不透明度だけ
+    // 種類（ガラス／ぼかし）と強さは「見た目」の 1 つで決める。ここは角丸・不透明度だけ
     item { Note(stringResource(R.string.glass_kind_from_look)) }
-    item { StepSlider(stringResource(R.string.glass_strength), style.strength, LauncherSettings.STRENGTH, 1, { onPreview(style.copy(strength = it)) }, { onCommit(style); onBlurUsed() }) }
     if (showCorner) item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
     if (showOpacity) item { StepSlider(stringResource(R.string.opacity), style.opacity, LauncherSettings.OPACITY, 5, { onPreview(style.copy(opacity = it)) }, { onCommit(style) }, suffix = "%") }
 }
@@ -550,7 +549,7 @@ private fun SurfacePreview(
     val image: ImageBitmap? = (wallpaper as? WallpaperState.Ready)?.bitmap
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = image != null && !powerSave, kind = settings.glassKind)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = image != null && !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -951,7 +950,7 @@ private fun LookPreview(wallpaper: WallpaperState, powerSave: Boolean, settings:
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
     val label = labelStyle(settings.home, shadow = true)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = image != null && !powerSave, kind = settings.glassKind)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = image != null && !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)

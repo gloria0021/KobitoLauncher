@@ -66,8 +66,8 @@
     <string name="section_default_home">既定のホーム</string>
     <string name="page_look_summary">テーマ・透過効果・アイコンと名前</string>
     <string name="page_home_summary">格子・検索欄・ウィジェット・壁紙</string>
-    <string name="page_dock_summary">透過効果・数</string>
-    <string name="page_drawer_summary">透過効果・非表示のアプリ</string>
+    <string name="page_dock_summary">角丸・不透明度・数</string>
+    <string name="page_drawer_summary">非表示のアプリ</string>
     <string name="page_gestures_summary">下へのスワイプ・ダブルタップ</string>
     <string name="page_hidden_summary">一覧から隠すアプリを選ぶ</string>
     <string name="hidden_none">隠しているアプリはありません</string>
@@ -75,7 +75,7 @@
     <string name="hidden_grid_summary">チェックしたアプリはアプリ一覧とホームから隠れます。押すだけで切り替わります。名前を頭から入れれば検索には出ます。</string>
 
     <string name="glass_kind">透過効果</string>
-    <string name="glass_kind_from_look">ガラスかぼかしかは「見た目」の透過効果に従います</string>
+    <string name="glass_kind_from_look">透過効果の種類と強さは「見た目」に従います</string>
     <string name="glass_kind_glass">ガラス</string>
     <string name="glass_kind_blur">ぼかし</string>
     <string name="glass_strength">強さ</string>
@@ -92,7 +92,7 @@
     <string name="icon_scale">アイコンの大きさ</string>
     <string name="label_scale">名前の大きさ</string>
     <string name="show_label">名前を表示</string>
-    <string name="show_search_pill">検索欄を表示</string>
+    <string name="show_search_pill">検索を表示</string>
     <string name="widget_translucent">ウィジェットに透過効果を適用する</string>
     <string name="widget_translucent_summary">ウィジェットの背景を薄くして、後ろに透過効果を見せます。文字やアイコンはそのままです</string>
     <string name="widget_opacity">ウィジェットの背景の不透明度</string>

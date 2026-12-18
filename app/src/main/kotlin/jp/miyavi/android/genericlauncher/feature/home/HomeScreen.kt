@@ -84,7 +84,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
-import jp.miyavi.android.genericlauncher.core.designsystem.withKind
+import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
@@ -307,7 +307,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind)
+    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.glassStrength)
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
     val dim = if (dark) WALLPAPER_DIM_DARK else 0f
@@ -834,7 +834,7 @@ private fun Dock(
             .padding(horizontal = Dimens.screenHorizontal)
             .fillMaxWidth()
             .height(height)
-            .glassSurface(s.dockSurface.withKind(s.glassKind).toSpec(), shape)
+            .glassSurface(s.dockSurface.withCommon(s.glassKind, s.glassStrength).toSpec(), shape)
             .onGloballyPositioned { onGeometry(it.boundsInRoot()) },
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -78,7 +78,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val depthWallpaper = combine(
         blurredWallpaper,
-        store.settings.map { it.drawerSurface.strength }.distinctUntilChanged(),
+        store.settings.map { it.glassStrength }.distinctUntilChanged(),
     ) { image, strength ->
         val density = application.resources.displayMetrics.density
         image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * density) }
