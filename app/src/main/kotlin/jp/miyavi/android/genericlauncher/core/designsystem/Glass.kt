@@ -40,16 +40,17 @@ import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
 // ぼかしは低い解像度で計算する（HazePerformanceMode.Performance。ぼけた絵は細部を持たないので見た目はほぼ同じ。AGENTS.md 2.8）。
 
 /**
- * 透かす元のキー。ランチャーの中身（ページ）の 1 層だけ。壁紙は絵を読まないので透かす元にできない
- * （窓の後ろとして OS がぼかす。WindowBlur.kt）。
+ * 透かす元のキー。壁紙とページの 2 層。壁紙の層は、ランチャーで選んだ壁紙を描けるときだけある（WallpaperSource）。
+ * 無いときは窓の後ろのシステムの壁紙が透け、OS がぼかす（WindowBlur.kt）。
  */
+const val HAZE_KEY_WALLPAPER = "wallpaper"
 const val HAZE_KEY_PAGE = "page"
 
 /**
- * 面が透かすもの。[All] はページの中身（アイコン・ウィジェット）をぼかして映す。
- * [None] は何も映さず色味だけ（ウィジェットの背景・アプリ一覧の検索欄。自分の上の物を映さない）。
+ * 面が透かすもの。[All] は壁紙とページ（アイコン・ウィジェット）。[WallpaperOnly] は壁紙だけ（検索欄・ウィジェットの背景。
+ * 自分の上の物や、文字とぶつかるアイコンを映さない）。壁紙の層が無いとき、[WallpaperOnly] は色味だけになる。
  */
-enum class GlassSource { All, None }
+enum class GlassSource { All, WallpaperOnly }
 
 /** 面の不透明度（0〜1）。ガラスとぼかしで別。 */
 data class SurfaceOpacity(val glass: Float, val blur: Float)
@@ -73,7 +74,7 @@ private const val TINT_ALPHA = 0.2f
 private const val ACHROMATIC_SATURATION = 0.08f
 
 /**
- * 面の下に壁紙が直接見える所を覆う色味の濃さ。壁紙は面の下でぼけない（絵を読まない）ので、
+ * 壁紙の層が無いとき（ランチャーで選んでいない壁紙）、面の下に直接見える壁紙を覆う色味の濃さ。壁紙は面の下でぼけないので、
  * 半分覆って文字とぶつからないようにする。ページの中身（アイコン）はその上にぼけて映る。
  */
 private const val WALLPAPER_VEIL = 0.5f
@@ -97,8 +98,8 @@ fun fixedCommonOpacity(kind: GlassKind): Int = when (kind) {
 }
 
 /** 共通の透過効果の環境（種類と、見た目の強さ。不透明度は種類ごとの固定）。 */
-fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind, strength: Int): GlassEnvironment =
-    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = strength, commonOpacity = fixedCommonOpacity(kind))
+fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind, strength: Int, wallpaper: Boolean = false): GlassEnvironment =
+    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = strength, commonOpacity = fixedCommonOpacity(kind), wallpaper = wallpaper)
 
 /**
  * 面を描く環境。[real] が false（省電力モード）のときは、どの面も代わりの面で描く。
@@ -111,6 +112,8 @@ data class GlassEnvironment(
     val commonStrength: Int,
     /** 共通の面の不透明度（%。LauncherSettings.glassOpacity）。 */
     val commonOpacity: Int = LauncherSettings.DEFAULT_GLASS_OPACITY,
+    /** 壁紙の層（HAZE_KEY_WALLPAPER）を描いているか。 */
+    val wallpaper: Boolean = false,
 )
 
 val LocalGlass = staticCompositionLocalOf { glassEnvironment(hazeState = null, real = false, kind = GlassKind.Glass, strength = LauncherSettings().glassStrength) }
@@ -140,9 +143,14 @@ fun SurfaceStyle.withCommon(kind: GlassKind, strength: Int): SurfaceStyle = copy
 )
 
 /**
- * アプリ一覧の面の不透明度。面は描かず、後ろの壁紙を OS のぼかしでぼかして見せる（スライダーは無い。マスター指定 2026-12-18）。
- * ホームは開く割合で消えきるので、一覧のアイコンと二重に見えない。名前には影を付ける。
+ * アプリ一覧のシート（壁紙の層があるときだけ描く。無いときは面を描かず、OS が後ろの壁紙をぼかす）。
+ * ガラスはぼかさないので、後ろのホームのアイコンがくっきり映って一覧のアイコンと二重に見える（マスター指摘 2026-12-18）。
+ * ガラスのときは壁紙だけを映し、ぼかしのときは壁紙のぼけ（WallpaperDepthLayer）があるので面では何もしない。
  */
+fun SurfaceStyle.toDrawerSpec(): SurfaceSpec =
+    toSpec().copy(opacity = DRAWER_OPACITY).let { if (kind == SurfaceKind.Glass) it.copy(source = GlassSource.WallpaperOnly) else it }
+
+/** アプリ一覧の面の不透明度。色味を塗らず、透過効果だけで見せる（スライダーは無い。マスター指定 2026-12-18）。名前には影を付ける。 */
 const val DRAWER_OPACITY = 0f
 
 /** アプリ一覧のシートの上の角丸（固定。スライダーは無い。マスター指定 2026-12-18）。 */
@@ -201,29 +209,34 @@ fun Modifier.glassSurface(spec: SurfaceSpec, shape: RoundedCornerShape): Modifie
         spec.kind == SurfaceKind.None -> this
         !env.real || state == null || spec.strength <= 0 ->
             this.clip(shape).background(tint.copy(alpha = FALLBACK_OPACITY), shape)
-        spec.source == GlassSource.None -> this.clip(shape).background(tint.copy(alpha = spec.opacity), shape)
-        spec.kind == SurfaceKind.Blur -> this.clip(shape).blurSurface(state, spec, tint, surface)
-        else -> this.refractSurface(state, spec, shape, tint, surface)
+        // 壁紙だけを映す面で、壁紙の層が無いときは色味だけ
+        spec.source == GlassSource.WallpaperOnly && !env.wallpaper -> this.clip(shape).background(tint.copy(alpha = spec.opacity), shape)
+        // 壁紙の層があれば、中身の無い所は壁紙が映る。無ければ面の下の壁紙を色味で半分覆う
+        spec.kind == SurfaceKind.Blur -> this.clip(shape).blurSurface(state, spec, tint, if (env.wallpaper) surface else tint.copy(alpha = WALLPAPER_VEIL))
+        else -> this.refractSurface(state, spec, shape, tint, surface, if (env.wallpaper) surface else tint.copy(alpha = WALLPAPER_VEIL))
     }
 }
 
-private fun inputOf(state: HazeState): HazeInput = HazeInput.Sources(state, HazeSourceSelection.All)
+private fun inputOf(state: HazeState, source: GlassSource = GlassSource.All): HazeInput = when (source) {
+    GlassSource.All -> HazeInput.Sources(state, HazeSourceSelection.All)
+    GlassSource.WallpaperOnly -> HazeInput.Sources(state, HazeSourceSelection.All.where { it.key == HAZE_KEY_WALLPAPER })
+}
 
-private fun Modifier.blurSurface(state: HazeState, spec: SurfaceSpec, tint: Color, surface: Color): Modifier = composed {
+private fun Modifier.blurSurface(state: HazeState, spec: SurfaceSpec, tint: Color, behind: Color): Modifier = composed {
     val radius = BLUR_RADIUS_MAX * (spec.strength.coerceIn(0, 10) / 10f)
-    val style = remember(radius, tint, surface, spec.opacity) {
+    val style = remember(radius, tint, behind, spec.opacity) {
         HazeBlurStyle {
             blurRadius(radius)
-            // 中身の無い所（壁紙が直接見える所）は色味で半分覆う
-            backgroundColor(tint.copy(alpha = WALLPAPER_VEIL))
+            // 透かす元の無い所の色
+            backgroundColor(behind)
             colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = spec.opacity))))
         }
     }
-    hazeBlur(input = inputOf(state), style = style, performanceMode = HazePerformanceMode.Performance)
+    hazeBlur(input = inputOf(state, spec.source), style = style, performanceMode = HazePerformanceMode.Performance)
 }
 
 /** ガラス: ぼかさず、縁の屈折で見せる（SumahoClaw 2.10 と同じ）。強さは屈折の強さ。 */
-private fun Modifier.refractSurface(state: HazeState, spec: SurfaceSpec, shape: RoundedCornerShape, tint: Color, surface: Color): Modifier = composed {
+private fun Modifier.refractSurface(state: HazeState, spec: SurfaceSpec, shape: RoundedCornerShape, tint: Color, surface: Color, behind: Color): Modifier = composed {
     val colors = MaterialTheme.colorScheme
     val dark = surface.run { (red + green + blue) / 3f } < 0.5f
     val refraction = spec.strength.coerceIn(0, 10) / 10f
@@ -250,13 +263,13 @@ private fun Modifier.refractSurface(state: HazeState, spec: SurfaceSpec, shape: 
             }
         }
     }
-    val style = base.material3(containerColor = tint.copy(alpha = WALLPAPER_VEIL), tint = tint.copy(alpha = spec.opacity))
-    hazeGlass(input = inputOf(state), style = style, performanceMode = HazePerformanceMode.Performance)
+    val style = base.material3(containerColor = behind, tint = tint.copy(alpha = spec.opacity))
+    hazeGlass(input = inputOf(state, spec.source), style = style, performanceMode = HazePerformanceMode.Performance)
 }
 
 /**
- * 画面いっぱいのぼかし（フォルダ・ウィジェットの一覧の後ろ）。ぼかすのはページの中身（アイコン・ウィジェット）で、
- * 壁紙は呼び出し側が ReportWindowDepth で OS にぼかしてもらう。強さは固定で描き、開く割合は呼び出し側が
+ * 画面いっぱいのぼかし（フォルダ・ウィジェットの一覧の後ろ）。壁紙の層があれば壁紙もぼかす。無いときの壁紙は、
+ * 呼び出し側が ReportWindowDepth で OS にぼかしてもらう。強さは固定で描き、開く割合は呼び出し側が
  * `graphicsLayer { alpha }` で掛ける（毎フレームの再構成を起こさない。AGENTS.md 2.8）。
  */
 fun Modifier.backdropBlur(strength: Int): Modifier = composed {

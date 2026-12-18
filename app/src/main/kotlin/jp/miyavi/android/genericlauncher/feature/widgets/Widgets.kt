@@ -75,8 +75,8 @@ fun WidgetFrame(
                     Modifier
                         .offset { IntOffset(bg.left.toInt(), bg.top.toInt()) }
                         .size(bg.width().toDp(), bg.height().toDp())
-                        // メニューと同じ濃さの色味だけ（自分の上のウィジェットは映さない。壁紙はその下に透ける）
-                        .glassSurface(commonSpec(CommonOpacity.menu, GlassSource.None), shape),
+                        // メニューと同じ濃さ。壁紙だけを映す（自分の上のウィジェットは映さない。壁紙の層が無ければ色味だけ）
+                        .glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape),
                 )
             }
         }

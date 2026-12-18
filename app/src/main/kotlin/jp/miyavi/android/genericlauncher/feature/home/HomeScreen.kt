@@ -86,6 +86,8 @@ import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
+import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
+import jp.miyavi.android.genericlauncher.core.wallpaper.rememberWallpaperPicker
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.genericlauncher.core.designsystem.SWIPE_DOWN_DP
@@ -304,18 +306,20 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.glassStrength)
+    val wallpaperImage = state.wallpaperImage
+    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.glassStrength, wallpaper = wallpaperImage != null)
+    val wallpaperPicker = rememberWallpaperPicker()
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
     val dim = if (dark) WALLPAPER_DIM_DARK else 0f
-    // 壁紙のぼかしは OS に任せる（窓の後ろ全体。いつもは「壁紙をぼかす」の段、アプリ一覧・フォルダを開くほど深く）。
-    // OS がぼかしを切っているとき（省電力モードなど）は、開く割合で暗くする
+    // ランチャーで選んだ壁紙を描けていないときは、壁紙のぼかしを OS に任せる（窓の後ろ全体。いつもは「壁紙をぼかす」の段、
+    // アプリ一覧・フォルダを開くほど深く）。OS がぼかしを切っているとき（省電力モードなど）は、開く割合で暗くする
     val windowDepth = remember { WindowDepth() }
     val windowBlur = rememberCrossWindowBlurEnabled()
     WindowBehindBlur(
         base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         max = drawerBackdropRadius(settings.glassStrength),
-        enabled = windowBlur,
+        enabled = windowBlur && wallpaperImage == null,
         depth = { maxOf(drawer.progress.value, windowDepth.value()) },
     )
 
@@ -446,8 +450,19 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     }
                 },
         ) {
-            // 1 層目: システムの壁紙が窓の後ろに透ける（ランチャーは絵を描かない）。ダークのときはここで暗くする
-            if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
+            // 1 層目: ランチャーで選んだ壁紙（描けるときだけ。透かす元）。描けなければシステムの壁紙が窓の後ろに透ける
+            if (wallpaperImage != null) {
+                WallpaperLayer(
+                    wallpaperImage, pager, dim, scroll = settings.wallpaperScroll,
+                    modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f),
+                )
+                // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
+                state.wallpaperDepth?.let { depth ->
+                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { drawer.progress.value })
+                }
+            } else if (dim > 0f) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
+            }
 
             // ホーム（アプリ一覧を開くほど、少し縮んで奥へ下がり、薄くなる。後ろの壁紙はぼけていく）
             Column(
@@ -570,8 +585,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
             // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
-            // OS がぼかしを切っているときは、代わりに開く割合で暗くする
-            if (drawerVisible && !windowBlur) {
+            // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
+            if (drawerVisible && (if (wallpaperImage != null) !state.glassReal else !windowBlur)) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = drawer.progress.value * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
@@ -662,6 +677,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onHide = { key -> viewModel.hide(key); dismissMenu() },
                     onLockToggle = { viewModel.setLocked(!settings.layoutLocked); dismissMenu() },
                     onWidgets = { dismissMenu(); showPicker = true },
+                    onPickWallpaper = { dismissMenu(); wallpaperPicker.pick() },
                     onWidgetSettings = { item -> dismissMenu(); actions.reconfigureWidget(item.appWidgetId) },
                     onResize = { item -> dismissMenu(); resizing = item.id },
                     onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pager.currentPage) },
@@ -944,6 +960,7 @@ private fun MenuOverlay(
     onHide: (AppKey) -> Unit,
     onLockToggle: () -> Unit,
     onWidgets: () -> Unit,
+    onPickWallpaper: () -> Unit,
     onWidgetSettings: (WidgetItem) -> Unit,
     onResize: (WidgetItem) -> Unit,
     onShortcutDrag: (android.content.pm.ShortcutInfo, Rect, Offset) -> Unit,
@@ -985,6 +1002,8 @@ private fun MenuOverlay(
         is MenuRequest.Home -> {
             val list = buildList {
                 if (LayoutLock.allows(locked, LayoutLock.Action.Add)) add(MenuAction(R.drawable.ic_huge_widgets, stringResource(R.string.menu_widgets), onClick = onWidgets))
+                // ランチャーで選んだ壁紙だけ、透過効果が壁紙まで届く（案 A）。色やスタイルは端末の「壁紙とスタイル」
+                add(MenuAction(R.drawable.ic_huge_image, stringResource(R.string.menu_pick_wallpaper), onClick = onPickWallpaper))
                 add(MenuAction(R.drawable.ic_huge_paint, stringResource(R.string.menu_wallpaper)) { onDismiss(); actions.openWallpaperPicker() })
                 add(MenuAction(if (locked) R.drawable.ic_huge_unlock else R.drawable.ic_huge_lock, stringResource(if (locked) R.string.menu_unlock else R.string.menu_lock), onClick = onLockToggle))
                 add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })

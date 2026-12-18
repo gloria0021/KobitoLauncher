@@ -97,15 +97,20 @@
 - `Map<パッケージ名, Int>`。通知の接続のたびに作り直す（FR-031）。通知の中身は持たない（FR-034）。
 - 表示: 0 は出さない、1〜99 は数字、100 以上は「99+」。`badgeStyle` が `Dot` なら点、`None` なら出さない。
 
+### WallpaperState（透過効果に使う壁紙）
+
+- `Ready(bitmap, id)`: ランチャーで選んだ壁紙の絵（`filesDir/wallpaper/home.jpg`）が、システムの今の壁紙（ID が一致）。
+- `Unavailable(reason)`: `NotChosen`（選んでいない）/ `ChangedOutside`（ランチャーの外で変わった）/ `LiveWallpaper` / `ReadFailed`。
+- 決め方は `WallpaperRules.decide`（単体テスト）。ライブ壁紙が先、次に選んだか、次に ID。
+
 ### WallpaperLook（壁紙の色）
 
-- 壁紙の絵は読まない（2026-12-18）。持つのは `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` の主・副・第 3 の色だけ（許可は要らない）。
-- `addOnColorsChangedListener` で変わったら読み直す。使い道は設定の見本の背景（壁紙の代わり）だけ。読めなければ `null`（テーマの面の色）。
+- `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` の主・副・第 3 の色（許可は要らない）。`Ready` でないときの、設定の見本の背景に使う。
 
 ### GlassMode（面の描き方）
 
 - `Real(style, strength)`: 省電力モードがオフ、強さが 1 以上
-- 壁紙のぼかし（OS のウィンドウぼかし）は別に、`WindowManager.isCrossWindowBlurEnabled` が true のときだけ掛ける
+- 壁紙の層は `WallpaperState` が `Ready` のときだけ。無いときの壁紙のぼかし（OS のウィンドウぼかし）は、`WindowManager.isCrossWindowBlurEnabled` が true のときだけ掛ける
 - `Fallback`: 上のどれかが外れたとき（FR-016）
 
 ### 検証の決まり（単体テストの対象）

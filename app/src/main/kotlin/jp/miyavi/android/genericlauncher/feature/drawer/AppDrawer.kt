@@ -42,6 +42,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
+import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_CORNER
+import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -265,7 +270,13 @@ fun AppDrawerSheet(
     // 面に色味を塗らない（DRAWER_OPACITY）ので、名前は常に影で読ませる
     val shadowLabels = DRAWER_OPACITY < DRAWER_LABEL_SHADOW_BELOW
 
-    // 面は描かない。後ろの壁紙は、開く割合で OS がぼかす（WindowBehindBlur。ホームは開く割合で消えきる）
+    // 面の透過効果は中身と別の層に置く（スクロールのたびに透過効果を描き直さない）。
+    // ランチャーで選んだ壁紙を描けていないときは面を描かず、後ろの壁紙を開く割合で OS がぼかす（WindowBehindBlur）。
+    // ぼかしのときは後ろの壁紙がもうぼけている（WallpaperDepthLayer）ので、面では何もしない
+    val surface = settings.drawerSurface.withCommon(settings.glassKind, settings.glassStrength)
+    if (state.wallpaperImage != null && surface.kind != SurfaceKind.Blur) {
+        Box(modifier.fillMaxSize().glassSurface(surface.toDrawerSpec(), RoundedCornerShape(topStart = DRAWER_CORNER, topEnd = DRAWER_CORNER)))
+    }
     Column(
         modifier
             .fillMaxSize()
@@ -441,8 +452,8 @@ internal fun SearchField(
 @Composable
 fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape): Modifier =
     this
-        // 検索欄は後ろのアイコンを映さない（文字とぶつからないように。マスター指摘 2026-12-18）。色味だけを敷く
-        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.None), CircleShape)
+        // 検索欄は壁紙だけを映す（ページのアイコンが透けて文字とぶつからないように。マスター指摘 2026-12-18）
+        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly), CircleShape)
         .background(searchBarColor(), shape)
 
 /** 色相を [degrees] だけ回して少し明るくした相方（Zen の EnergyShift.lift と同じ考え方）。 */

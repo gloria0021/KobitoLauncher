@@ -57,9 +57,9 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 |---|---|---|
 | I. 即応・バターのような動き・触感（NON-NEGOTIABLE） | ✅ | 速さを引き継ぐばね・120Hz の守り方・Baseline Profile（R14）、触感の部品（R15）。アイコンはキャッシュから先に出す（R5）。壁紙の読み込みは裏で行い、終わるまでは代わりの面で表示を止めない（R1）。ドラッグとページ送りの値は `graphicsLayer` のラムダで読む（R11）。SC-001・002 は Macrobenchmark で測る（R13） |
 | II. M3 Expressive ＋ AI Era | ✅ | 細則は本プロジェクトの `AGENTS.md`（この plan で作成）。UI のアイコンは Hugeicons Stroke Rounded。アプリのアイコンはアプリのまま（spec の Clarifications） |
-| III. 本物の透け方 | ✅ | 壁紙の絵は読まず、壁紙のぼかしは OS のウィンドウぼかし、面ごとに透かすのはランチャーの中身だけ（R1〜R3、憲章 2.0.0）。代わりの面への切り替え条件を決めた（R3・data-model の GlassMode）。リフレクションは使わない |
+| III. 本物の透け方 | ✅ | システムの壁紙の絵は読まず、ランチャーで選んだ壁紙だけを描いて透かす。それ以外は OS のウィンドウぼかし（R1〜R3、憲章 2.1.0）。代わりの面への切り替え条件を決めた（R3・data-model の GlassMode）。リフレクションは使わない |
 | IV. 端末の中で完結 | ✅（許可は下の表で説明） | 保存は端末の中だけ。通知は件数だけを持つ（R8）。`INTERNET` 無し。Google での検索は Google アプリに言葉を渡すだけ（R6） |
-| V. 電池とメモリ | ✅ | ポーリング無し。変化は `LauncherApps.Callback`・壁紙の色の通知・通知の接続で受ける。壁紙の絵は持たない。ぼかしは見えている面だけ |
+| V. 電池とメモリ | ✅ | ポーリング無し。変化は `LauncherApps.Callback`・壁紙の色の通知・通知の接続で受ける。壁紙はランチャーで選んだ 1 枚だけを画面の大きさで持つ。ぼかしは見えている面だけ |
 | VI. 簡潔さ | ✅ | Room・Navigation 3・ネットワークは入れない。範囲外は spec の Assumptions に列挙済み |
 
 ### 利用者に許可を求めるもの（憲章 IV）
@@ -70,7 +70,7 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 | ユーザー補助サービス | ジェスチャー（FR-064）。2 つの操作をシステムに頼むだけで、画面の中身を読まない設定にする（R20） | ジェスチャーが効かない。ほかの機能はすべて使える（FR-067） |
 | ウィジェットを置く許可（`ACTION_APPWIDGET_BIND`） | ウィジェット（FR-020）。システムの標準の確認 | そのウィジェットを置かない |
 
-確認なしで与えられる権限: `SET_WALLPAPER_HINTS` は使わない。`REQUEST_DELETE_PACKAGES`（アンインストールの画面を開く。FR-006）、`EXPAND_STATUS_BAR` は使わない。
+確認なしで与えられる権限: `SET_WALLPAPER`（ランチャーで選んだ壁紙をシステムの壁紙にする。R1）。`SET_WALLPAPER_HINTS` は使わない。`REQUEST_DELETE_PACKAGES`（アンインストールの画面を開く。FR-006）、`EXPAND_STATUS_BAR` は使わない。
 
 **再確認（Phase 1 の後）**: data-model・contracts に原則と衝突する所は無い。S1（壁紙の切り取りの一致）と S2（ウィジェットが透かす元に入るか）の結果によっては、spec の US2-3 と、アニメーションの間の見え方の記述を直す。
 

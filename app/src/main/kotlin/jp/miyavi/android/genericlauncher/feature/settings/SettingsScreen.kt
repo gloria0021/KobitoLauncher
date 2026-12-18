@@ -96,6 +96,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -124,6 +126,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.Immutable
+import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
+import jp.miyavi.android.genericlauncher.core.wallpaper.WallpaperState
+import jp.miyavi.android.genericlauncher.core.wallpaper.rememberWallpaperPicker
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -159,6 +165,7 @@ import jp.miyavi.android.genericlauncher.core.model.BadgeStyle
 import jp.miyavi.android.genericlauncher.core.model.GlassKind
 import jp.miyavi.android.genericlauncher.core.model.IconShape
 import jp.miyavi.android.genericlauncher.core.model.LauncherSettings
+import jp.miyavi.android.genericlauncher.core.model.HapticSettings
 import jp.miyavi.android.genericlauncher.core.model.SurfaceKind
 import jp.miyavi.android.genericlauncher.core.model.SurfaceStyle
 import jp.miyavi.android.genericlauncher.core.store.BackupCodec
@@ -178,7 +185,11 @@ fun SettingsScreen(onBack: () -> Unit) {
     val stored by app.store.settings.collectAsStateWithLifecycle(LauncherSettings())
     val hidden by app.store.hidden.collectAsStateWithLifecycle(emptySet())
     val apps by app.apps.apps.collectAsStateWithLifecycle()
-    val wallpaper by app.wallpaper.look.collectAsStateWithLifecycle()
+    val wallpaperLook by app.wallpaper.look.collectAsStateWithLifecycle()
+    val wallpaperState by app.wallpaper.state.collectAsStateWithLifecycle()
+    val wallpaper = remember(wallpaperLook, wallpaperState) { PreviewBackdrop(wallpaperLook, (wallpaperState as? WallpaperState.Ready)?.bitmap) }
+    var pickFailed by remember { mutableStateOf(false) }
+    val wallpaperPicker = rememberWallpaperPicker { ok -> if (!ok) pickFailed = true }
     // 壁紙のぼかしは OS に任せる。OS が切っているとき（省電力モードなど）は、透過効果を色の面で見せる
     val windowBlur = rememberCrossWindowBlurEnabled()
     val powerSave by app.powerSave.powerSave.collectAsStateWithLifecycle()
@@ -333,50 +344,33 @@ fun SettingsScreen(onBack: () -> Unit) {
                     if (!defaultHome) {
                         section(R.string.section_default_home)
                         item {
-                            ActionRow(stringResource(R.string.default_home_title), stringResource(R.string.default_home_action)) {
+                            ActionRow(R.drawable.ic_huge_home, stringResource(R.string.default_home_title), stringResource(R.string.default_home_summary), highlight = true) {
                                 val roles = context.getSystemService(RoleManager::class.java)
                                 context.startActivity(roles.createRequestRoleIntent(RoleManager.ROLE_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         }
                     }
 
-                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Gestures)) { page = it }
-                        // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18）
-                        section(R.string.section_badges)
-                    val requestNotif = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, BadgeListenerService::class.java).flattenToString())
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
+                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
+                        // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18。通知ドットは 2 階層目へ）
+                        section(R.string.section_haptics)
+                    // オン・オフの 1 つだけ。オンなら全部の触感が鳴る（マスター指定 2026-12-18）
+                    val h = s.haptics
+                    val hapticsOn = h.grab && h.drop && h.threshold && h.detent && h.toggle
                     item {
-                        PermissionCard(
-                            R.drawable.ic_huge_notification, stringResource(R.string.permission_notif_title), stringResource(R.string.badge_permission_summary),
-                            if (notifGranted) PermissionState.Granted else PermissionState.Needed, null, requestNotif,
-                        )
-                    }
-                    item {
-                        Gated(!notifGranted, requestNotif) {
-                            Choice(
-                                stringResource(R.string.badge_style),
-                                listOf(BadgeStyle.Count to R.string.badge_count, BadgeStyle.Dot to R.string.badge_dot, BadgeStyle.None to R.string.badge_none),
-                                s.badgeStyle,
-                            ) { commit(s.copy(badgeStyle = it)) }
+                        SwitchRow(stringResource(R.string.haptics_enabled), stringResource(R.string.haptics_enabled_summary), hapticsOn) { on ->
+                            commit(s.copy(haptics = HapticSettings(grab = on, drop = on, threshold = on, detent = on, toggle = on)))
                         }
                     }
-                        section(R.string.section_haptics)
-                    val h = s.haptics
-                    item { SwitchRow(stringResource(R.string.haptic_grab), null, h.grab) { commit(s.copy(haptics = h.copy(grab = it))) } }
-                    item { SwitchRow(stringResource(R.string.haptic_drop), null, h.drop) { commit(s.copy(haptics = h.copy(drop = it))) } }
-                    item { SwitchRow(stringResource(R.string.haptic_threshold), null, h.threshold) { commit(s.copy(haptics = h.copy(threshold = it))) } }
-                    item { SwitchRow(stringResource(R.string.haptic_detent), null, h.detent) { commit(s.copy(haptics = h.copy(detent = it))) } }
-                    item { SwitchRow(stringResource(R.string.haptic_toggle), null, h.toggle) { commit(s.copy(haptics = h.copy(toggle = it))) } }
                     section(R.string.section_layout_lock)
                     item { SwitchRow(stringResource(R.string.layout_lock), stringResource(R.string.layout_lock_summary), s.layoutLocked) { commit(s.copy(layoutLocked = it)) } }
-                    section(R.string.section_backup)
-                    item { ActionRow(stringResource(R.string.backup_export), null) { exporter.launch("genericlauncher-backup.json") } }
-                    item { ActionRow(stringResource(R.string.backup_import), null) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }
+                    item { Spacer(Modifier.height(Spacing.l)) }
+                    item {
+                        BackupCard(
+                            onExport = { exporter.launch("genericlauncher-backup.json") },
+                            onImport = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                        )
+                    }
                     }
                     SettingsPage.Look -> {
                     item {
@@ -394,8 +388,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                             CustomColorRow(s.customSeedArgb ?: DefaultCustomSeed.toArgb()) { customColorDialog = true }
                         }
                     }
-                    // 透過効果は許可が要らない。省電力モードなどで効かないときだけ、理由を添える
-                    if (powerSave || !windowBlur) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
+                    // 透過効果が壁紙まで届くか（ランチャーで選んだ壁紙だけ届く。案 A）。状態をカードで見せ、その場で選べる
+                    item { WallpaperCard(wallpaperState, wallpaperPicker.busy, pickFailed, wallpaperPicker::pick) }
+                    // 省電力モードなどで効かないときだけ、理由を添える
+                    if (powerSave || (!windowBlur && wallpaper.image == null)) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
                     item {
                         Choice(
                             stringResource(R.string.glass_kind),
@@ -444,11 +440,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
 
                     section(R.string.section_wallpaper)
-                    item { ActionRow(stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action)) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
+                    // ランチャーで選ぶ（透過効果が壁紙まで届く）と、端末の壁紙とスタイル（色・スタイルも変えられる）
+                    item { ActionRow(R.drawable.ic_huge_image, stringResource(R.string.wallpaper_pick_action), stringResource(R.string.wallpaper_pick_row_summary), groupShape(0, 2), onClick = wallpaperPicker::pick) }
+                    item { ActionRow(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action), groupShape(1, 2), external = true) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
-                    // 壁紙のぼかしは OS のぼかし（ライブ壁紙もぼける）。OS が切っているときは触れなくし、理由を出す
-                    item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = windowBlur) }
-                    if (!windowBlur) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
+                    // 壁紙のぼかし。ランチャーで選んだ壁紙は自前でぼかし、それ以外は OS のぼかし（ライブ壁紙もぼける）。
+                    // どちらもできないとき（OS がぼかしを切っている）は触れなくし、理由を出す
+                    val canBlurWallpaper = wallpaper.image != null || windowBlur
+                    item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = canBlurWallpaper) }
+                    if (!canBlurWallpaper) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
 
                     }
                     SettingsPage.Dock -> {
@@ -489,6 +489,31 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 repeat(HIDDEN_GRID_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
+                    }
+                    SettingsPage.Badges -> {
+                    val requestNotif = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, BadgeListenerService::class.java).flattenToString())
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                    item {
+                        PermissionCard(
+                            R.drawable.ic_huge_notification, stringResource(R.string.permission_notif_title), stringResource(R.string.badge_permission_summary),
+                            if (notifGranted) PermissionState.Granted else PermissionState.Needed, null, requestNotif,
+                        )
+                    }
+                    item {
+                        Gated(!notifGranted, requestNotif) {
+                            Choice(
+                                stringResource(R.string.badge_style),
+                                listOf(BadgeStyle.Count to R.string.badge_count, BadgeStyle.Dot to R.string.badge_dot, BadgeStyle.None to R.string.badge_none),
+                                s.badgeStyle,
+                            ) { commit(s.copy(badgeStyle = it)) }
+                        }
+                    }
+
                     }
                     SettingsPage.Gestures -> {
                     val requestGesture = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -567,7 +592,7 @@ private fun LazyListScope.surfaceControls(
 /** 今の壁紙の上に載せた、その面の見本（FR-039）。 */
 @Composable
 private fun SurfacePreview(
-    wallpaper: WallpaperLook?,
+    wallpaper: PreviewBackdrop,
     powerSave: Boolean,
     settings: LauncherSettings,
     style: SurfaceStyle,
@@ -578,7 +603,7 @@ private fun SurfacePreview(
 ) {
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -587,7 +612,7 @@ private fun SurfacePreview(
                 .clip(shape),
         ) {
             // アプリ一覧は、開いたときの後ろの壁紙のぼけ（OS のぼかし）を見せる
-            WallpaperStandIn(wallpaper, blur = if (isDock) 0.dp else drawerBackdropRadius(settings.glassStrength) * PREVIEW_SCALE)
+            WallpaperStandIn(wallpaper, haze, blur = if (isDock) 0.dp else drawerBackdropRadius(settings.glassStrength) * PREVIEW_SCALE)
             val corner = if (isDock) style.cornerDp.dp else DRAWER_CORNER
             if (isDock) {
                 // ホームのドックと同じ決め方: 数で割った幅に入る大きさを上限に、アイコンの大きさを掛ける
@@ -718,6 +743,42 @@ private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, 
 private enum class PermissionState { Needed, Granted, Limited }
 
 /**
+ * 透過効果が壁紙まで届くかのカード（案 A。許可のカードと同じ作り）。ランチャーで選んだ壁紙なら「届いている」、
+ * 選んでいない・ランチャーの外で変わったなら目立つ色で「壁紙を選ぶ」、ライブ壁紙なら理由。
+ */
+@Composable
+private fun WallpaperCard(state: WallpaperState, busy: Boolean, failed: Boolean, onPick: () -> Unit) {
+    val reason = (state as? WallpaperState.Unavailable)?.reason
+    val status = when {
+        busy -> stringResource(R.string.wallpaper_state_busy)
+        failed && state !is WallpaperState.Ready -> stringResource(R.string.wallpaper_pick_failed)
+        reason == WallpaperState.Reason.ChangedOutside -> stringResource(R.string.wallpaper_state_changed)
+        reason == WallpaperState.Reason.LiveWallpaper -> stringResource(R.string.wallpaper_state_live)
+        reason == WallpaperState.Reason.ReadFailed -> stringResource(R.string.wallpaper_state_failed)
+        reason == WallpaperState.Reason.NotChosen -> stringResource(R.string.wallpaper_state_not_chosen)
+        else -> null
+    }
+    val cardState = when {
+        busy -> PermissionState.Limited
+        state is WallpaperState.Ready -> PermissionState.Granted
+        state is WallpaperState.Unknown -> PermissionState.Limited
+        else -> PermissionState.Needed
+    }
+    PermissionCard(
+        icon = R.drawable.ic_huge_image,
+        title = stringResource(R.string.wallpaper_pick_title),
+        summary = stringResource(R.string.wallpaper_pick_summary),
+        state = cardState,
+        status = status,
+        onRequest = onPick,
+        grantedLabel = stringResource(R.string.wallpaper_state_ready),
+        actionLabel = stringResource(R.string.wallpaper_pick_action),
+        neededIcon = R.drawable.ic_huge_info,
+        laterAction = if (busy) null else stringResource(R.string.wallpaper_pick_again),
+    )
+}
+
+/**
  * 許可のカード（Expressive。マスター指定 2026-12-18: 許可が要ること・今の状態が見た目で分かるように）。
  * - 要る: tertiaryContainer の大きい面に鍵の印、何のための許可かと「許可する」ボタン
  * - 許可済み: 落ち着いた面にチェックの印と「許可済み」。角丸と色は動きで移る
@@ -725,7 +786,21 @@ private enum class PermissionState { Needed, Granted, Limited }
  * このカードの下の項目は、許可されるまで [Gated] で触れなくする。
  */
 @Composable
-private fun PermissionCard(icon: Int, title: String, summary: String, state: PermissionState, status: String?, onRequest: () -> Unit) {
+private fun PermissionCard(
+    icon: Int,
+    title: String,
+    summary: String,
+    state: PermissionState,
+    status: String?,
+    onRequest: () -> Unit,
+    /** 許可ではない状態のカード（壁紙）で、文言と印を差し替える。 */
+    neededLabel: String? = null,
+    grantedLabel: String? = null,
+    actionLabel: String? = null,
+    neededIcon: Int = R.drawable.ic_huge_lock,
+    /** 要るとき以外も、小さいボタンで同じ操作を出す（選び直す）。 */
+    laterAction: String? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val needed = state == PermissionState.Needed
@@ -749,7 +824,7 @@ private fun PermissionCard(icon: Int, title: String, summary: String, state: Per
         PermissionState.Limited -> colors.secondary to colors.onSecondary
     }
     val stateIcon = when (state) {
-        PermissionState.Needed -> R.drawable.ic_huge_lock
+        PermissionState.Needed -> neededIcon
         PermissionState.Granted -> R.drawable.ic_huge_check
         PermissionState.Limited -> R.drawable.ic_huge_info
     }
@@ -775,9 +850,9 @@ private fun PermissionCard(icon: Int, title: String, summary: String, state: Per
                 Text(title, style = MaterialTheme.typography.titleMedium, color = content)
                 Text(
                     when (state) {
-                        PermissionState.Needed -> stringResource(R.string.permission_needed)
-                        PermissionState.Granted -> stringResource(R.string.permission_granted)
-                        PermissionState.Limited -> status ?: stringResource(R.string.permission_granted)
+                        PermissionState.Needed -> status ?: neededLabel ?: stringResource(R.string.permission_needed)
+                        PermissionState.Granted -> grantedLabel ?: stringResource(R.string.permission_granted)
+                        PermissionState.Limited -> status ?: grantedLabel ?: stringResource(R.string.permission_granted)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = if (needed) colors.tertiary else content.copy(alpha = 0.8f),
@@ -790,7 +865,9 @@ private fun PermissionCard(icon: Int, title: String, summary: String, state: Per
                 onClick = onRequest,
                 colors = ButtonDefaults.buttonColors(containerColor = colors.tertiary, contentColor = colors.onTertiary),
                 modifier = Modifier.padding(top = Spacing.m).align(Alignment.End),
-            ) { Text(stringResource(R.string.permission_allow)) }
+            ) { Text(actionLabel ?: stringResource(R.string.permission_allow)) }
+        } else if (laterAction != null) {
+            TextButton(onClick = onRequest, modifier = Modifier.align(Alignment.End)) { Text(laterAction) }
         }
     }
 }
@@ -819,16 +896,112 @@ private fun Gated(locked: Boolean, onLockedTap: () -> Unit, content: @Composable
 /** 許可が無いときの項目の濃さ（M3 の使えない部品と同じ 38%）。 */
 private const val LOCKED_ALPHA = 0.38f
 
+/** つながったグループの [index] 番目（全 [count]）の形。外側の角を大きく、内側を小さく（M3 Expressive のリスト）。 */
+private fun groupShape(index: Int, count: Int): RoundedCornerShape {
+    val top = if (index == 0) GROUP_OUTER else GROUP_INNER
+    val bottom = if (index == count - 1) GROUP_OUTER else GROUP_INNER
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+/**
+ * 操作の行（ページの行と同じ作り）。行全体を押せ、左に印、右に「進む」か「外の画面へ」の印。
+ * ラベルの横に同じ言葉のボタンを並べる事務的な形はやめた（マスター指摘 2026-12-18）。[highlight] は目立たせたい案内。
+ */
 @Composable
-private fun ActionRow(label: String, action: String?, onClick: () -> Unit) {
+private fun ActionRow(
+    icon: Int,
+    label: String,
+    summary: String?,
+    shape: RoundedCornerShape = RoundedCornerShape(GROUP_OUTER),
+    highlight: Boolean = false,
+    external: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val container = if (highlight) colors.tertiaryContainer else colors.surfaceContainerHigh
+    val content = if (highlight) colors.onTertiaryContainer else colors.onSurface
     Row(
-        Modifier.fillMaxWidth().heightIn(min = Dimens.minTouchTarget).padding(horizontal = Spacing.l, vertical = Spacing.xs),
+        Modifier
+            .padding(horizontal = Spacing.l, vertical = 1.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(container)
+            .clickable(onClick = onClick)
+            .heightIn(min = 72.dp)
+            .padding(horizontal = Spacing.l, vertical = Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        TextButton(onClick = onClick) { Text(action ?: label) }
+        Box(
+            Modifier.size(40.dp).background(if (highlight) colors.tertiary else colors.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(icon), contentDescription = null, tint = if (highlight) colors.onTertiary else colors.onPrimaryContainer, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleMedium, color = content)
+            if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.75f))
+        }
+        Icon(
+            painterResource(if (external) R.drawable.ic_huge_arrow_up_right else R.drawable.ic_huge_chevron_right),
+            contentDescription = null, tint = content.copy(alpha = 0.75f), modifier = Modifier.size(20.dp),
+        )
     }
 }
+
+/**
+ * バックアップのカード（マスター指摘 2026-12-18: ラベルの横に同じ言葉のボタンは事務的）。何が入るかを 1 文で言い、
+ * 書き出す・読み込むはつながったボタン（M3 Expressive の ButtonGroup の形。押すと角が変わる）で並べる。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BackupCard(onExport: () -> Unit, onImport: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .padding(horizontal = Spacing.l, vertical = Spacing.xs)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(colors.surfaceContainerHigh)
+            .padding(Spacing.l),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+            Box(Modifier.size(40.dp).background(colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_huge_layers), contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.section_backup), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                Text(stringResource(R.string.backup_summary), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+        }
+        Row(
+            Modifier.padding(top = Spacing.l).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
+            Button(
+                onClick = onExport,
+                shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedLeadingButtonShape, ButtonGroupDefaults.connectedLeadingButtonPressShape),
+                modifier = Modifier.weight(1f).heightIn(min = BACKUP_BUTTON_HEIGHT),
+            ) {
+                Icon(painterResource(R.drawable.ic_huge_upload), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.s))
+                Text(stringResource(R.string.backup_export))
+            }
+            FilledTonalButton(
+                onClick = onImport,
+                shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedTrailingButtonShape, ButtonGroupDefaults.connectedTrailingButtonPressShape),
+                modifier = Modifier.weight(1f).heightIn(min = BACKUP_BUTTON_HEIGHT),
+            ) {
+                Icon(painterResource(R.drawable.ic_huge_download), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.s))
+                Text(stringResource(R.string.backup_import))
+            }
+        }
+    }
+}
+
+/** バックアップのボタンの高さ（M3 Expressive の中くらいのボタン）。 */
+private val BACKUP_BUTTON_HEIGHT = 52.dp
 
 @Composable
 private fun Note(text: String) {
@@ -918,6 +1091,7 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     Home(R.string.section_home, R.string.page_home_summary, R.drawable.ic_huge_home),
     Dock(R.string.section_dock, R.string.page_dock_summary, R.drawable.ic_huge_layers),
     Drawer(R.string.section_drawer, R.string.page_drawer_summary, R.drawable.ic_huge_grid),
+    Badges(R.string.section_badges, R.string.page_badges_summary, R.drawable.ic_huge_notification),
     Gestures(R.string.section_gestures, R.string.page_gestures_summary, R.drawable.ic_huge_drag),
     /** 3 階層目（アプリ一覧の下）。 */
     HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off, parent = Drawer),
@@ -1057,16 +1231,30 @@ private const val ICON_PREVIEW_COUNT = 8
 /** 見本はホームより小さいので、ぼかしの半径もこの割合で縮める。 */
 private const val PREVIEW_SCALE = 0.5f
 
+/** 見本の背景の元。ランチャーで選んだ壁紙があればその絵、無ければ壁紙の色。 */
+@Immutable
+private class PreviewBackdrop(val look: WallpaperLook?, val image: ImageBitmap?)
+
 /**
- * 見本の背景。ランチャーは壁紙の絵を読まないので（読むには決済アプリが嫌う許可が要る）、壁紙の色
- * （WallpaperColors。許可は要らない）で壁紙の代わりを描く。ぼかしが見て分かるよう、色の丸を 2 つ置く。
- * [blur] は OS のぼかしの見本、ダークのときはホームと同じく暗くする。読めなければテーマの面の色。
+ * 見本の背景。ランチャーで選んだ壁紙があれば、ホームと同じくその絵を描いて透かす元にする。
+ * 無ければ（端末で選んだ壁紙は読めない）壁紙の色（WallpaperColors）で壁紙の代わりを描く。ぼかしが見て分かるよう色の丸を 2 つ置く。
+ * [blur] は壁紙のぼかしの見本、ダークのときはホームと同じく暗くする。
  */
 @Composable
-private fun BoxScope.WallpaperStandIn(look: WallpaperLook?, blur: Dp = 0.dp) {
+private fun BoxScope.WallpaperStandIn(backdrop: PreviewBackdrop, haze: dev.chrisbanes.haze.HazeState, blur: Dp = 0.dp) {
     val colors = MaterialTheme.colorScheme
     val dim = if (androidx.compose.foundation.isSystemInDarkTheme()) WALLPAPER_DIM_DARK else 0f
-    Canvas(Modifier.matchParentSize().then(if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Rectangle) else Modifier)) {
+    val soften = if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Rectangle) else Modifier
+    val image = backdrop.image
+    if (image != null) {
+        Box(Modifier.matchParentSize().glassSource(haze, HAZE_KEY_WALLPAPER, 0f)) {
+            Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize().then(soften))
+            if (dim > 0f) Box(Modifier.matchParentSize().background(colors.scrim.copy(alpha = dim)))
+        }
+        return
+    }
+    val look = backdrop.look
+    Canvas(Modifier.matchParentSize().then(soften)) {
         if (look == null) {
             drawRect(colors.surfaceContainerHighest)
         } else {
@@ -1083,11 +1271,11 @@ private fun BoxScope.WallpaperStandIn(look: WallpaperLook?, blur: Dp = 0.dp) {
  * それに重なる長押しのメニューと、下の検索欄（共通の透過効果）を描く。テーマ・透過効果・形を変えた瞬間に変わる。
  */
 @Composable
-private fun LookPreview(wallpaper: WallpaperLook?, powerSave: Boolean, settings: LauncherSettings, spec: IconSpec, entries: List<AppEntry>) {
+private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings: LauncherSettings, spec: IconSpec, entries: List<AppEntry>) {
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
     val label = labelStyle(settings.home, shadow = true)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -1095,7 +1283,7 @@ private fun LookPreview(wallpaper: WallpaperLook?, powerSave: Boolean, settings:
                 .height(LOOK_PREVIEW_HEIGHT)
                 .clip(shape),
         ) {
-            WallpaperStandIn(wallpaper)
+            WallpaperStandIn(wallpaper, haze)
             // 透かす元（アイコン。ホームと同じく、壁紙の代わりの色は透かす元に入れない）
             Box(Modifier.matchParentSize().glassSource(haze, HAZE_KEY_PAGE, 1f)) {
                 Column(Modifier.fillMaxWidth().padding(top = Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
@@ -1150,13 +1338,13 @@ private val LOOK_PREVIEW_HEIGHT = 300.dp
 private val HOME_PREVIEW_HEIGHT = 320.dp
 
 /**
- * ホームの見本（マスター指定 2026-12-18）。1 ページ目の実際の配置（アプリ・ウィジェット・フォルダ）を今の格子の数で並べ、
- * ウィジェットの透過効果と適用率、壁紙のぼかし、検索のピル、ドックを描く。格子を減らして入らなくなった物は見本から外れる
- * （ホームでは消さずに移す。FR-040）。
+ * ホームの見本（マスター指定 2026-12-18）。ウィジェットの透過効果が必ず見えるよう、1〜2 段目に時計のダミーのウィジェットを
+ * 横いっぱいに置き、その下に実際のアプリを今の格子の数で 2 段並べる。ウィジェットの透過効果と適用率、壁紙のぼかし、
+ * ドック、検索のピルを描く。
  */
 @Composable
 private fun HomePreview(
-    wallpaper: WallpaperLook?,
+    wallpaper: PreviewBackdrop,
     powerSave: Boolean,
     settings: LauncherSettings,
     spec: IconSpec,
@@ -1166,9 +1354,14 @@ private fun HomePreview(
 ) {
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    val items = layout?.pages?.firstOrNull()?.items.orEmpty()
     val dock = settings.dockSurface.withCommon(settings.glassKind, settings.glassStrength)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength)) {
+    // 1 ページ目のアプリを先に、足りなければほかのアプリで埋める
+    val homeApps = remember(layout, apps, settings.columns) {
+        val onHome = layout?.pages?.firstOrNull()?.items.orEmpty().filterIsInstance<AppItem>()
+            .mapNotNull { item -> apps.firstOrNull { it.component.packageName == item.app.packageName && it.component.className == item.app.className } }
+        (onHome + apps).distinctBy { it.component }.take(settings.columns * HOME_PREVIEW_APP_ROWS)
+    }
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.glassStrength, wallpaper = wallpaper.image != null)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -1176,7 +1369,7 @@ private fun HomePreview(
                 .height(HOME_PREVIEW_HEIGHT)
                 .clip(shape),
         ) {
-            WallpaperStandIn(wallpaper, blur = WALLPAPER_BLUR_STEP * settings.wallpaperBlur * PREVIEW_SCALE)
+            WallpaperStandIn(wallpaper, haze, blur = WALLPAPER_BLUR_STEP * settings.wallpaperBlur * PREVIEW_SCALE)
             Column(Modifier.matchParentSize().padding(Spacing.s)) {
                 BoxWithConstraints(
                     Modifier
@@ -1188,21 +1381,14 @@ private fun HomePreview(
                     val cellW = maxWidth / settings.columns
                     val cellH = maxHeight / settings.rows
                     val icon = minOf(Dimens.iconBase * (settings.home.iconScale / 100f) * PREVIEW_SCALE, cellW - Spacing.xs, cellH - Spacing.xs)
-                    for (item in items) {
-                        if (item.cell.x + item.span.w > settings.columns || item.cell.y + item.span.h > settings.rows) continue
-                        Box(
-                            Modifier
-                                .offset(cellW * item.cell.x, cellH * item.cell.y)
-                                .size(cellW * item.span.w, cellH * item.span.h),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            when (item) {
-                                is WidgetItem -> PreviewWidget(settings)
-                                is AppItem -> PreviewAppIcon(
-                                    apps.firstOrNull { it.component.packageName == item.app.packageName && it.component.className == item.app.className },
-                                    spec, settings, icon,
-                                )
-                                else -> PreviewIcon(settings, icon)
+                    // ダミーのウィジェット（横いっぱい × 2 段）
+                    Box(Modifier.size(cellW * settings.columns, cellH * HOME_PREVIEW_WIDGET_ROWS)) { PreviewWidget(settings) }
+                    homeApps.forEachIndexed { i, entry ->
+                        val x = i % settings.columns
+                        val y = HOME_PREVIEW_WIDGET_ROWS + i / settings.columns
+                        if (y < settings.rows) {
+                            Box(Modifier.offset(cellW * x, cellH * y).size(cellW, cellH), contentAlignment = Alignment.Center) {
+                                PreviewAppIcon(entry, spec, settings, icon)
                             }
                         }
                     }
@@ -1239,18 +1425,35 @@ private fun HomePreview(
     }
 }
 
-/** ウィジェットの見本。透過効果を適用するときは、ホームと同じく色味の台を敷き、背景を適用率のぶん薄くする。中身は文字の代わりの線。 */
+/** ホームの見本のダミーのウィジェットの段数と、その下のアプリの段数。 */
+private const val HOME_PREVIEW_WIDGET_ROWS = 2
+private const val HOME_PREVIEW_APP_ROWS = 2
+
+/**
+ * ダミーのウィジェット（時計と日付）。ホームと同じ作りで、透過効果を適用するときは背景を適用率のぶん薄くし、
+ * その下にメニューと同じ濃さの透過効果を敷く（壁紙だけを映す）。適用しないときは不透明な背景。
+ */
 @Composable
 private fun PreviewWidget(settings: LauncherSettings) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
+    val now = remember { java.time.LocalDateTime.now() }
+    val time = remember(now) { now.format(java.time.format.DateTimeFormatter.ofPattern("H:mm")) }
+    val date = remember(now) { now.format(java.time.format.DateTimeFormatter.ofPattern("M/d E")) }
     Box(Modifier.fillMaxSize().padding(Spacing.xs)) {
-        if (settings.widgetTranslucent) Box(Modifier.matchParentSize().glassSurface(commonSpec(CommonOpacity.menu, GlassSource.None), shape))
+        if (settings.widgetTranslucent) Box(Modifier.matchParentSize().glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape))
         val alpha = if (settings.widgetTranslucent) settings.widgetOpacity / 100f else 1f
         Box(Modifier.matchParentSize().background(colors.surfaceContainer.copy(alpha = alpha), shape))
-        Column(Modifier.align(Alignment.CenterStart).padding(horizontal = Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Box(Modifier.fillMaxWidth(0.6f).height(8.dp).background(colors.onSurface.copy(alpha = 0.7f), CircleShape))
-            Box(Modifier.fillMaxWidth(0.4f).height(6.dp).background(colors.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
+        Row(
+            Modifier.align(Alignment.CenterStart).padding(horizontal = Spacing.l),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            Text(time, style = MaterialTheme.typography.displaySmall, color = colors.onSurface, maxLines = 1)
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(date, style = MaterialTheme.typography.labelLarge, color = colors.primary, maxLines = 1)
+                Box(Modifier.size(width = 72.dp, height = 6.dp).background(colors.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
+            }
         }
     }
 }

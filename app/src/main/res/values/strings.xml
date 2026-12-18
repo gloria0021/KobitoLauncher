@@ -22,6 +22,22 @@
     <string name="menu_uninstall">アンインストール</string>
     <string name="menu_widgets">ウィジェット</string>
     <string name="menu_wallpaper">壁紙とスタイル</string>
+    <string name="menu_pick_wallpaper">壁紙を選ぶ</string>
+    <string name="wallpaper_target_title">壁紙を設定する場所</string>
+    <string name="wallpaper_target_home">ホーム画面</string>
+    <string name="wallpaper_target_home_lock">ホーム画面とロック画面</string>
+    <string name="wallpaper_pick_title">透過効果を壁紙にも効かせる</string>
+    <string name="wallpaper_pick_summary">このランチャーで選んだ壁紙だけ、ガラスとぼかしが壁紙まで届きます。端末の「壁紙とスタイル」で選んだ壁紙は、Android の決まりでランチャーから読めないため、面の下の壁紙はぼけません。</string>
+    <string name="wallpaper_pick_action">壁紙を選ぶ</string>
+    <string name="wallpaper_pick_again">選び直す</string>
+    <string name="wallpaper_pick_row_summary">透過効果が壁紙まで届きます</string>
+    <string name="wallpaper_state_ready">ランチャーで選んだ壁紙</string>
+    <string name="wallpaper_state_not_chosen">ランチャーで選んでいません</string>
+    <string name="wallpaper_state_changed">壁紙がランチャーの外で変わりました</string>
+    <string name="wallpaper_state_live">ライブ壁紙には透過効果が届きません</string>
+    <string name="wallpaper_state_failed">壁紙を読めませんでした</string>
+    <string name="wallpaper_state_busy">壁紙を設定しています…</string>
+    <string name="wallpaper_pick_failed">壁紙を設定できませんでした</string>
     <string name="menu_lock">配置をロック</string>
     <string name="menu_unlock">配置のロックを外す</string>
     <string name="menu_shortcuts">ショートカット</string>
@@ -106,8 +122,8 @@
 
     <string name="glass_os_blur_off">OS のぼかしが切れているため、後ろの壁紙はぼかさずに暗くしています</string>
     <string name="glass_power_save">省電力モードのため、透過効果は半透明の面で表示しています</string>
-    <string name="wallpaper_change">壁紙を変える</string>
-    <string name="wallpaper_change_action">壁紙とスタイル</string>
+    <string name="wallpaper_change">壁紙とスタイル</string>
+    <string name="wallpaper_change_action">端末の壁紙・色・スタイル（透過効果は壁紙まで届きません）</string>
     <string name="wallpaper_blur">壁紙をぼかす</string>
     <string name="wallpaper_adjust_unavailable">OS のぼかしが切れているため使えません（省電力モードなど）</string>
     <string name="open_permission">許可の画面を開く</string>
@@ -128,11 +144,6 @@
     <string name="gesture_double_tap">ダブルタップで画面ロック</string>
     <string name="gesture_permission_summary">ジェスチャーには「ユーザー補助」の許可が要ります。通知を開く・画面を消す操作をシステムに頼むだけで、画面の中身は読みません。</string>
 
-    <string name="haptic_grab">つかむ</string>
-    <string name="haptic_drop">置く</string>
-    <string name="haptic_threshold">境</string>
-    <string name="haptic_detent">目盛り</string>
-    <string name="haptic_toggle">スイッチ</string>
 
     <string name="hidden_summary">非表示は一覧をすっきりさせるためのものです。アプリを止めたり守ったりはしません。名前を頭から入れれば検索には出ます。</string>
     <string name="hidden_empty">非表示のアプリはありません</string>
@@ -140,8 +151,8 @@
 
     <string name="layout_lock">配置をロック</string>
     <string name="layout_lock_summary">ホームとドックの並び替え・追加・削除をできなくします</string>
-    <string name="backup_export">バックアップを書き出す</string>
-    <string name="backup_import">バックアップを読み込む</string>
+    <string name="backup_export">書き出す</string>
+    <string name="backup_import">読み込む</string>
     <string name="backup_import_confirm">今の配置と設定を、ファイルの内容に置き換えます。</string>
     <string name="backup_import_done">読み込みました。この端末に無いアプリ %1$d 個を飛ばしました。ウィジェット %2$d 個は置き直してください。</string>
     <string name="backup_invalid">このファイルは読み込めません。何も変えていません。</string>
@@ -164,4 +175,9 @@
 
     <string name="default_home_ok">既定のホームアプリです</string>
     <string name="licenses">ライセンス</string>
+    <string name="haptics_enabled">触感フィードバック</string>
+    <string name="haptics_enabled_summary">つかむ・置く・目盛り・スイッチなどで軽く振動します</string>
+    <string name="page_badges_summary">アイコンに出す通知の数・ドット</string>
+    <string name="backup_summary">ホームの並び・非表示のアプリ・設定を 1 つのファイルにまとめます。入れ直しや別の端末で元に戻せます</string>
+    <string name="default_home_summary">押すと、このランチャーをホームアプリに選べます</string>
 </resources>

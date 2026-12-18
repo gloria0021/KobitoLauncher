@@ -24,7 +24,7 @@ class LauncherApplication : Application() {
     val store by lazy { LauncherStore(this) }
     val apps by lazy { AppRepository(this, scope) }
     val icons by lazy { IconCache(this) }
-    val wallpaper by lazy { WallpaperSource(this) }
+    val wallpaper by lazy { WallpaperSource(this, scope) }
     val powerSave by lazy { PowerSaveMonitor(this) }
     val widgets by lazy { LauncherWidgetHost(this) }
     val shortcuts by lazy { ShortcutRepository(this) }

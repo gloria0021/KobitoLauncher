@@ -2,7 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 壁紙の絵は読まない（MANAGE_EXTERNAL_STORAGE は使わない。決済アプリが開かなくなるため。research R1） -->
+    <!-- システムの壁紙の絵は読まない（MANAGE_EXTERNAL_STORAGE は使わない。決済アプリが開かなくなるため。research R1）。
+         ランチャーで選んだ画像を手元に持ち、同じ画像をシステムの壁紙にも設定する（案 A。インストール時に自動で与えられる権限） -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- 長押しのメニューのアンインストール（FR-006） -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- INTERNET は使わない（憲章 IV） -->

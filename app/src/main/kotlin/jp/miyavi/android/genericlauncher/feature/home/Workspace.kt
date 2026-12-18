@@ -18,6 +18,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -28,6 +33,60 @@ import jp.miyavi.android.genericlauncher.core.designsystem.rememberAnimationsRem
 import jp.miyavi.android.genericlauncher.core.model.Cell
 import jp.miyavi.android.genericlauncher.core.model.HomeItem
 import kotlin.math.roundToInt
+
+/**
+ * ランチャーで選んだ壁紙を自分で描く（research R1・R2。Haze の透かす元）。位置はページ送りの割合だけから決め、ガラスの下の絵と
+ * 面の外の絵がずれない（SC-005）。毎フレームの値は描画の中で読む。
+ */
+@Composable
+fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Boolean, modifier: Modifier = Modifier) {
+    val scrim = MaterialTheme.colorScheme.scrim
+    Spacer(
+        modifier.fillMaxSize().drawWithCache {
+            val scale = size.height / image.height
+            val drawW = image.width * scale
+            onDrawBehind {
+                val fraction = wallpaperFraction(pager, scroll)
+                val dx = if (drawW > size.width) -(drawW - size.width) * fraction else (size.width - drawW) / 2f
+                drawImage(
+                    image,
+                    dstOffset = IntOffset(dx.roundToInt(), 0),
+                    dstSize = IntSize(drawW.roundToInt(), size.height.roundToInt()),
+                )
+                if (dim > 0f) drawRect(scrim.copy(alpha = dim))
+            }
+        },
+    )
+}
+
+/**
+ * アプリ一覧の後ろのぼけた壁紙。ぼかし済みの絵を開く割合 [progress] の濃さで重ねるだけ（毎フレームぼかさない）。
+ * 透かす元（haze）には入れない（ドックや検索欄のガラスを毎フレーム描き直さない）。
+ */
+@Composable
+fun WallpaperDepthLayer(image: ImageBitmap, pager: PagerState, scroll: Boolean, dim: Float, progress: () -> Float, modifier: Modifier = Modifier) {
+    val scrim = MaterialTheme.colorScheme.scrim
+    Spacer(
+        modifier.fillMaxSize().drawWithCache {
+            val scale = size.height / image.height
+            val drawW = image.width * scale
+            onDrawBehind {
+                val p = progress()
+                if (p <= 0f) return@onDrawBehind
+                val fraction = wallpaperFraction(pager, scroll)
+                val dx = if (drawW > size.width) -(drawW - size.width) * fraction else (size.width - drawW) / 2f
+                drawImage(
+                    image,
+                    dstOffset = IntOffset(dx.roundToInt(), 0),
+                    dstSize = IntSize(drawW.roundToInt(), size.height.roundToInt()),
+                    alpha = p,
+                )
+                // 下の壁紙と同じ暗さを保つ
+                if (dim > 0f) drawRect(scrim.copy(alpha = dim * p))
+            }
+        },
+    )
+}
 
 /** システムの壁紙の横の位置（0〜1。setWallpaperOffsets）。「ページに合わせて壁紙を動かす」がオフなら真ん中で止める。 */
 fun wallpaperFraction(pager: PagerState, scroll: Boolean): Float = if (scroll) pagerFraction(pager) else WALLPAPER_CENTER

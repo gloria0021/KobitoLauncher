@@ -4,17 +4,18 @@
 
 ## R1. 壁紙を見せる方法（FR-011・016・017）
 
-- **決めたこと（2026-12-18 に作り直し）**:
-  - ランチャーは壁紙の絵を読まない。ウィンドウは `windowShowWallpaper=true` で、システムの壁紙が窓の後ろに透ける。
-  - 壁紙のぼかしは OS のウィンドウぼかし（`WindowManager.LayoutParams.FLAG_BLUR_BEHIND` と `blurBehindRadius`。Android 12 から、許可は要らない）。窓の後ろ全体（＝壁紙。ライブ壁紙も）がぼける。部品は `core/designsystem/WindowBlur.kt`。
-  - OS がぼかしを描けるかは `WindowManager.isCrossWindowBlurEnabled` と `addCrossWindowBlurEnabledListener` で見る（省電力モード・映像のトンネル再生・端末の制限で切れる）。切れているときは、ぼかす代わりに暗くする。
-  - 設定の見本は壁紙の絵が無いので、`WallpaperManager.getWallpaperColors(FLAG_SYSTEM)`（許可は要らない）の色で壁紙の代わりを描く。
-- **理由**: Android 14 から、壁紙の絵を読める `getDrawable()` は「すべてのファイルへのアクセス」（`MANAGE_EXTERNAL_STORAGE`）か、システムアプリだけの `READ_WALLPAPER_INTERNAL` が無いと `SecurityException` になる（SDK 37 の `WallpaperManager` のソースで確認）。前は前者で読んでいたが、その許可があると決済アプリ（PayPay）が開かなかった（マスター指摘 2026-12-18）。
+- **決めたこと（2026-12-18。案 A、マスター選択）**:
+  - システムの壁紙の絵は読まない。Android 14 から `getDrawable()` は「すべてのファイルへのアクセス」（`MANAGE_EXTERNAL_STORAGE`）か、システムアプリだけの `READ_WALLPAPER_INTERNAL` が無いと `SecurityException`（SDK 37 の `WallpaperManager` で確認）。前者があると決済アプリ（PayPay）が開かなかった。
+  - ランチャーで壁紙を選ぶ。写真の選択画面（`PickVisualMedia`。許可は要らない）で画像を選び、設定する場所（ホーム画面／ホーム画面とロック画面）を聞いて、画面の高さに縮め横は画面の 1.5 倍までに切った絵を `filesDir/wallpaper/home.jpg` に保存し、同じ絵を `WallpaperManager.setBitmap`（`SET_WALLPAPER`。インストール時に自動で与えられる）でシステムの壁紙にもする。そのときのシステムの壁紙の ID を一緒に保存する。
+  - 手元の絵を使うのは、保存した ID がシステムの今の壁紙の ID と同じで、ライブ壁紙でないときだけ（`WallpaperRules.decide`）。ID は `addOnColorsChangedListener` と、ホームが前面に戻る `onStart` で見る。違えば「ランチャーの外で変わった」として描くのをやめ、設定で選び直しを勧める。
+  - 手元の絵を使えないときは、ウィンドウは `windowShowWallpaper=true` のままシステムの壁紙を透かし、ぼかしは OS のウィンドウぼかし（`FLAG_BLUR_BEHIND` と `blurBehindRadius`）で作る（`core/designsystem/WindowBlur.kt`）。OS がぼかしを描けるかは `isCrossWindowBlurEnabled` で見て、切れていれば暗くする。
+  - 設定の見本の背景は、手元の絵があればそれ、無ければ `getWallpaperColors`（許可は要らない）の色で描いた代わり。
+- **理由**: 許可なしで壁紙の絵を持てるのは、ランチャー自身が選ばせた画像だけ。ダイナミックカラーはシステムが新しい壁紙から普段どおり作る。
 - **比べた案**:
-  - 壁紙を読んで自分で描き、Haze で透かす（旧案 A。面ごとに壁紙をぼかせるが、上の許可が要る）。
-  - 面ごとに窓の後ろをぼかす（`Window.setBackgroundBlurRadius`。浮いた窓＝ダイアログ専用で、ホームの窓には使えない）。
-  - Launcher3 の方式（`SurfaceControl.Transaction.setBackgroundBlurRadius`・`WallpaperManager.setWallpaperZoomOut`。どちらも `@hide` で、普通のアプリは呼べない。憲章 III）。
-- **要計測**: ぼかしの半径をアプリ一覧の開く割合で変えると、そのたびに窓の属性を送る。半径は 2px 刻みにし、変わったときだけ送る。120Hz で遅れたフレームが 1% を超えるなら、開ききったとき・閉じきったときだけ変える形に落とす。
+  - 全ファイルへのアクセスで読む（旧案。決済アプリが開かない）。許可を一時的に付けて読む（壁紙を変えるたびに付け外しが要る）。
+  - OS のウィンドウぼかしだけ（2026-12-18 に試した。面の下の壁紙がぼけず、ガラスにならなかった。マスター評価「めっちゃ微妙」）。
+  - 面ごとに窓の後ろをぼかす（`Window.setBackgroundBlurRadius`。浮いた窓専用）。Launcher3 の方式（`SurfaceControl.Transaction.setBackgroundBlurRadius` などは `@hide`。憲章 III）。
+- **要スパイク S1**: `setBitmap` した絵の、システムの切り取り方（Android 15 以降の複数の切り取り）と自前で描く位置が一致するか。違っても見えるのはアプリの起動と戻りの間だけ。
 
 ## R2. 壁紙の位置と視差（FR-012）
 
@@ -26,19 +27,19 @@
 
 - **決めたこと**:
   - Haze **2.1.0**（`haze` / `haze-blur` / `haze-glass` / `haze-glass-material3`）。SumahoClaw で同じ Compose・Material 3 の版と組んで動いている。
-  - 透かす元（`hazeSource`）はホームのページ（アイコン・ウィジェット）の 1 層だけ。壁紙は絵が無いので透かす元にできない。面の下に直接見える壁紙はぼけないので、面の後ろの色（Haze の `backgroundColor`）を色味の 50%（`WALLPAPER_VEIL`）にして覆う。
+  - 透かす元（`hazeSource`）は 2 層。1 層目はランチャーで選んだ壁紙（描けるときだけ）、2 層目はホームのページ（アイコン・ウィジェット）。壁紙の層が無いときは、面の下に直接見える壁紙を覆うため、面の後ろの色（Haze の `backgroundColor`）を色味の 50%（`WALLPAPER_VEIL`）にする。
 
     | 面 | 透かすもの |
     |---|---|
-    | ドック | ページ（壁紙は色味で半分覆う） |
-    | 検索欄（ホーム・アプリ一覧・ウィジェット）・ウィジェットの背景 | 何も映さない（色味だけ。`GlassSource.None`。後ろのアイコンが文字とぶつかるため） |
-    | メニュー・ポップアップ | ページ。ガラスは後ろを軽くぼかす（すりガラス、10dp）ので、映ったアイコン・ウィジェットは形と色だけ残る |
-    | アプリ一覧 | 面は描かない。後ろの壁紙を OS のぼかしでぼかし、ホームは開く割合で消える |
-    | フォルダ・ウィジェットの一覧の後ろ | ページを Haze で、壁紙を OS のぼかしで（開く割合に合わせる） |
+    | ドック | 壁紙＋ページ |
+    | 検索欄（ホーム・アプリ一覧・ウィジェット）・ウィジェットの背景 | 壁紙だけ（`GlassSource.WallpaperOnly`。後ろのアイコンが文字とぶつかるため。壁紙の層が無ければ色味だけ） |
+    | メニュー・ポップアップ | 壁紙＋ページ。ガラスは後ろを軽くぼかす（すりガラス、10dp）ので、映ったアイコン・ウィジェットは形と色だけ残る |
+    | アプリ一覧 | 壁紙の層があれば、ガラスは壁紙だけ・ぼかしはぼかし済みの壁紙を開く割合で重ねる。無ければ面は描かず OS のぼかし |
+    | フォルダ・ウィジェットの一覧の後ろ | 壁紙＋ページを Haze で。壁紙の層が無ければ壁紙は OS のぼかしで（開く割合に合わせる） |
 
   - 共通部品は `core/designsystem/Glass.kt` に集める。画面から Haze の API を直接呼ばない。
   - 代わりの面（ぼかし無し）に切り替える条件は 2 つ。省電力モード（`PowerManager.isPowerSaveMode` と `ACTION_POWER_SAVE_MODE_CHANGED`）と、設定で強さが 0。
-- **理由**: Haze は同じウィンドウの中しか透かせない。壁紙を読まない以上、面ごとに透かせるのはランチャーの中身だけ（憲章 III 2.0.0）。
+- **理由**: Haze は同じウィンドウの中しか透かせない。壁紙まで透かすには、ランチャーが壁紙を描く必要がある（憲章 III 2.1.0）。
 - **比べた案**: `Modifier.blur`（自分の中身しかぼかせない）、`RenderEffect` の直書き（SumahoClaw で積んだ部品を捨てることになる）。
 
 ## R4. アプリの一覧と変化の追従（FR-004・007）
@@ -200,8 +201,8 @@
 
 ## R19. 壁紙の調整（FR-061〜063）
 
-- **決めたこと**: ぼかしは OS のウィンドウぼかしで、半径は 1 段 3dp（`WALLPAPER_BLUR_STEP`）。アプリ一覧などを開くと、そこから透過効果の強さで決まる最大の半径まで深くなる。ダークのときの暗さは、ホームの一番下に `scrim` の 30% を敷く。
-- **理由**: 壁紙の絵を読まずにぼかせる、公開された唯一の方法。ライブ壁紙もぼける。
+- **決めたこと**: ランチャーで選んだ壁紙は、縮めた絵に設定を変えたとき 1 回だけ `RenderEffect` を掛けて持ち（ガラスの下の絵にも同じだけ効く）、それ以外は OS のウィンドウぼかしで 1 段 3dp（`WALLPAPER_BLUR_STEP`）。ダークのときの暗さは `scrim` の 30% を重ねる。
+- **理由**: どちらも許可なしでできる。
 
 ## R20. ジェスチャー（FR-064〜067）
 
