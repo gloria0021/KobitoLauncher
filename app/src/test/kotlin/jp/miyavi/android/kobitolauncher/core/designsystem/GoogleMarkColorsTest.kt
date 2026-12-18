@@ -1,0 +1,73 @@
+package jp.miyavi.android.kobitolauncher.core.designsystem
+
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * 検索欄の G の 4 色（Pixel のホームに合わせた）。上・左・下・右が別の色で、形を保つ明るさの差が取れること。
+ * 色はマスターの Pixel の画面（オリーブの壁紙、ライト）に近いテーマで確かめる。
+ */
+@RunWith(RobolectricTestRunner::class)
+class GoogleMarkColorsTest {
+    private val light = lightColorScheme(
+        primary = Color(0xFF4C662B), secondary = Color(0xFF586249), tertiary = Color(0xFF6B5D2F),
+        primaryContainer = Color(0xFFCDEDA3), secondaryContainer = Color(0xFFDCE7C8), tertiaryContainer = Color(0xFFF4E1A7),
+        inversePrimary = Color(0xFFB1D18A), surface = Color(0xFFF9FAEF), onSurface = Color(0xFF1A1C16),
+    )
+    private val dark = darkColorScheme(
+        primary = Color(0xFFB1D18A), secondary = Color(0xFFBFCBAD), tertiary = Color(0xFFD8C68D),
+        primaryContainer = Color(0xFF354E16), secondaryContainer = Color(0xFF404A33), tertiaryContainer = Color(0xFF524619),
+        surface = Color(0xFF12140E), onSurface = Color(0xFFE2E3D8),
+    )
+
+    private fun contrast(a: Color, b: Color) = ColorUtils.calculateContrast(a.toArgb(), b.toArgb())
+
+    /** 止め位置から部品ごとの色を取る（右・下・左・上）。 */
+    private fun parts(stops: Array<Pair<Float, Color>>) = listOf(stops[0].second, stops[2].second, stops[4].second, stops[6].second)
+
+    @Test
+    fun lightPillGivesFourDistinctDeepColors() {
+        val pill = Color(0xFFEAF5D5)
+        val stops = googleMarkStops(MarkRoles.of(light), pill)
+        val (right, bottom, left, top) = parts(stops)
+        assertEquals(4, setOf(right, bottom, left, top).size)
+        assertTrue(contrast(top, pill) >= 4.0)
+        assertTrue(contrast(bottom, pill) >= 4.0)
+        assertTrue(contrast(right, pill) >= 3.0)
+        assertTrue(contrast(left, pill) >= 2.0)
+        // 左は淡い差し色（上より明るい）
+        assertTrue(contrast(left, pill) < contrast(top, pill))
+    }
+
+    @Test
+    fun darkWallpaperBehindLightThemeGivesLightG() {
+        // ライトでもピルが薄く、後ろが暗い壁紙なら明るい G（マスター指摘 2026-12-18）
+        val behind = Color(0xFF2A2E1C)
+        val (right, bottom, left, top) = parts(googleMarkStops(MarkRoles.of(light), behind))
+        listOf(right, bottom, top).forEach { assertTrue(contrast(it, behind) >= 3.0) }
+        assertTrue(contrast(left, behind) >= 2.0)
+        assertTrue(ColorUtils.calculateLuminance(top.toArgb()) > ColorUtils.calculateLuminance(behind.toArgb()))
+    }
+
+    @Test
+    fun darkThemeUsesLightRoles() {
+        val behind = Color(0xFF1E2118)
+        val (_, _, _, top) = parts(googleMarkStops(MarkRoles.of(dark), behind))
+        assertEquals(dark.primary, top)
+    }
+
+    @Test
+    fun sweepWrapsSeamlessly() {
+        val stops = googleMarkStops(MarkRoles.of(light), Color(0xFFEAF5D5))
+        assertEquals(stops.first().second, stops.last().second)
+        assertTrue(stops.toList().zipWithNext().all { (a, b) -> b.first >= a.first })
+    }
+}

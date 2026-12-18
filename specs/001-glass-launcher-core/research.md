@@ -141,7 +141,7 @@
   - `minSdk 33`、`targetSdk`・`compileSdk` は SumahoClaw に合わせる。
   - モジュールは `app` 1 つと、計測用の `benchmark`（Macrobenchmark）の 2 つ。
 - **理由**: この PC で動作実績のある組み合わせで、ビルドの不安を減らす。
-- **パッケージ名（仮）**: `jp.miyavi.android.genericlauncher`、表示名（仮）「GenericLauncher」。正式な名前が決まったら変える。
+- **パッケージ名**: `jp.miyavi.android.kobitolauncher`、表示名「KobitoLauncher」（マスター決定 2026-12-18。仮の名前 GenericLauncher から改名）。改名前に書き出したバックアップ（形式 `jp.miyavi.genericlauncher.backup`）も読める。
 
 ## R13. 性能の測り方（SC-001・002・006）
 

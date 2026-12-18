@@ -11,9 +11,9 @@
 
 ```bash
 ./gradlew testDebugUnitTest          # 決まりの単体テスト（格子・ドロップ・フォルダ・検索・件数・壁紙・バックアップ・ロック）
-./gradlew installDebug               # 実機へ（jp.miyavi.android.genericlauncher.debug）
+./gradlew installDebug               # 実機へ（jp.miyavi.android.kobitolauncher.debug）
 ./gradlew installRelease             # 軽いリリース版（R8。デバッグ用の鍵で署名）
-adb shell am start -n jp.miyavi.android.genericlauncher.debug/jp.miyavi.android.genericlauncher.LauncherActivity
+adb shell am start -n jp.miyavi.android.kobitolauncher.debug/jp.miyavi.android.kobitolauncher.LauncherActivity
 ```
 
 初回はシステムの画面で既定のホームアプリに選ぶ。Pixel Launcher に戻すときは「設定 → アプリ → デフォルトのアプリ → ホームアプリ」。

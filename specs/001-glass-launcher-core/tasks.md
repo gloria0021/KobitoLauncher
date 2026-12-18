@@ -4,7 +4,7 @@
 
 **Tests**: 決まり（格子・検索・件数・壁紙の状態・バックアップ・ロック・フォルダ）の単体テストは憲章の品質ゲートで必須。画面のテストは quickstart の実機の表で行う。
 
-パスは `app/src/main/kotlin/jp/miyavi/android/genericlauncher/`（以下 `…/`）と `app/src/test/kotlin/jp/miyavi/android/genericlauncher/`（以下 `test/`）。
+パスは `app/src/main/kotlin/jp/miyavi/android/kobitolauncher/`（以下 `…/`）と `app/src/test/kotlin/jp/miyavi/android/kobitolauncher/`（以下 `test/`）。
 
 ## Format: `[ID] [P?] [Story] Description`
 

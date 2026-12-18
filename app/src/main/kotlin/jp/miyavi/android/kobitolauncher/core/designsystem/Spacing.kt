@@ -1,0 +1,48 @@
+package jp.miyavi.android.kobitolauncher.core.designsystem
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** 4dp の格子（AGENTS.md 2.4）。数値の正はこのファイル。 */
+object Spacing {
+    val xxs = 2.dp
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 12.dp
+    val l = 16.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+}
+
+object Dimens {
+    /** アイコンの基準の大きさ（設定の 70〜130% を掛ける）。 */
+    val iconBase = 56.dp
+    val iconLabelGap = 4.dp
+    val screenHorizontal = 16.dp
+    /** ドックの上下の余白。 */
+    val dockVerticalPadding = 12.dp
+    val searchPillHeight = 56.dp
+    val searchPillToDock = 12.dp
+    val minTouchTarget = 48.dp
+    /** 件数の文字はアイコンの大きさで変えない（AGENTS.md 2.9）。 */
+    /** アプリ一覧の持ち手の上の余白。 */
+    val sheetHandleArea = 24.dp
+    val pageIndicatorDot = 6.dp
+    val fastScrollerWidth = 24.dp
+    val folderTileGap = 2.dp
+    /** ウィジェットの大きさを変える取っ手。 */
+    val resizeHandle = 20.dp
+    /** ドラッグ中に端で隣のページへ送る幅。 */
+    val pageEdgeZone = 28.dp
+}
+
+/** 壁紙の上に直接載る名前の影（AGENTS.md 2.3）。色は scrim、ここでは強さと形だけ。 */
+object LabelShadow {
+    const val ALPHA = 0.55f
+    val offset = Offset(0f, 1.5f)
+    const val BLUR = 6f
+}
+
+/** 件数の文字の大きさ（固定。AGENTS.md 2.9）。 */
+val BadgeTextSize = 12.sp

@@ -1,0 +1,85 @@
+package jp.miyavi.android.kobitolauncher
+
+import android.app.Application
+import android.app.UiModeManager
+import jp.miyavi.android.kobitolauncher.core.model.DarkMode
+import android.content.Context
+import jp.miyavi.android.kobitolauncher.core.apps.AppRepository
+import jp.miyavi.android.kobitolauncher.core.icons.IconCache
+import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
+import jp.miyavi.android.kobitolauncher.core.shortcuts.ShortcutRepository
+import jp.miyavi.android.kobitolauncher.core.store.LauncherStore
+import jp.miyavi.android.kobitolauncher.core.wallpaper.PowerSaveMonitor
+import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperSource
+import jp.miyavi.android.kobitolauncher.core.widgets.LauncherWidgetHost
+import jp.miyavi.android.kobitolauncher.feature.home.GridPlacement
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/** 依存の組み立て（ホームと設定で共有する）。 */
+class LauncherApplication : Application() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val store by lazy { LauncherStore(this) }
+    val apps by lazy { AppRepository(this, scope) }
+    val icons by lazy { IconCache(this) }
+    val wallpaper by lazy { WallpaperSource(this, scope) }
+    val powerSave by lazy { PowerSaveMonitor(this) }
+    val widgets by lazy { LauncherWidgetHost(this) }
+    val shortcuts by lazy { ShortcutRepository(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // 明暗（自動・ライト・ダーク）。アプリ単位の夜のモードにすると、ランチャーの画面もウィジェットも同じ明暗になる。
+        // 自動は端末の設定に従う（MODE_NIGHT_AUTO はアプリ単位では「端末に従う」）。値が変われば画面は作り直される
+        scope.launch {
+            store.settings.map { it.darkMode }.distinctUntilChanged().collect { mode ->
+                val ui = getSystemService(UiModeManager::class.java)
+                val target = when (mode) {
+                    DarkMode.Auto -> UiModeManager.MODE_NIGHT_AUTO
+                    DarkMode.Light -> UiModeManager.MODE_NIGHT_NO
+                    DarkMode.Dark -> UiModeManager.MODE_NIGHT_YES
+                }
+                runCatching { ui.setApplicationNightMode(target) }
+            }
+        }
+        // 格子とドックの数が変わったら、入らなくなった要素を消さずに移す（FR-040）
+        scope.launch {
+            store.settings.map { Triple(it.columns, it.rows, it.dockSize) }.distinctUntilChanged().collect { (cols, rows, dock) ->
+                val metrics = resources.displayMetrics
+                val cellW = metrics.widthPixels / cols.toFloat()
+                val cellH = metrics.heightPixels * 0.7f / rows
+                store.updateLayout { layout ->
+                    GridPlacement.trimEmptyPages(
+                        GridPlacement.reflow(layout, cols, rows, dock) { w ->
+                            val (mw, mh) = jp.miyavi.android.kobitolauncher.feature.widgets.minSpanFor(widgets.info(w.appWidgetId), cellW, cellH)
+                            jp.miyavi.android.kobitolauncher.core.model.Span(mw, mh)
+                        },
+                    )
+                }
+            }
+        }
+        // アイコンの形・テーマが変わったら古い絵は使わない（キャッシュのキーに含むので、ここではファイルの掃除だけ）
+        // アンインストールされたアプリを、ホーム・ドック・フォルダ・非表示から取り除く（FR-007・023・027・051）
+        scope.launch {
+            apps.removedPackages.collect { pkg ->
+                val removedWidgets = mutableListOf<Int>()
+                store.updateLayout { layout ->
+                    GridPlacement.removePackage(layout, pkg) { w: WidgetItem ->
+                        val owner = widgets.info(w.appWidgetId)?.provider?.packageName
+                            ?: android.content.ComponentName.unflattenFromString(w.provider)?.packageName
+                        if (owner == pkg) removedWidgets += w.appWidgetId
+                        owner
+                    }
+                }
+                removedWidgets.forEach { widgets.deleteId(it) }
+                store.updateHidden { set -> set.filterNot { it.packageName == pkg }.toSet() }
+            }
+        }
+    }
+}
+
+val Context.launcherApp: LauncherApplication get() = applicationContext as LauncherApplication

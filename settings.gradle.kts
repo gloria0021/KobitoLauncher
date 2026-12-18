@@ -12,6 +12,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "GenericLauncher"
+rootProject.name = "KobitoLauncher"
 include(":app")
 include(":benchmark")

@@ -1,4 +1,4 @@
-# AGENTS.md — GenericLauncher
+# AGENTS.md — KobitoLauncher
 
 このリポジトリで作業するすべてのエージェント・開発者向けの指示。憲章は `.specify/memory/constitution.md`。
 

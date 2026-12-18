@@ -1,0 +1,552 @@
+package jp.miyavi.android.kobitolauncher.feature.drawer
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassSource
+import jp.miyavi.android.kobitolauncher.core.designsystem.commonSpec
+import jp.miyavi.android.kobitolauncher.core.designsystem.searchBarColor
+import jp.miyavi.android.kobitolauncher.core.designsystem.OnWallpaper
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import jp.miyavi.android.kobitolauncher.core.model.SurfaceKind
+import jp.miyavi.android.kobitolauncher.core.designsystem.DRAWER_CORNER
+import jp.miyavi.android.kobitolauncher.core.designsystem.GoogleMark
+import jp.miyavi.android.kobitolauncher.core.designsystem.SEARCH_MARK_SIZE
+import jp.miyavi.android.kobitolauncher.core.designsystem.toDrawerSpec
+import jp.miyavi.android.kobitolauncher.core.designsystem.withCommon
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
+import jp.miyavi.android.kobitolauncher.R
+import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
+import jp.miyavi.android.kobitolauncher.core.designsystem.DRAWER_LABEL_SHADOW_BELOW
+import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
+import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
+import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherHaptics
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
+import jp.miyavi.android.kobitolauncher.core.designsystem.SHEET_OPEN_THRESHOLD
+import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
+import jp.miyavi.android.kobitolauncher.core.designsystem.DRAWER_OPACITY
+import jp.miyavi.android.kobitolauncher.core.icons.IconSpec
+import jp.miyavi.android.kobitolauncher.core.search.SearchMatcher
+import jp.miyavi.android.kobitolauncher.feature.home.HomeUiState
+import jp.miyavi.android.kobitolauncher.feature.home.ItemTile
+import jp.miyavi.android.kobitolauncher.feature.home.componentKey
+import jp.miyavi.android.kobitolauncher.feature.home.iconSizeFor
+import jp.miyavi.android.kobitolauncher.feature.home.labelHeightFor
+import jp.miyavi.android.kobitolauncher.feature.home.labelStyle
+import jp.miyavi.android.kobitolauncher.feature.home.rememberAppIcon
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * アプリ一覧のシートの開き具合（0 = 閉、1 = 開。FR-042、AGENTS.md 2.8）。
+ * 指で動かす間は snapTo で指に付け、離したら速さを引き継いだばねで止める。動いている途中でつかめる。
+ */
+@Stable
+class DrawerController(
+    private val scope: CoroutineScope,
+    private val haptics: () -> LauncherHaptics,
+    private val animationsRemoved: () -> Boolean,
+) {
+    val progress = Animatable(0f)
+    var heightPx = 1f
+    var focusSearch by mutableStateOf(false)
+    private var dragging = false
+    private var dragValue = 0f
+    private var openSide = false
+
+    val isOpenOrOpening: Boolean get() = progress.targetValue > 0f || progress.value > 0f
+
+    /** [deltaPx] は開く向きが正。 */
+    fun dragBy(deltaPx: Float) {
+        if (!dragging) {
+            dragging = true
+            dragValue = progress.value
+        }
+        dragValue = (dragValue + deltaPx / heightPx).coerceIn(0f, 1f)
+        val v = dragValue
+        scope.launch { progress.snapTo(v) }
+        val side = v >= SHEET_OPEN_THRESHOLD
+        if (side != openSide) {
+            openSide = side
+            haptics().threshold()
+        }
+    }
+
+    /** 離した。[velocityPx] は開く向きが正（px/秒）。 */
+    fun settle(velocityPx: Float, flingPx: Float) {
+        val current = if (dragging) dragValue else progress.value
+        dragging = false
+        val open = when {
+            velocityPx > flingPx -> true
+            velocityPx < -flingPx -> false
+            else -> current >= SHEET_OPEN_THRESHOLD
+        }
+        if (open != openSide) {
+            // 素早く払ったときは離した瞬間に鳴らす（AGENTS.md 2.11）
+            openSide = open
+            haptics().threshold()
+        }
+        animate(if (open) 1f else 0f, velocityPx / heightPx)
+    }
+
+    fun open(focus: Boolean = false) {
+        focusSearch = focus
+        openSide = true
+        dragging = false
+        animate(1f, 0f)
+    }
+
+    fun close() {
+        openSide = false
+        dragging = false
+        focusSearch = false
+        animate(0f, 0f)
+    }
+
+    fun snapTo(value: Float) {
+        scope.launch { progress.snapTo(value) }
+    }
+
+    private fun animate(target: Float, velocity: Float) {
+        scope.launch {
+            if (animationsRemoved()) progress.snapTo(target)
+            else progress.animateTo(target, LargeMotionScheme.defaultSpatialSpec(), initialVelocity = velocity)
+        }
+    }
+}
+
+/**
+ * アプリ一覧（US1）。持ち手・検索欄・50 音順の格子・スクロールバー。面はドックとは別の個別の設定（FR-039）。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun AppDrawerSheet(
+    state: HomeUiState,
+    drawer: DrawerController,
+    iconSpec: IconSpec,
+    flingPx: Float,
+    onLaunch: (AppEntry, Rect) -> Unit,
+    onLongPress: (AppEntry, Rect, Offset) -> Unit,
+    onWebSearch: ((String) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val settings = state.settings
+    var query by remember { mutableStateOf("") }
+    val gridState = rememberLazyGridState()
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+
+    // 閉じたら検索を消し、一覧を先頭へ（位置の復元は動かさない）
+    LaunchedEffect(drawer) {
+        snapshotFlow { drawer.progress.value == 0f }.collect { closed ->
+            if (closed) {
+                query = ""
+                focusManager.clearFocus()
+                keyboard?.hide()
+                gridState.scrollToItem(0)
+            }
+        }
+    }
+    LaunchedEffect(drawer) {
+        snapshotFlow { drawer.focusSearch && drawer.progress.value > 0.6f }.collect { want ->
+            if (want) {
+                runCatching { focus.requestFocus() }
+                keyboard?.show()
+                drawer.focusSearch = false
+            }
+        }
+    }
+
+    val results = remember(query, state.allApps, state.hidden) {
+        SearchMatcher.search(state.allApps, query, { it.searchKey }, { it.componentKey() in state.hidden })
+    }
+    val nested = remember(drawer, flingPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0 && drawer.progress.value < 1f) {
+                    drawer.dragBy(-available.y)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0) {
+                    drawer.dragBy(-available.y)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (drawer.progress.value < 1f) {
+                    drawer.settle(-available.y, flingPx)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+    // 面に色味を塗らない（DRAWER_OPACITY）ので、名前は常に影で読ませる
+    val shadowLabels = DRAWER_OPACITY < DRAWER_LABEL_SHADOW_BELOW
+
+    // 面の透過効果は中身と別の層に置く（スクロールのたびに透過効果を描き直さない）。
+    // ランチャーで選んだ壁紙を描けていないときは面を描かず、後ろの壁紙を開く割合で OS がぼかす（WindowBehindBlur）。
+    // ぼかしのときは後ろの壁紙がもうぼけている（WallpaperDepthLayer）ので、面では何もしない
+    val surface = settings.drawerSurface.withCommon(settings.glassKind, settings.glassStrength)
+    if (state.wallpaperImage != null && surface.kind != SurfaceKind.Blur) {
+        Box(modifier.fillMaxSize().glassSurface(surface.toDrawerSpec(), RoundedCornerShape(topStart = DRAWER_CORNER, topEnd = DRAWER_CORNER)))
+    }
+    Column(
+        modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+    ) {
+        // 面に色を塗らないので、中身は壁紙の上の文字（白＋影）として描く（マスター指摘 2026-12-18: 黒文字で見えない）
+        CompositionLocalProvider(LocalContentColor provides OnWallpaper) {
+            // 持ち手と検索欄: ここを引いても開閉できる
+            Column(
+                Modifier.fillMaxWidth().pointerInput(drawer, flingPx) {
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    detectVerticalDragGestures(
+                        onDragStart = { tracker.resetTracking() },
+                        onVerticalDrag = { change, dy ->
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            drawer.dragBy(-dy)
+                            change.consume()
+                        },
+                        onDragEnd = { drawer.settle(-tracker.calculateVelocity().y, flingPx) },
+                        onDragCancel = { drawer.settle(0f, flingPx) },
+                    )
+                },
+            ) {
+                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally), color = OnWallpaper.copy(alpha = 0.7f))
+                SearchField(
+                    query = query,
+                    onQuery = { query = it },
+                    focus = focus,
+                    onSubmit = {
+                        results.firstOrNull()?.let { onLaunch(it, Rect.Zero) } ?: if (query.isNotBlank()) onWebSearch?.invoke(query) else Unit
+                    },
+                    modifier = Modifier.padding(horizontal = Spacing.l).padding(bottom = Spacing.s),
+                    googleMark = true,
+                )
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val columns = settings.columns
+                val cellW = maxWidth / columns
+                val style = labelStyle(settings.home, shadow = shadowLabels)
+                val labelH = labelHeightFor(style)
+                val cellH = Dimens.iconBase * (settings.home.iconScale / 100f) + labelH + 28.dp
+                val iconSize = iconSizeFor(settings.home, cellW, cellH, labelH)
+                val showing = if (query.isBlank()) state.drawerApps else results
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    state = gridState,
+                    modifier = Modifier.fillMaxSize().nestedScroll(nested).imePadding(),
+                    contentPadding = PaddingValues(start = Spacing.s, end = Dimens.fastScrollerWidth, bottom = Spacing.xxl),
+                ) {
+                    items(showing, key = { it.componentKey() }) { entry ->
+                        DrawerTile(entry, state, iconSpec, iconSize, style, cellH, onLaunch, onLongPress)
+                    }
+                    if (query.isNotBlank()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "web") {
+                            if (onWebSearch != null) {
+                                WebSearchRow(query) { onWebSearch(query) }
+                            } else if (results.isEmpty()) {
+                                Text(stringResource(R.string.search_none), modifier = Modifier.padding(Spacing.l), style = labelStyle(settings.home, shadow = true).copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize, textAlign = androidx.compose.ui.text.style.TextAlign.Start), color = OnWallpaper)
+                            }
+                        }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "nav") { Spacer(Modifier.navigationBarsPadding()) }
+                }
+                if (query.isBlank()) {
+                    FastScroller(state.drawerApps, gridState, Modifier.align(Alignment.CenterEnd))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerTile(
+    entry: AppEntry,
+    state: HomeUiState,
+    spec: IconSpec,
+    iconSize: androidx.compose.ui.unit.Dp,
+    style: androidx.compose.ui.text.TextStyle,
+    cellH: androidx.compose.ui.unit.Dp,
+    onLaunch: (AppEntry, Rect) -> Unit,
+    onLongPress: (AppEntry, Rect, Offset) -> Unit,
+) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    var pressed by remember { mutableStateOf(false) }
+    val image = rememberAppIcon(entry, spec)
+    ItemTile(
+        image = image,
+        label = entry.label,
+        iconSize = iconSize,
+        style = style,
+        showLabel = true,
+        labelColor = OnWallpaper,
+        shape = state.settings.iconShape,
+        badge = state.badgeFor(entry.component.packageName),
+        badgeStyle = state.settings.badgeStyle,
+        pressed = pressed,
+        modifier = Modifier
+            .height(cellH)
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .pointerInput(entry) {
+                detectTapGestures(
+                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                    onTap = { onLaunch(entry, bounds) },
+                    onLongPress = { p -> pressed = false; onLongPress(entry, bounds, bounds.topLeft + p) },
+                )
+            },
+    )
+}
+
+/** 検索欄。入力中は縁を同系色の色相を回すグラデーションにする（AGENTS.md 2.2）。 */
+@Composable
+internal fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    focus: FocusRequester,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** 中身が空のときの文字。アプリ一覧では出さない（マスター指定 2026-12-18）。 */
+    hint: String? = null,
+    /** 左の印を G（GoogleMark）にするか。アプリ一覧の検索だけ。ウィジェットの検索は検索の印のまま。 */
+    googleMark: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
+    val lifted = remember(colors.primary) { hueShift(colors.primary, 40f) }
+    val shape = CircleShape
+    // 入力中だけ同系色のグラデーションの縁（AGENTS.md 2.2）。出るときは弾まない色の動き
+    val glow by animateFloatAsState(if (focused) 1f else 0f, if (focused) MaterialTheme.motionScheme.defaultEffectsSpec() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "searchGlow")
+    val brush = remember(colors.primary, lifted) { Brush.linearGradient(listOf(colors.primary, lifted, colors.primary)) }
+    BasicTextField(
+        value = query,
+        onValueChange = onQuery,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(Dimens.searchPillHeight)
+            .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused },
+        decorationBox = { inner ->
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .searchBarSurface(shape)
+                    .drawWithContent {
+                        drawContent()
+                        if (glow > 0f) {
+                            val stroke = 2.dp.toPx()
+                            drawRoundRect(brush, topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2), size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                        }
+                    }
+                    .padding(start = Spacing.l, end = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            ) {
+                if (googleMark) GoogleMark(SEARCH_MARK_SIZE, contentDescription = null, surface = searchBarColor())
+                else Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.primary)
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty() && hint != null) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    inner()
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQuery("") }) {
+                        Icon(painterResource(R.drawable.ic_huge_close), contentDescription = stringResource(R.string.search_clear), tint = colors.onSurfaceVariant)
+                    }
+                } else {
+                    Spacer(Modifier.width(Spacing.m))
+                }
+            }
+        },
+    )
+}
+
+/** 検索欄の面（テーマの面の色。下にぼかし）。ホームのピル・アプリ一覧・ウィジェットの検索で共通。 */
+@Composable
+fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape): Modifier =
+    this
+        // 検索欄は壁紙だけを映す（ページのアイコンが透けて文字とぶつからないように。マスター指摘 2026-12-18）
+        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly), CircleShape)
+        .background(searchBarColor(), shape)
+
+/** 色相を [degrees] だけ回して少し明るくした相方（Zen の EnergyShift.lift と同じ考え方）。 */
+private fun hueShift(color: Color, degrees: Float): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(color.toArgb(), hsl)
+    hsl[0] = (hsl[0] + degrees) % 360f
+    hsl[2] = (hsl[2] + 0.08f).coerceAtMost(0.9f)
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+/** 頭の文字で送るスクロールバー。文字が変わるたびに細かい目盛りの触感。 */
+@Composable
+private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Modifier = Modifier) {
+    val letters = remember(apps) {
+        val firsts = LinkedHashMap<String, Int>()
+        apps.forEachIndexed { i, e -> firsts.putIfAbsent(e.indexLetter, i) }
+        firsts.entries.map { it.key to it.value }
+    }
+    if (letters.size < 2) return
+    val haptics = LocalLauncherHaptics.current
+    val scope = rememberCoroutineScope()
+    var active by remember { mutableIntStateOf(-1) }
+    var heightPx by remember { mutableStateOf(1f) }
+    fun pick(y: Float) {
+        val index = ((y / heightPx) * letters.size).toInt().coerceIn(0, letters.lastIndex)
+        if (index != active) {
+            active = index
+            haptics.frequentDetent()
+            scope.launch { grid.scrollToItem(letters[index].second) }
+        }
+    }
+    Box(
+        modifier
+            .fillMaxHeight()
+            .width(Dimens.fastScrollerWidth)
+            .onGloballyPositioned { heightPx = it.size.height.toFloat().coerceAtLeast(1f) }
+            .pointerInput(letters) {
+                detectVerticalDragGestures(
+                    onDragStart = { pick(it.y) },
+                    onVerticalDrag = { change, _ -> pick(change.position.y); change.consume() },
+                    onDragEnd = { active = -1 },
+                    onDragCancel = { active = -1 },
+                )
+            }
+            .pointerInput(letters) { detectTapGestures(onPress = { pick(it.y); tryAwaitRelease(); active = -1 }) },
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.Center)
+                .width(4.dp)
+                .fillMaxHeight(0.6f)
+                .background(OnWallpaper.copy(alpha = 0.35f), CircleShape),
+        )
+        if (active >= 0) {
+            val y = (active + 0.5f) / letters.size
+            Box(
+                Modifier
+                    .offset { IntOffset(-(56.dp).roundToPx(), (heightPx * y - 24.dp.toPx()).toInt()) }
+                    .size(48.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(letters[active].first, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+    }
+}
+
+/** 「Google アプリで検索」の行（検索欄と同じ面の色のピル）。 */
+@Composable
+private fun WebSearchRow(query: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .padding(horizontal = Spacing.m, vertical = Spacing.m)
+            .fillMaxWidth()
+            .heightIn(min = Dimens.minTouchTarget)
+            .clip(CircleShape)
+            .searchBarSurface()
+            .clickable(onClick = onClick)
+            .padding(horizontal = Spacing.l, vertical = Spacing.m),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        Icon(painterResource(R.drawable.ic_huge_globe), contentDescription = null, tint = colors.primary)
+        Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+}

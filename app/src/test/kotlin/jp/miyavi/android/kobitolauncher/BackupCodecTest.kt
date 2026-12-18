@@ -1,0 +1,65 @@
+package jp.miyavi.android.kobitolauncher
+
+import jp.miyavi.android.kobitolauncher.core.model.AppItem
+import jp.miyavi.android.kobitolauncher.core.model.AppKey
+import jp.miyavi.android.kobitolauncher.core.model.Cell
+import jp.miyavi.android.kobitolauncher.core.model.FolderItem
+import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
+import jp.miyavi.android.kobitolauncher.core.model.IconShape
+import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
+import jp.miyavi.android.kobitolauncher.core.model.Page
+import jp.miyavi.android.kobitolauncher.core.model.Span
+import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
+import jp.miyavi.android.kobitolauncher.core.store.Backup
+import jp.miyavi.android.kobitolauncher.core.store.BackupCodec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupCodecTest {
+    private fun app(id: Long, pkg: String, x: Int, y: Int = 0) = AppItem(id, AppKey(pkg, "$pkg.Main"), Cell(x, y))
+
+    @Test fun roundTripRestoresSameDevice() {
+        val layout = HomeLayout(
+            pages = listOf(Page(1, listOf(app(1, "a", 0), FolderItem(2, "f", listOf(app(3, "b", 0), app(4, "c", 0)), Cell(1, 0))))),
+            dock = listOf(app(5, "d", 0), null, null, null),
+            nextId = 6,
+        )
+        val settings = LauncherSettings(iconShape = IconShape.Square, columns = 5)
+        val text = BackupCodec.encode(layout, setOf(AppKey("e", "e.Main")), settings, now = 1)
+        val result = BackupCodec.decode(text, userSerial = 0) { _, _ -> true } as BackupCodec.Result.Ok
+        assertEquals(layout.pages, result.layout.pages)
+        assertEquals(layout.dock, result.layout.dock)
+        assertEquals(settings, result.settings)
+        assertEquals(setOf(AppKey("e", "e.Main")), result.hidden)
+        assertEquals(0, result.skipped)
+    }
+
+    @Test fun skipsMissingAppsAndWidgets() {
+        val layout = HomeLayout(pages = listOf(Page(1, listOf(app(1, "a", 0), app(2, "gone", 1), WidgetItem(3, 42, "w/x", Cell(0, 2), Span(2, 2))))))
+        val text = BackupCodec.encode(layout, emptySet(), LauncherSettings(), now = 1)
+        assertTrue(!text.contains("42"))
+        val result = BackupCodec.decode(text, 0) { pkg, _ -> pkg != "gone" } as BackupCodec.Result.Ok
+        assertEquals(listOf(1L), result.layout.pages.flatMap { it.items }.map { it.id })
+        assertEquals(1, result.skipped)
+        assertEquals(1, result.widgets)
+    }
+
+    @Test fun rejectsBrokenOrForeignFiles() {
+        assertEquals(BackupCodec.Result.Invalid, BackupCodec.decode("{not json", 0) { _, _ -> true })
+        assertEquals(BackupCodec.Result.Invalid, BackupCodec.decode("""{"format":"other","exportedAt":1,"layout":{},"hidden":[],"settings":{}}""", 0) { _, _ -> true })
+    }
+
+    @Test fun readsBackupsWrittenBeforeRename() {
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), LauncherSettings(), 1)
+            .replace(Backup.FORMAT, "jp.miyavi.genericlauncher.backup")
+        assertTrue(BackupCodec.decode(text, 0) { _, _ -> true } is BackupCodec.Result.Ok)
+    }
+
+    @Test fun clampsOutOfRangeSettings() {
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), LauncherSettings(columns = 99, glassStrength = -3), now = 1)
+        val result = BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok
+        assertEquals(6, result.settings.columns)
+        assertEquals(0, result.settings.glassStrength)
+    }
+}

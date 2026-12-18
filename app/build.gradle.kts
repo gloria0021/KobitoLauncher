@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "jp.miyavi.android.genericlauncher"
+    namespace = "jp.miyavi.android.kobitolauncher"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "jp.miyavi.android.genericlauncher"
+        applicationId = "jp.miyavi.android.kobitolauncher"
         minSdk = 33
         targetSdk = 37
         versionCode = 1

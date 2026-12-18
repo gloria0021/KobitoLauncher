@@ -1,0 +1,198 @@
+package jp.miyavi.android.kobitolauncher.feature.home
+
+import android.content.pm.ApplicationInfo
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import jp.miyavi.android.kobitolauncher.R
+import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
+import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
+import jp.miyavi.android.kobitolauncher.core.designsystem.menuSpec
+
+/** 端末に初めから入っていて、更新もしていないアプリは消せない。 */
+fun AppEntry.isUninstallable(): Boolean {
+    val flags = info.applicationInfo.flags
+    return flags and ApplicationInfo.FLAG_SYSTEM == 0 || flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+}
+
+/** ツールバーのボタンの高さ（押せる所 48dp 以上）。 */
+private val BUTTON_HEIGHT = 52.dp
+/** ボタンの外側の角（ピルの半分）と、つながった内側の角。 */
+private val OUTER_CORNER = 26.dp
+private val INNER_CORNER = 8.dp
+/** ツールバーの面の内側の余白と、ボタンどうしの間（M3 Expressive のつながったボタンの間）。 */
+private val TOOLBAR_PADDING = 5.dp
+private val BUTTON_GAP = 3.dp
+/** ツールバーの上端（ステータスバーを隠した所）。 */
+private val TOOLBAR_TOP = 6.dp
+/** 指が乗ったとみなす範囲を、ボタンの下へ広げる量（ボタンより下を持っていても狙える）。 */
+private val HIT_SLOP_BELOW = 28.dp
+
+/**
+ * 持ち上げたときの置き場（案 B「浮かぶツールバー」。マスター選択 2026-12-18）。M3 Expressive のつながったボタンの群れが上から弾んで降り、
+ * ふだんは印だけ。指が乗ったボタンだけが横へ伸びて名前を出し、丸い形と強い色に変わる（形と色で置ける位置を示す。AGENTS.md 2.2）。
+ * 色の役割: 非表示は primary、アプリ情報は tertiary、アンインストールと「ホームから外す」は error（危ない操作）。
+ * アプリ一覧から: 隠す・アプリ情報・アンインストール。ホーム・ドック・フォルダから: 「ホームから外す」の × だけ（ロック中は出さない）。
+ * 指の位置は DragController が見て、ここは見た目と位置の報告だけ。
+ */
+@Composable
+fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, modifier: Modifier = Modifier) {
+    val origin = drag.origin
+    val fromDrawer = origin == DragOrigin.Drawer && entry != null
+    val fromHome = removable && (origin is DragOrigin.Page || origin is DragOrigin.Dock || origin is DragOrigin.Folder)
+    val show = drag.isActive && !drag.pending && (fromDrawer || fromHome)
+    val showing by rememberUpdatedState(show)
+    val uninstallable = remember(entry) { entry?.isUninstallable() == true }
+    val actions = remember(uninstallable, fromDrawer) {
+        if (!fromDrawer) listOf(DragAction.Remove) else buildList {
+            add(DragAction.Hide)
+            add(DragAction.AppInfo)
+            if (uninstallable) add(DragAction.Uninstall)
+        }
+    }
+    LaunchedEffect(show) { if (!show) drag.geometry.actionTargets = emptyMap() }
+    // 置き場を出している間はステータスバーを隠し、その場所を使う（時計やアイコンと重ならない。マスター指摘 2026-12-18）
+    val view = LocalView.current
+    DisposableEffect(show) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (show) controller?.hide(WindowInsetsCompat.Type.statusBars())
+        onDispose { if (show) controller?.show(WindowInsetsCompat.Type.statusBars()) }
+    }
+    val motion = MaterialTheme.motionScheme
+    val density = LocalDensity.current
+    AnimatedVisibility(
+        visible = show,
+        modifier = modifier.fillMaxWidth(),
+        // 上から弾んで降りる（Expressive の空間のばね）。消えるときは速く上へ
+        enter = slideInVertically(motion.defaultSpatialSpec()) { -it * 2 } + fadeIn(motion.defaultEffectsSpec()),
+        exit = slideOutVertically(motion.fastSpatialSpec()) { -it } + fadeOut(motion.fastEffectsSpec()),
+        label = "dragActionBar",
+    ) {
+        Box(Modifier.fillMaxWidth().padding(top = TOOLBAR_TOP), contentAlignment = Alignment.TopCenter) {
+            Row(
+                Modifier
+                    .glassSurface(menuSpec(), RoundedCornerShape(OUTER_CORNER + TOOLBAR_PADDING))
+                    .padding(TOOLBAR_PADDING)
+                    .animateContentSize(motion.defaultSpatialSpec()),
+                horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                actions.forEachIndexed { index, action ->
+                    ToolbarSlot(
+                        action = action,
+                        active = drag.target == DropTarget.Action(action),
+                        first = index == 0,
+                        last = index == actions.lastIndex,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            if (!showing) return@onGloballyPositioned
+                            // 指の当たりは、ボタンの間の半分ずつと、下へ少し広げる（隣と隙間なく、狙いやすく）
+                            val b = coords.boundsInRoot()
+                            val half = with(density) { (BUTTON_GAP / 2).toPx() + TOOLBAR_PADDING.toPx() * if (index == 0 || index == actions.lastIndex) 1 else 0 }
+                            val hit = Rect(b.left - half, 0f, b.right + half, b.bottom + with(density) { HIT_SLOP_BELOW.toPx() })
+                            drag.geometry.actionTargets = drag.geometry.actionTargets + (action to hit)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** ツールバーの 1 つ。ふだんは印だけ、乗ったら横へ伸びて名前と丸い形・強い色。 */
+@Composable
+private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, last: Boolean, modifier: Modifier) {
+    val motion = MaterialTheme.motionScheme
+    val colors = MaterialTheme.colorScheme
+    val (icon, label) = when (action) {
+        DragAction.Hide -> R.drawable.ic_huge_view_off to R.string.menu_hide
+        DragAction.AppInfo -> R.drawable.ic_huge_app_info to R.string.menu_app_info
+        DragAction.Uninstall -> R.drawable.ic_huge_delete to R.string.menu_uninstall
+        DragAction.Remove -> R.drawable.ic_huge_close to R.string.menu_remove
+    }
+    val (hot, onHot) = when (action) {
+        DragAction.Hide -> colors.primary to colors.onPrimary
+        DragAction.AppInfo -> colors.tertiary to colors.onTertiary
+        DragAction.Uninstall, DragAction.Remove -> colors.error to colors.onError
+    }
+    val container by animateColorAsState(if (active) hot else colors.onSurface.copy(alpha = IDLE_ALPHA), motion.defaultEffectsSpec(), label = "toolbarSlotContainer")
+    val content by animateColorAsState(if (active) onHot else colors.onSurface, motion.defaultEffectsSpec(), label = "toolbarSlotContent")
+    // つながった形: 両端の外側は丸く、内側は小さな角。乗ったボタンは全部丸くなる（形の変化で示す）
+    val start by animateDpAsState(if (active || first) OUTER_CORNER else INNER_CORNER, motion.fastSpatialSpec(), label = "toolbarSlotStart")
+    val end by animateDpAsState(if (active || last) OUTER_CORNER else INNER_CORNER, motion.fastSpatialSpec(), label = "toolbarSlotEnd")
+    val pad by animateDpAsState(if (active) ACTIVE_PADDING else IDLE_PADDING, motion.fastSpatialSpec(), label = "toolbarSlotPadding")
+    val shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)
+    Row(
+        modifier
+            .height(BUTTON_HEIGHT)
+            .widthIn(min = BUTTON_HEIGHT)
+            .clip(shape)
+            .background(container)
+            .padding(horizontal = pad),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = stringResource(label), tint = content, modifier = Modifier.size(ICON_SIZE))
+        AnimatedVisibility(
+            visible = active,
+            enter = expandHorizontally(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+            exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+            label = "toolbarSlotLabel",
+        ) {
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.labelLarge,
+                color = content,
+                maxLines = 1,
+                modifier = Modifier.padding(start = Spacing.s),
+            )
+        }
+    }
+}
+
+/** ふだんのボタンの面の濃さ（onSurface を薄く重ねる）。 */
+private const val IDLE_ALPHA = 0.08f
+private val ICON_SIZE = 20.dp
+private val IDLE_PADDING: Dp = 16.dp
+private val ACTIVE_PADDING: Dp = 20.dp

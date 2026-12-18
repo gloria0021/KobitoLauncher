@@ -105,7 +105,7 @@ app/
 └── src/
     ├── main/
     │   ├── AndroidManifest.xml   # HOME の Activity、通知リスナー、<queries>
-    │   ├── kotlin/jp/miyavi/android/genericlauncher/
+    │   ├── kotlin/jp/miyavi/android/kobitolauncher/
     │   │   ├── LauncherApplication.kt
     │   │   ├── LauncherActivity.kt          # HOME。ホームとアプリ一覧のシート
     │   │   ├── SettingsActivity.kt
@@ -128,7 +128,7 @@ app/
     │   │       └── settings/                # 設定の各画面・非表示の管理
     │   ├── res/drawable/ic_huge_*.xml       # Hugeicons Stroke Rounded（必要なものだけ）
     │   └── assets/licenses/hugeicons-MIT.txt
-    └── test/kotlin/jp/miyavi/android/genericlauncher/
+    └── test/kotlin/jp/miyavi/android/kobitolauncher/
         ├── GridPlacementTest.kt
         ├── SearchMatcherTest.kt
         ├── BadgeCounterTest.kt
