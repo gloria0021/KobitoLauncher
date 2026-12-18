@@ -85,7 +85,12 @@ import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.genericlauncher.core.designsystem.SWIPE_DOWN_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
-import jp.miyavi.android.genericlauncher.core.designsystem.backdropBlur
+import jp.miyavi.android.genericlauncher.core.designsystem.HOME_DEPTH_SCRIM
+import jp.miyavi.android.genericlauncher.core.designsystem.WALLPAPER_DIM_DARK
+import jp.miyavi.android.genericlauncher.core.designsystem.HOME_DEPTH_FADE
+import jp.miyavi.android.genericlauncher.core.designsystem.HOME_DEPTH_SCALE
+import jp.miyavi.android.genericlauncher.core.designsystem.drawerBackdropRadius
+import jp.miyavi.android.genericlauncher.core.designsystem.depthBlurEffect
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.composeShape
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSource
@@ -283,7 +288,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
     val glass = GlassEnvironment(hazeState, real = state.glassReal, commonKind = settings.glassKind, commonStrength = settings.glassStrength, commonOpacity = settings.glassOpacity)
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val dim = if (settings.dimOnlyInDark && !dark) 0f else settings.wallpaperDim / 100f
+    // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
+    val dim = if (dark) WALLPAPER_DIM_DARK else 0f
+    val depthRadiusPx = with(density) { drawerBackdropRadius(settings.drawerSurface.strength).toPx() }
 
     fun startItemDrag(item: HomeItem, entry: AppEntry?, origin: DragOrigin, bounds: Rect, pointer: Offset, withMenu: Boolean = true) {
         haptics.grab()
@@ -363,14 +370,27 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         ) {
             // 1 層目: 壁紙（描けるときだけ。描けなければシステムの壁紙が透ける）
             state.wallpaperImage?.let { image ->
-                WallpaperLayer(image, pager, dim, scroll = settings.wallpaperScroll, modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f))
+                WallpaperLayer(
+                    image, pager, dim, scroll = settings.wallpaperScroll,
+                    modifier = Modifier
+                        .glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f)
+                        // アプリ一覧を開く割合で、壁紙のぼけが育つ
+                        .graphicsLayer { renderEffect = depthBlurEffect(depthRadiusPx * drawer.progress.value, clampEdges = true) },
+                )
             }
 
-            // ホーム（アプリ一覧を開くほど薄くなる）
+            // ホーム（アプリ一覧を開くほど、少し縮んで奥へ下がり、ぼけながら薄くなる。Pixel と同じ奥行き）
             Column(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = 1f - drawer.progress.value }
+                    .graphicsLayer {
+                        val p = drawer.progress.value
+                        alpha = 1f - HOME_DEPTH_FADE * p
+                        val scale = 1f - (1f - HOME_DEPTH_SCALE) * p
+                        scaleX = scale
+                        scaleY = scale
+                        renderEffect = if (state.glassReal) depthBlurEffect(depthRadiusPx * p, clampEdges = false) else null
+                    }
                     .statusBarsPadding()
                     .navigationBarsPadding(),
             ) {
@@ -476,8 +496,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
             // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
-            if (drawerVisible) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = drawer.progress.value }.backdropBlur(settings.drawerSurface.strength.coerceAtLeast(4)))
+            // 壁紙を描けないとき（ぼかせない）は、代わりに開く割合で暗くする
+            if (drawerVisible && !state.glassReal) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = drawer.progress.value * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
             Box(

@@ -6,6 +6,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
+/**
+ * アプリ一覧を開ききったときのホームの奥行き（Pixel と同じく、少し縮んで奥へ下がり、ぼけながら薄くなる）。
+ * どれも開く割合にそのまま比例させる（別の動きを持たない。AGENTS.md 2.8）。
+ */
+const val HOME_DEPTH_SCALE = 0.94f
+const val HOME_DEPTH_FADE = 0.45f
+
+/** ダークのときに壁紙へ重ねる scrim の不透明度（固定。マスター指定 2026-12-18）。 */
+const val WALLPAPER_DIM_DARK = 0.3f
+
+/** 壁紙を描けないとき（システムの壁紙のまま）の、ぼかしの代わりの暗さ。 */
+const val HOME_DEPTH_SCRIM = 0.35f
+
 /** アイコンを持ち上げたときの大きさ（AGENTS.md 2.8）。 */
 const val DRAG_LIFT_SCALE = 1.1f
 

@@ -375,9 +375,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         item { ActionRow(stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action)) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
                     // 許可が無いときは触れるようにしておき、触ったら許可を聞く
                     val canAdjust = wallpaper is WallpaperState.Ready || !filesGranted
-                    item { StepSlider(stringResource(R.string.wallpaper_dim), s.wallpaperDim, LauncherSettings.WALLPAPER_DIM, 5, { preview(s.copy(wallpaperDim = it)) }, { commit(); askBlur() }, enabled = canAdjust, suffix = "%") }
                     item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit(); askBlur() }, enabled = canAdjust) }
-                    item { SwitchRow(stringResource(R.string.wallpaper_dim_dark_only), null, s.dimOnlyInDark, enabled = canAdjust) { commit(s.copy(dimOnlyInDark = it)); askBlur() } }
                     if (!canAdjust) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
 
                     }

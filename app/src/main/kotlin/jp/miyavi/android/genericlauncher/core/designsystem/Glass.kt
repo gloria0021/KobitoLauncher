@@ -240,3 +240,18 @@ fun searchBarColor(): Color {
     val alpha = (SEARCH_BAR_ALPHA * env.commonOpacity / LauncherSettings.DEFAULT_GLASS_OPACITY).coerceIn(0f, 1f)
     return MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
 }
+
+/**
+ * アプリ一覧を開く割合で強まるぼかし（Pixel と同じく、ぼけの強さそのものが育つ。マスター指定 2026-12-18）。
+ * 毎フレームの値なので graphicsLayer の中から呼ぶ（再構成しない。AGENTS.md 2.8）。半径が小さいうちは掛けない。
+ * [clampEdges] は壁紙のように画面いっぱいの絵（端の色を伸ばして縁を暗くしない）。
+ */
+fun depthBlurEffect(radiusPx: Float, clampEdges: Boolean): androidx.compose.ui.graphics.RenderEffect? =
+    if (radiusPx < MIN_BLUR_PX) null
+    else androidx.compose.ui.graphics.BlurEffect(radiusPx, radiusPx, if (clampEdges) androidx.compose.ui.graphics.TileMode.Clamp else androidx.compose.ui.graphics.TileMode.Decal)
+
+/** これより小さい半径はぼかさない（見えず、計算だけ増える）。 */
+private const val MIN_BLUR_PX = 0.5f
+
+/** アプリ一覧の後ろのぼかしの最大の半径（アプリ一覧の強さ 10 のとき）。 */
+fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = BLUR_RADIUS_MAX * (strength.coerceIn(4, 10) / 10f)

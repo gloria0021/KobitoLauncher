@@ -112,9 +112,7 @@
     <string name="glass_opacity_note">検索欄・メニュー・フォルダ・シートの濃さ。面どうしの濃さの差は保ったまま一緒に変わります。ウィジェットは「ホーム」の設定に従います</string>
     <string name="wallpaper_change">壁紙を変える</string>
     <string name="wallpaper_change_action">壁紙とスタイル</string>
-    <string name="wallpaper_dim">壁紙を暗く</string>
     <string name="wallpaper_blur">壁紙をぼかす</string>
-    <string name="wallpaper_dim_dark_only">ダークテーマのときだけ暗く</string>
     <string name="wallpaper_adjust_unavailable">壁紙を描けないときは使えません（壁紙を読む許可が要ります）</string>
     <string name="open_permission">許可の画面を開く</string>
 
