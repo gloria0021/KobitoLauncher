@@ -49,4 +49,22 @@ class IconRenderTest {
         assertEquals(0, Color.alpha(bmp.getPixel(1, 1)))
         assertTrue(Color.alpha(bmp.getPixel(50, 50)) == 255)
     }
+
+    @Test
+    fun roundLegacyIconFillsWithoutWhiteRing() {
+        // もともと丸いアイコン（青い円）は、白い台に縮めず形いっぱいに広げる（縁の内側も青）
+        val round = android.graphics.drawable.ShapeDrawable(android.graphics.drawable.shapes.OvalShape()).apply { paint.color = Color.BLUE }
+        val bmp = IconCache.render(round, spec(IconShape.Circle))
+        val nearEdge = bmp.getPixel(50, 4)
+        assertEquals(255, Color.alpha(nearEdge))
+        assertTrue("near edge should be blue, was ${Integer.toHexString(nearEdge)}", Color.blue(nearEdge) > 200 && Color.red(nearEdge) < 60)
+    }
+
+    @Test
+    fun smallLegacyIconStaysOnPlate() {
+        // 周りに余白のある小さな絵は、白い台に載せたまま（縁の内側は白）
+        val small = android.graphics.drawable.InsetDrawable(ColorDrawable(Color.RED), 30)
+        val bmp = IconCache.render(small, spec(IconShape.Circle))
+        assertEquals(Color.WHITE, bmp.getPixel(50, 4) or 0xFF000000.toInt())
+    }
 }

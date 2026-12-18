@@ -8,6 +8,8 @@ import android.graphics.PorterDuff
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.ColorMatrix
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.BitmapShader
 import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -30,6 +32,43 @@ data class IconSpec(
     val themedBackground: Int,
     val themedForeground: Int,
 )
+
+/** 古いアイコンの形の見分け（端末に触れない。単体テストの対象）。 */
+internal object LegacyShape {
+    /** 不透明とみなす透明度。 */
+    private const val OPAQUE = 128
+
+    /**
+     * 描いた所が丸（円の面積 π/4 ≒ 0.785 の割合で、縦横がほぼ同じ）か、四角いっぱい（ほぼ全部）なら、その外枠を返す。
+     * どちらでもなければ null（白い台に載せる）。
+     */
+    fun fillBounds(bitmap: Bitmap): Rect? {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+        var left = w; var top = h; var right = -1; var bottom = -1
+        var count = 0
+        for (y in 0 until h) for (x in 0 until w) {
+            if (pixels[y * w + x] ushr 24 >= OPAQUE) {
+                count++
+                if (x < left) left = x; if (x > right) right = x
+                if (y < top) top = y; if (y > bottom) bottom = y
+            }
+        }
+        if (right < left) return null
+        val bw = right - left + 1
+        val bh = bottom - top + 1
+        // 小さすぎる絵（周りに余白を持つアイコン）は広げると粗くなるので、そのまま台に載せる
+        if (bw < w * 0.6f || bh < h * 0.6f) return null
+        if (kotlin.math.abs(bw - bh) > maxOf(bw, bh) * 0.04f) return null
+        val fill = count.toFloat() / (bw * bh)
+        // 丸: 円の面積の割合に近く、外枠の角が透明
+        val corner = pixels[top * w + left] ushr 24 < OPAQUE && pixels[bottom * w + right] ushr 24 < OPAQUE
+        val round = fill in 0.75f..0.82f && corner
+        val full = fill >= 0.97f
+        return if (round || full) Rect(left, top, right, bottom) else null
+    }
+}
 
 /**
  * アイコンの絵（research R5）。形で切り抜き、形を持たない古いアイコンは白い台に 70% で載せる。
@@ -71,7 +110,7 @@ class IconCache(context: Context) {
     companion object {
         private const val MEMORY_BYTES = 24 * 1024 * 1024
         /** 描き方を変えたら上げて、キャッシュのフォルダの古い絵を使わないようにする。 */
-        private const val RENDER_VERSION = 3
+        private const val RENDER_VERSION = 4
         /** 形を持たない古いアイコンの台。アプリのアイコンの見た目の一部なので、テーマの色ではなく白（今の Pixel Launcher と同じ）。 */
         private const val LEGACY_PLATE = 0xFFFFFFFF.toInt()
 
@@ -91,10 +130,7 @@ class IconCache(context: Context) {
                     if (spec.themed) toDuotone(content, spec)
                 }
             } else {
-                canvas.drawColor(LEGACY_PLATE)
-                val inset = (s * (1f - LEGACY_ICON_SCALE) / 2f).toInt()
-                drawable.setBounds(inset, inset, s - inset, s - inset)
-                drawable.draw(canvas)
+                drawLegacy(canvas, drawable, s)
                 if (spec.themed) toDuotone(content, spec)
             }
             // 縁をなめらかにするため、切り抜きは clipPath ではなく、絵をシェーダーにして形を塗る。
@@ -107,6 +143,33 @@ class IconCache(context: Context) {
             content.recycle()
             return out
         }
+
+        /**
+         * 形を持たない古いアイコン。もともと丸い・四角いっぱいのアイコン（Notta など）は、白い台に縮めて載せると白い縁が出る
+         * （マスター指摘 2026-12-18）。描いた所の形を見て、丸か四角いっぱいなら台を敷かずに形いっぱいへ広げる
+         * （Launcher3 の IconNormalizer と同じ考え方）。それ以外は白い台に 70% で載せる。
+         */
+        private fun drawLegacy(canvas: Canvas, drawable: Drawable, s: Int) {
+            val probe = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, s, s)
+            drawable.draw(Canvas(probe))
+            val bounds = LegacyShape.fillBounds(probe)
+            if (bounds != null) {
+                // 縁のなめらかな所まで外へ押し出し、形の縁に台の色がにじまないようにする
+                val grow = s * LEGACY_FILL_BLEED
+                val src = Rect(bounds.left, bounds.top, bounds.right + 1, bounds.bottom + 1)
+                canvas.drawBitmap(probe, src, RectF(-grow, -grow, s + grow, s + grow), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            } else {
+                canvas.drawColor(LEGACY_PLATE)
+                val inset = (s * (1f - LEGACY_ICON_SCALE) / 2f).toInt()
+                drawable.setBounds(inset, inset, s - inset, s - inset)
+                drawable.draw(canvas)
+            }
+            probe.recycle()
+        }
+
+        /** 形いっぱいに広げるとき、外へ押し出す割合（縁のなめらかな半透明の所を形の外へ出す）。 */
+        private const val LEGACY_FILL_BLEED = 0.03f
 
         /**
          * 単色のアイコンを持たないアプリもテーマの色にそろえる（Pixel と同じく全部のアイコンをミニマルに。マスター指定 2026-12-18）。
