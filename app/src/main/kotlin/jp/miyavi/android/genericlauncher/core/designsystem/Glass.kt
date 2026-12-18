@@ -117,6 +117,17 @@ data class SurfaceSpec(
 fun SurfaceStyle.toSpec(): SurfaceSpec = SurfaceSpec(kind, strength, opacity / 100f)
 
 /**
+ * 透過効果の種類は「見た目」の 1 つだけで決める（ドック・アプリ一覧も同じ。マスター指定 2026-12-18）。
+ * 面ごとに持つのは強さ・角丸・不透明度だけ。保存に残る面ごとの種類は使わない。
+ */
+fun SurfaceStyle.withKind(kind: GlassKind): SurfaceStyle = copy(
+    kind = when (kind) {
+        GlassKind.Glass -> SurfaceKind.Glass
+        GlassKind.Blur -> SurfaceKind.Blur
+    },
+)
+
+/**
  * アプリ一覧のシート。ガラスはぼかさないので、後ろのホームのアイコンがくっきり映って一覧のアイコンと二重に見える
  * （マスター指摘 2026-12-18）。ガラスのときは壁紙だけを映し、ぼかしのときはアイコンもぼけて溶けるので壁紙＋ページのまま。
  */

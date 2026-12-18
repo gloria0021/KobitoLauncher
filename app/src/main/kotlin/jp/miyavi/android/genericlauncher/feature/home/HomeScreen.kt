@@ -79,6 +79,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
+import jp.miyavi.android.genericlauncher.core.designsystem.withKind
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
@@ -724,7 +725,7 @@ private fun Dock(
     val shape = RoundedCornerShape(s.dockSurface.cornerDp.dp)
     // ドックの名前は出さない（固定。マスター指定 2026-12-18）
     val appearance = s.dock.copy(showLabel = false)
-    val style = labelStyle(appearance, shadow = s.dockSurface.kind == SurfaceKind.None)
+    val style = labelStyle(appearance, shadow = false)
     val labelH = labelHeightFor(style)
     val iconSize = Dimens.iconBase * (appearance.iconScale / 100f)
     val height = iconSize + Dimens.dockVerticalPadding * 2 + if (appearance.showLabel) labelH + Dimens.iconLabelGap else 0.dp
@@ -733,7 +734,7 @@ private fun Dock(
             .padding(horizontal = Dimens.screenHorizontal)
             .fillMaxWidth()
             .height(height)
-            .glassSurface(s.dockSurface.toSpec(), shape)
+            .glassSurface(s.dockSurface.withKind(s.glassKind).toSpec(), shape)
             .onGloballyPositioned { onGeometry(it.boundsInRoot()) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -746,7 +747,7 @@ private fun Dock(
                             item = item,
                             state = state,
                             appearance = appearance,
-                            shadowLabel = s.dockSurface.kind == SurfaceKind.None,
+                            shadowLabel = false,
                             spec = spec,
                             cellW = maxWidth,
                             cellH = maxHeight,

@@ -122,6 +122,7 @@ import jp.miyavi.android.genericlauncher.core.wallpaper.rememberBlurPermissionPr
 import jp.miyavi.android.genericlauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
+import jp.miyavi.android.genericlauncher.core.designsystem.withKind
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.genericlauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
@@ -417,15 +418,15 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                     }
                     SettingsPage.Dock -> {
-                    previewHeader("dock") { SurfacePreview(wallpaper, powerSave, s, s.dockSurface, isDock = true, iconSpec = iconSpec, apps = dockApps) }
-                    surfaceControls(s.dockSurface, allowNone = true, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
+                    previewHeader("dock") { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withKind(s.glassKind), isDock = true, iconSpec = iconSpec, apps = dockApps) }
+                    surfaceControls(s.dockSurface, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) }, onBlurUsed = ::askBlur)
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
                     item { StepSlider(stringResource(R.string.icon_scale), s.dock.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(dock = s.dock.copy(iconScale = it))) }, { commit() }, suffix = "%") }
 
                     }
                     SettingsPage.Drawer -> {
-                    previewHeader("drawer") { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface, isDock = false, iconSpec = iconSpec, apps = previewApps) }
-                    surfaceControls(s.drawerSurface, allowNone = false, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) }, onBlurUsed = ::askBlur, showOpacity = false, showCorner = false)
+                    previewHeader("drawer") { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface.withKind(s.glassKind), isDock = false, iconSpec = iconSpec, apps = previewApps) }
+                    surfaceControls(s.drawerSurface, onPreview = { preview(s.copy(drawerSurface = it)) }, onCommit = { commit(s.copy(drawerSurface = it)) }, onBlurUsed = ::askBlur, showOpacity = false, showCorner = false)
 
                         item { Spacer(Modifier.height(Spacing.m)) }
                         item(key = "page:HiddenApps") {
@@ -519,31 +520,19 @@ private fun LazyListScope.section(title: Int) {
 
 private fun LazyListScope.surfaceControls(
     style: SurfaceStyle,
-    allowNone: Boolean,
     onPreview: (SurfaceStyle) -> Unit,
     onCommit: (SurfaceStyle) -> Unit,
-    /** ガラス・ぼかしを選んだ・強さを変えた（許可が無ければ聞く）。 */
+    /** 強さを変えた（許可が無ければ聞く）。 */
     onBlurUsed: () -> Unit,
     /** 不透明度・角丸のスライダーを出すか（アプリ一覧は 0%・48dp に固定。マスター指定 2026-12-18）。 */
     showOpacity: Boolean = true,
     showCorner: Boolean = true,
 ) {
-    item {
-        val options = buildList {
-            if (allowNone) add(SurfaceKind.None to R.string.glass_kind_none)
-            add(SurfaceKind.Blur to R.string.glass_kind_blur)
-            add(SurfaceKind.Glass to R.string.glass_kind_glass)
-        }
-        Choice(stringResource(R.string.glass_kind), options, style.kind) {
-            onCommit(style.copy(kind = it))
-            if (it != SurfaceKind.None) onBlurUsed()
-        }
-    }
-    if (style.kind != SurfaceKind.None) {
-        item { StepSlider(stringResource(R.string.glass_strength), style.strength, LauncherSettings.STRENGTH, 1, { onPreview(style.copy(strength = it)) }, { onCommit(style); onBlurUsed() }) }
-        if (showCorner) item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
-        if (showOpacity) item { StepSlider(stringResource(R.string.opacity), style.opacity, LauncherSettings.OPACITY, 5, { onPreview(style.copy(opacity = it)) }, { onCommit(style) }, suffix = "%") }
-    }
+    // 種類（ガラス／ぼかし）は「見た目」の 1 つで決める。ここは強さ・角丸・不透明度だけ
+    item { Note(stringResource(R.string.glass_kind_from_look)) }
+    item { StepSlider(stringResource(R.string.glass_strength), style.strength, LauncherSettings.STRENGTH, 1, { onPreview(style.copy(strength = it)) }, { onCommit(style); onBlurUsed() }) }
+    if (showCorner) item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
+    if (showOpacity) item { StepSlider(stringResource(R.string.opacity), style.opacity, LauncherSettings.OPACITY, 5, { onPreview(style.copy(opacity = it)) }, { onCommit(style) }, suffix = "%") }
 }
 
 /** 今の壁紙の上に載せた、その面の見本（FR-039）。 */

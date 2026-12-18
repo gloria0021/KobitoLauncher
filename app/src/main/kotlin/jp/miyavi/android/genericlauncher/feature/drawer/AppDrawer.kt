@@ -101,6 +101,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
 import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_CORNER
 import jp.miyavi.android.genericlauncher.core.designsystem.DRAWER_OPACITY
 import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
+import jp.miyavi.android.genericlauncher.core.designsystem.withKind
 import jp.miyavi.android.genericlauncher.core.icons.IconSpec
 import jp.miyavi.android.genericlauncher.core.search.SearchMatcher
 import jp.miyavi.android.genericlauncher.feature.home.HomeUiState
@@ -207,7 +208,7 @@ fun AppDrawerSheet(
     modifier: Modifier = Modifier,
 ) {
     val settings = state.settings
-    val surface = settings.drawerSurface
+    val surface = settings.drawerSurface.withKind(settings.glassKind)
     val corner = DRAWER_CORNER
     val shape = RoundedCornerShape(topStart = corner, topEnd = corner)
     var query by remember { mutableStateOf("") }
