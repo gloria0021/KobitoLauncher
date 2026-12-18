@@ -86,6 +86,10 @@ import jp.miyavi.android.genericlauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.genericlauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.genericlauncher.core.designsystem.withCommon
 import jp.miyavi.android.genericlauncher.core.designsystem.HAZE_KEY_PAGE
+import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_FLIGHT_LEAD_MS
+import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_FLIGHT_DAMPING
+import jp.miyavi.android.genericlauncher.core.designsystem.LAUNCH_FLIGHT_STIFFNESS
+import androidx.compose.animation.core.spring
 import jp.miyavi.android.genericlauncher.core.designsystem.SurfaceSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.GoogleMark
 import jp.miyavi.android.genericlauncher.core.designsystem.SEARCH_MARK_SIZE
@@ -397,12 +401,19 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
     fun launchEntry(entry: AppEntry, bounds: Rect, itemId: Long? = null) {
         val icon = context.launcherApp.icons.peek(appIconKey(entry), iconSpec)
-        // アイコンが中央へ飛び込み、OS の窓がそこへ重なる（押した瞬間にアプリを開く。待たせない）
+        // アイコンがゆったり中央へ広がり、少し遅れて開いた OS の窓が、広がりきる頃に重なる（AGENTS.md 2.8 の例外。マスター承認）
         val flying = icon != null && !removed && !bounds.isEmpty
-        if (flying) flight.start(scope, icon!!, bounds, settings.iconShape, itemId, LargeMotionScheme.fastSpatialSpec())
         recede()
-        // 飛び込む動きのときは、OS にアイコンから広がる指定を渡さない（古い Android で動きが二重にならないように）
-        actions.launchApp(entry, bounds, icon, systemAnimation = !flying)
+        if (flying) {
+            flight.start(scope, icon!!, bounds, settings.iconShape, itemId, spring(LAUNCH_FLIGHT_DAMPING, LAUNCH_FLIGHT_STIFFNESS))
+            // 飛び込む動きのときは、OS にアイコンから広がる指定を渡さない（古い Android で動きが二重にならないように）
+            scope.launch {
+                delay(LAUNCH_FLIGHT_LEAD_MS)
+                actions.launchApp(entry, bounds, icon, systemAnimation = false)
+            }
+        } else {
+            actions.launchApp(entry, bounds, icon, systemAnimation = true)
+        }
     }
 
     fun launchLeaf(item: HomeItem, bounds: Rect) {

@@ -40,6 +40,17 @@ const val LAUNCH_FLIGHT_TARGET = 1f
 const val LAUNCH_FLIGHT_ICON_GROW = 1.8f
 const val LAUNCH_FLIGHT_FADE_FROM = 0.9f
 
+/**
+ * アイコンが飛び始めてから、アプリを開くまでの時間（マスター承認 2026-12-18。「待たせない」の例外、試し）。
+ * 速いばねだと心地よさが無かった（マスター指摘）ので、アイコンは Expressive のゆったりしたばね（約 400ms）で広げ、
+ * OS の窓（開いてから約 250ms で覆いきる）が、アイコンが広がりきる頃に重なるよう、この分だけ開くのを遅らせる。
+ */
+const val LAUNCH_FLIGHT_LEAD_MS = 150L
+
+/** ゆったり広げるばね（M3 Expressive の空間の既定より少し柔らかく、弾みは少し）。 */
+const val LAUNCH_FLIGHT_DAMPING = 0.82f
+const val LAUNCH_FLIGHT_STIFFNESS = 260f
+
 /** ウィジェットを押してから、この時間のうちにホームが隠れたら「ウィジェットからアプリを開いた」とみなす。 */
 const val WIDGET_LAUNCH_WINDOW_MS = 600L
 
