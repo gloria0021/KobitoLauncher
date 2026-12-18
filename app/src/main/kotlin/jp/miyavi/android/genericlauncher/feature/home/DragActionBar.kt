@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package jp.miyavi.android.genericlauncher.feature.home
 
 import android.content.pm.ApplicationInfo
@@ -19,13 +21,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -77,6 +83,15 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, modifier: Modifier = M
         }
     }
     LaunchedEffect(show) { if (!show) drag.geometry.actionTargets = emptyMap() }
+    // 置き場を出している間はステータスバーを隠し、その場所を置き場に使う（時計やアイコンと重ならず、一番上の列もふさがない。
+    // マスター指摘 2026-12-18）。ホームの余白は隠しても変わらない値（statusBarsIgnoringVisibility）で取っている
+    val view = LocalView.current
+    DisposableEffect(show) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (show) controller?.hide(WindowInsetsCompat.Type.statusBars())
+        onDispose { if (show) controller?.show(WindowInsetsCompat.Type.statusBars()) }
+    }
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         visible = show,
@@ -85,7 +100,7 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, modifier: Modifier = M
         exit = fadeOut(motion.fastEffectsSpec()),
         label = "dragActionBar",
     ) {
-        val statusBar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+        val statusBar = with(LocalDensity.current) { WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp() }
         Row(
             Modifier
                 .fillMaxWidth()

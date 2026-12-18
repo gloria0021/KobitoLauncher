@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package jp.miyavi.android.genericlauncher.feature.home
 
 import android.app.WallpaperManager
@@ -26,6 +28,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -390,7 +395,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         scaleX = scale
                         scaleY = scale
                     }
-                    .statusBarsPadding()
+                    // ドラッグ中にステータスバーを隠しても、ホームの位置は動かさない
+                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .navigationBarsPadding(),
             ) {
                 if (!isDefaultHome) DefaultHomeBanner(actions::requestDefaultHome)

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.min
 import jp.miyavi.android.genericlauncher.R
 import jp.miyavi.android.genericlauncher.core.apps.AppEntry
 import jp.miyavi.android.genericlauncher.core.designsystem.CountBadge
+import jp.miyavi.android.genericlauncher.core.designsystem.badgeOffset
 import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.FOLDER_TARGET_SCALE
 import jp.miyavi.android.genericlauncher.core.designsystem.LabelShadow
@@ -171,7 +172,7 @@ fun ItemTile(
             CountBadge(
                 count = badge,
                 style = badgeStyle,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = Dimens.badgeOverlap, y = -Dimens.badgeOverlap),
+                modifier = Modifier.align(Alignment.TopEnd).offset(badgeOffset(iconSize, shape, badgeStyle).x, badgeOffset(iconSize, shape, badgeStyle).y),
             )
         }
         if (showLabel) {

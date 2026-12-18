@@ -26,8 +26,6 @@ object Dimens {
     val searchPillToDock = 12.dp
     val minTouchTarget = 48.dp
     /** 件数の文字はアイコンの大きさで変えない（AGENTS.md 2.9）。 */
-    val badgeOverlap = 4.dp
-    val badgeDot = 10.dp
     /** アプリ一覧の持ち手の上の余白。 */
     val sheetHandleArea = 24.dp
     val pageIndicatorDot = 6.dp
@@ -47,4 +45,4 @@ object LabelShadow {
 }
 
 /** 件数の文字の大きさ（固定。AGENTS.md 2.9）。 */
-val BadgeTextSize = 11.sp
+val BadgeTextSize = 12.sp
