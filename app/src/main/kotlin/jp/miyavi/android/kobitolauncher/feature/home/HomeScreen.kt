@@ -731,12 +731,6 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     iconSpec = iconSpec,
                     actions = actions,
                     onDismiss = ::dismissMenu,
-                    onRemove = { item ->
-                        viewModel.unpinIfShortcut(item)
-                        if (item is WidgetItem) context.launcherApp.widgets.deleteId(item.appWidgetId)
-                        viewModel.removeItem(item.id)
-                        dismissMenu()
-                    },
                     onLockToggle = { viewModel.setLocked(!settings.layoutLocked); dismissMenu() },
                     onWidgets = { dismissMenu(); showPicker = true },
                     onPickWallpaper = { dismissMenu(); wallpaperPicker.pick() },
@@ -1059,7 +1053,6 @@ private fun MenuOverlay(
     iconSpec: IconSpec,
     actions: LauncherActions,
     onDismiss: () -> Unit,
-    onRemove: (HomeItem) -> Unit,
     onLockToggle: () -> Unit,
     onWidgets: () -> Unit,
     onPickWallpaper: () -> Unit,
@@ -1148,7 +1141,7 @@ private fun MenuOverlay(
             val list = buildList {
                 if (configurable) add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_widget_settings)) { onWidgetSettings(request.item) })
                 if (LayoutLock.allows(locked, LayoutLock.Action.Resize)) add(MenuAction(R.drawable.ic_huge_resize, stringResource(R.string.menu_resize)) { onResize(request.item) })
-                if (LayoutLock.allows(locked, LayoutLock.Action.Remove)) add(MenuAction(R.drawable.ic_huge_delete, stringResource(R.string.menu_remove_widget)) { onRemove(request.item) })
+                // 外すのは上端の × へドラッグ（アイコンと同じ。マスター指定 2026-12-18）
             }
             GlassMenu(anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = list)
         }
