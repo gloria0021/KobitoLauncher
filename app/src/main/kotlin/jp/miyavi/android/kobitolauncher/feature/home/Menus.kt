@@ -268,9 +268,9 @@ private fun CompactAction(action: MenuAction, modifier: Modifier = Modifier) {
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(COMPACT_GAP, androidx.compose.ui.Alignment.CenterHorizontally),
     ) {
-        // 半分の幅に「スワイプ設定」が入るよう、文字は一段小さく（マスター指摘 2026-12-18: 途切れていた）
+        // 文字と印はほかの行と同じ大きさ。名前を短くして入れる（「スワイプ」。マスター指定 2026-12-18）
         Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(COMPACT_ICON))
-        Text(action.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(action.label, style = MenuTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -344,8 +344,7 @@ fun rememberMenuVisibility(key: Any?, onGone: () -> Unit): MutableTransitionStat
     return state
 }
 
-/** メニューの幅（ショートカットの面も同じ）。「スワイプ設定」と「アプリ情報」を横一行に入れる幅（マスター指定 2026-12-18）。 */
-private val MENU_WIDTH = 280.dp
+private val MENU_WIDTH = 232.dp
 /** メニューの文字（14sp。Pixel のランチャーのメニューと同じ大きさ。マスター指摘 2026-12-18: 16sp は大きい）。 */
 private val MenuTextStyle @Composable get() = MaterialTheme.typography.bodyMedium
 
@@ -357,7 +356,7 @@ private val MENU_ROW_HEIGHT = 52.dp
 private val QUICK_GAP = 6.dp
 private const val ROW_DIVIDER_ALPHA = 0.12f
 private val COMPACT_GAP = 6.dp
-private val COMPACT_ICON = 18.dp
+private val COMPACT_ICON = 20.dp
 /** ピルの高さ（押せる所 48dp 以上）。 */
 private val QUICK_HEIGHT = 48.dp
 /** これより多いショートカットは畳む。 */

@@ -93,7 +93,7 @@ fun SwipeAppPicker(
         Surface(shape = RoundedCornerShape(SHEET_CORNER), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(vertical = Spacing.l)) {
                 Text(
-                    stringResource(R.string.menu_swipe),
+                    stringResource(R.string.swipe_title),
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.padding(horizontal = Spacing.xl),
                 )
