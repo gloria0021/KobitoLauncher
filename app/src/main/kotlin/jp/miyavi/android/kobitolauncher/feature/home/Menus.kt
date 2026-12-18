@@ -344,7 +344,8 @@ fun rememberMenuVisibility(key: Any?, onGone: () -> Unit): MutableTransitionStat
     return state
 }
 
-private val MENU_WIDTH = 232.dp
+/** メニューの幅（ショートカットの面も同じ）。「スワイプ設定」と「アプリ情報」を横一行に入れる幅（マスター指定 2026-12-18）。 */
+private val MENU_WIDTH = 280.dp
 /** メニューの文字（14sp。Pixel のランチャーのメニューと同じ大きさ。マスター指摘 2026-12-18: 16sp は大きい）。 */
 private val MenuTextStyle @Composable get() = MaterialTheme.typography.bodyMedium
 
