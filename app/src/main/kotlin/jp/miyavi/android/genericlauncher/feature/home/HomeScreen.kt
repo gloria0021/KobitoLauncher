@@ -1029,14 +1029,14 @@ private fun MenuOverlay(
             val shortcuts by produceState(emptyList<android.content.pm.ShortcutInfo>(), entry) {
                 if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
             }
+            // アプリの長押し: 面の行はアプリ情報だけ。バブルとランチャーの設定は、その上に左から並ぶ丸いボタン（マスター指定 2026-12-18）。
+            // ホームから外すのは上端の × へドラッグ、隠すのはアプリ一覧の置き場から、壁紙はホームの何も無い所の長押しから
             val list = buildList {
-                // アプリの長押しはアプリ情報・バブル・ランチャーの設定（マスター指定 2026-12-18）。ホームから外すのは上端の × へドラッグ、
-                // 隠すのはアプリ一覧の置き場から、壁紙はホームの何も無い所の長押しから
-                if (entry != null) {
-                    add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
-                    if (entry.user == android.os.Process.myUserHandle() && entry.component.packageName != context.packageName) {
-                        add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_bubble)) { onDismiss(); onBubble(entry) })
-                    }
+                if (entry != null) add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
+            }
+            val quick = buildList {
+                if (entry != null && entry.user == android.os.Process.myUserHandle() && entry.component.packageName != context.packageName) {
+                    add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_bubble)) { onDismiss(); onBubble(entry) })
                 }
                 add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
             }
@@ -1045,6 +1045,7 @@ private fun MenuOverlay(
                 visible = visible,
                 onDismiss = onDismiss,
                 actions = list,
+                quickActions = quick,
                 shortcuts = shortcuts,
                 shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.genericlauncher.core.model.IconShape.Circle, themed = false),
                 onShortcut = { info, bounds -> onDismiss(); actions.startShortcut(info.`package`, info.id, bounds) },

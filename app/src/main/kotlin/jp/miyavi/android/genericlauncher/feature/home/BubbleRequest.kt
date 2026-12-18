@@ -41,7 +41,10 @@ private enum class Gate { Notify, Bubbles, Channel, Conversation, Refused, Ready
  * 会話ごと（会話の設定の「バブル」）にある。通知へのアクセスがあれば OS の判定（Ranking）で見分ける。
  */
 internal fun refusalGate(conversationBubbleOff: Boolean, isConversation: Boolean?, canBubble: Boolean?): String = when {
-    conversationBubbleOff || canBubble == false -> "Conversation"
+    // canBubble が false なのは、会話のバブルがオフのときだけではない。行き先の画面が大きさを変えられない
+    // （android:resizeableActivity="false"）ときも OS は false にする（AOSP BubbleExtractor.canLaunchInTaskView）。
+    // 会話の設定へ送るのは、その会話の設定でバブルが切られているのを確かめたときだけ
+    conversationBubbleOff -> "Conversation"
     isConversation == false -> "NotConversation"
     else -> "Refused"
 }

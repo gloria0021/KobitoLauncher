@@ -29,7 +29,8 @@ class BubbleTest {
     /** 断られた理由: 会話のバブルがオフなら会話の設定へ、それ以外は設定では直せない（通知カテゴリには案内しない）。 */
     @Test fun refusalPointsToTheRealSetting() {
         assertEquals("Conversation", refusalGate(conversationBubbleOff = true, isConversation = null, canBubble = null))
-        assertEquals("Conversation", refusalGate(false, isConversation = true, canBubble = false))
+        // 大きさを変えられないアプリも canBubble は false。会話の設定へは送らない
+        assertEquals("Refused", refusalGate(false, isConversation = true, canBubble = false))
         assertEquals("NotConversation", refusalGate(false, isConversation = false, canBubble = true))
         assertEquals("Refused", refusalGate(false, isConversation = true, canBubble = true))
         assertEquals("Refused", refusalGate(false, null, null))

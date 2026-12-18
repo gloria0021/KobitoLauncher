@@ -45,6 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -83,6 +86,8 @@ fun GlassMenu(
     visible: MutableTransitionState<Boolean>,
     onDismiss: () -> Unit,
     actions: List<MenuAction>,
+    /** 操作の面の上に、左から並べる丸いボタン（印だけ。マスター指定 2026-12-18）。 */
+    quickActions: List<MenuAction> = emptyList(),
     shortcuts: List<ShortcutInfo> = emptyList(),
     shortcutSpec: IconSpec? = null,
     onShortcut: (ShortcutInfo, Rect) -> Unit = { _, _ -> },
@@ -104,6 +109,9 @@ fun GlassMenu(
             ) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     val actionCard: @Composable () -> Unit = {
+                        if (quickActions.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) { quickActions.forEach { QuickButton(it) } }
+                        }
                         if (actions.isNotEmpty()) MenuCard(shape) { actions.forEach { ActionRow(it) } }
                     }
                     val shortcutCard: @Composable () -> Unit = {
@@ -196,6 +204,22 @@ private fun AnchoredLayout(anchor: Rect, onPlaced: (Boolean) -> Unit, content: @
     }
 }
 
+/** 印だけの丸いボタン。面はメニューと同じ透過効果。名前は読み上げに渡す。 */
+@Composable
+private fun QuickButton(action: MenuAction) {
+    Box(
+        Modifier
+            .size(MENU_ROW_HEIGHT)
+            .glassSurface(menuSpec(), CircleShape)
+            .clip(CircleShape)
+            .clickable(onClickLabel = action.label, role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
+            .semantics { contentDescription = action.label },
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(20.dp))
+    }
+}
+
 @Composable
 private fun ActionRow(action: MenuAction) {
     var on by remember(action.toggle) { mutableStateOf(action.toggle ?: false) }
@@ -274,5 +298,7 @@ private val MenuTextStyle @Composable get() = MaterialTheme.typography.bodyMediu
 private val MENU_CORNER = 28.dp
 private val MENU_CARD_GAP = 4.dp
 private val MENU_ROW_HEIGHT = 52.dp
+/** 丸いボタンどうしの間。 */
+private val QUICK_GAP = 8.dp
 /** これより多いショートカットは畳む。 */
 private const val COLLAPSE_SHORTCUTS_OVER = 3
