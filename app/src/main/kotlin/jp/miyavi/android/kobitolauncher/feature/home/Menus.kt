@@ -1,5 +1,7 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.focus.focusRequester
 import android.content.pm.ShortcutInfo
@@ -98,6 +100,8 @@ fun GlassMenu(
     onShortcutAdd: ((ShortcutInfo) -> Unit)? = null,
     /** 操作の面の前に置く面（フォルダの名前と大きさ）。 */
     header: (@Composable () -> Unit)? = null,
+    /** 操作の面の項目を横一行に並べる（アプリの長押し。マスター指定 2026-12-18）。 */
+    actionsInRow: Boolean = false,
 ) {
     val motion = MaterialTheme.motionScheme
     val shape = RoundedCornerShape(MENU_CORNER)
@@ -115,13 +119,25 @@ fun GlassMenu(
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     val actionCard: @Composable () -> Unit = {
                         header?.invoke()
-                        if (actions.isNotEmpty()) MenuCard(shape) { actions.forEach { ActionRow(it) } }
+                        if (actions.isNotEmpty()) MenuCard(shape) {
+                            if (actionsInRow) {
+                                Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(horizontal = Spacing.xs)) {
+                                    actions.forEachIndexed { i, a ->
+                                        if (i > 0) androidx.compose.foundation.layout.Box(
+                                            Modifier.width(1.dp).padding(vertical = Spacing.m).fillMaxHeight()
+                                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = ROW_DIVIDER_ALPHA)),
+                                        )
+                                        CompactAction(a, Modifier.weight(1f))
+                                    }
+                                }
+                            } else actions.forEach { ActionRow(it) }
+                        }
                     }
                     val quickRow: @Composable () -> Unit = {
                         if (quickActions.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) {
-                                // 名前の長いほうを少し広く（「ランチャー設定」が 1 行に入るように）
-                                quickActions.forEach { QuickButton(it, Modifier.weight(if ((it.shortLabel ?: it.label).length > QUICK_LONG_LABEL) QUICK_LONG_WEIGHT else 1f)) }
+                            // 中身に合わせた大きさで左に寄せる（マスター指定 2026-12-18）
+                            Row(horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) {
+                                quickActions.forEach { QuickButton(it) }
                             }
                         }
                     }
@@ -240,6 +256,23 @@ private fun QuickButton(action: MenuAction, modifier: Modifier = Modifier) {
     }
 }
 
+/** 横一行に並べる項目（印と名前を横に。行の半分の幅）。 */
+@Composable
+private fun CompactAction(action: MenuAction, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .heightIn(min = MENU_ROW_HEIGHT)
+            .clip(RoundedCornerShape(MENU_CORNER - Spacing.xs))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
+            .padding(horizontal = Spacing.s),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s, androidx.compose.ui.Alignment.CenterHorizontally),
+    ) {
+        Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(20.dp))
+        Text(action.label, style = MenuTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun ActionRow(action: MenuAction) {
     var on by remember(action.toggle) { mutableStateOf(action.toggle ?: false) }
@@ -320,11 +353,9 @@ private val MENU_CARD_GAP = 4.dp
 private val MENU_ROW_HEIGHT = 52.dp
 /** 丸いボタンどうしの間。 */
 private val QUICK_GAP = 6.dp
+private const val ROW_DIVIDER_ALPHA = 0.12f
 /** ピルの高さ（押せる所 48dp 以上）。 */
 private val QUICK_HEIGHT = 48.dp
-/** 名前がこの文字数より長いピルは、幅を [QUICK_LONG_WEIGHT] 倍に。 */
-private const val QUICK_LONG_LABEL = 4
-private const val QUICK_LONG_WEIGHT = 1.35f
 /** これより多いショートカットは畳む。 */
 private const val COLLAPSE_SHORTCUTS_OVER = 3
 

@@ -2,6 +2,8 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_LEAD_MS
+import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_HEIGHT
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import jp.miyavi.android.kobitolauncher.core.wallpaper.wallpaperPickerIntent
 import jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate
@@ -238,7 +240,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             current = state.settings.swipeApps[componentKey(src.component.packageName, src.component.className)],
             apps = state.drawerApps,
             spec = rememberIconSpec(settings.iconShape, IconStyle.Normal),
-            onPick = { target -> viewModel.setSwipeApp(src.key, target); swipeSetting = null },
+            // 選んでも閉じない（図が変わるのを見せる。閉じるのは外を押す・戻る）
+            onPick = { target -> viewModel.setSwipeApp(src.key, target) },
             onDismiss = { swipeSetting = null },
         )
     }
@@ -447,13 +450,29 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    val swipeLaunch = rememberUpdatedState<(AppEntry, Rect) -> Unit> { e, b -> launchEntry(e, b) }
+    // スワイプで開くとき、元のアイコンが少しだけ上へ弾んで「スワイプで開いた」と分かるようにする（マスター指定 2026-12-18）
+    val swipeBounce = remember { Animatable(0f) }
+    var swipeBounceId by remember { mutableStateOf<Long?>(null) }
+    val swipeLaunch = rememberUpdatedState<(AppEntry, Rect, Long) -> Unit> { e, b, id ->
+        if (removed) launchEntry(e, b) else {
+            swipeBounceId = id
+            scope.launch {
+                swipeBounce.snapTo(0f)
+                swipeBounce.animateTo(1f, motion.fastSpatialSpec())
+                swipeBounce.animateTo(0f, motion.defaultSpatialSpec())
+                swipeBounceId = null
+            }
+            // 弾みが上がりきる頃に開く（飛び込む動きは弾んだアイコンの位置から）
+            scope.launch { delay(SWIPE_BOUNCE_LEAD_MS); launchEntry(e, b) }
+        }
+    }
+    fun liftOf(id: Long): Float = if (swipeBounceId == id) swipeBounce.value else 0f
 
     /**
      * 上へのスワイプで別のアプリを開くアイコン（スワイプ設定。マスター指定 2026-12-18）。[p] の下の今のページ・ドックの
      * アプリに割り当てがあれば、開くアプリとアイコンの位置。無ければ null（いつものようにアプリ一覧を開く）。
      */
-    fun swipeTargetAt(p: Offset): Pair<AppEntry, Rect>? {
+    fun swipeTargetAt(p: Offset): Triple<AppEntry, Rect, Long>? {
         val st = stateRef.value
         if (st.settings.swipeApps.isEmpty()) return null
         val lay = layoutRef.value
@@ -467,7 +486,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
         val app = (item as? AppItem)?.app ?: return null
         val target = st.settings.swipeApps[componentKey(app.packageName, app.className)] ?: return null
-        return (st.app(target) ?: return null) to bounds
+        return Triple(st.app(target) ?: return null, bounds, item.id)
     }
 
     fun launchLeaf(item: HomeItem, bounds: Rect) {
@@ -531,7 +550,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             if (opening) { if (swipeTarget == null) drawer.dragBy(-over) } else pulledDown += over
                         } ?: return@awaitEachGesture
                         if (opening && swipeTarget != null) {
-                            swipeLaunch.value(swipeTarget.first, swipeTarget.second)
+                            swipeLaunch.value(swipeTarget.first, swipeTarget.second, swipeTarget.third)
                             verticalDrag(start.id) { it.consume() }
                             return@awaitEachGesture
                         }
@@ -645,6 +664,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                         startItemDrag(item, entry, DragOrigin.Page(index, item.cell), bounds, pointer)
                                     },
                                     onLaunchLeaf = { leaf, b -> launchLeaf(leaf, b) },
+                                    lift = { liftOf(item.id) },
                                     onWidgetTap = { widgetTapId = item.id; widgetTapAt = SystemClock.uptimeMillis() },
                                     launching = { if (launchingWidget == item.id) launchDepth.value else 0f },
                                     onWidgetLongPress = { bounds, pointer ->
@@ -672,6 +692,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     drag = drag,
                     flight = flight,
                     onGeometry = { geometry.dock = it },
+                    lift = ::liftOf,
                     onTap = { item, bounds ->
                         if (item is FolderItem) folder = OpenFolder(item.id, bounds, open = true) else launchLeaf(item, bounds)
                     },
@@ -856,6 +877,8 @@ private fun HomeItemView(
     onWidgetTap: () -> Unit = {},
     /** アプリを開くとき、このウィジェットが手前へ迫る割合（0〜1）。毎フレームの値なのでラムダ。 */
     launching: () -> Float = { 0f },
+    /** スワイプで開くときに上へ弾む割合（0〜1。毎フレームの値なのでラムダ）。 */
+    lift: () -> Float = { 0f },
     /** 大のフォルダの中のアイコンを押した。 */
     onLaunchLeaf: (LeafItem, Rect) -> Unit = { _, _ -> },
 ) {
@@ -948,7 +971,10 @@ private fun HomeItemView(
         plate = if (spec.glass) IconPlate.Live else IconPlate.None,
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = if (hidden) 0f else 1f }
+            .graphicsLayer {
+                alpha = if (hidden) 0f else 1f
+                translationY = -lift() * SWIPE_BOUNCE_HEIGHT.toPx()
+            }
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .pointerInput(item.id) {
                 detectTapGestures(
@@ -971,6 +997,7 @@ private fun Dock(
     onGeometry: (Rect) -> Unit,
     onTap: (HomeItem, Rect) -> Unit,
     onLongPress: (Int, HomeItem, Rect, Offset) -> Unit,
+    lift: (Long) -> Float = { 0f },
 ) {
     val s = state.settings
     val shape = RoundedCornerShape(s.dockSurface.cornerDp.dp)
@@ -1007,6 +1034,7 @@ private fun Dock(
                             mergeTarget = drag.mergeTargetId() == item.id,
                             onTap = { onTap(item, it) },
                             onLongPress = { b, p -> onLongPress(index, item, b, p) },
+                            lift = { lift(item.id) },
                         )
                     }
                 }
@@ -1160,6 +1188,7 @@ private fun MenuOverlay(
                 visible = visible,
                 onDismiss = onDismiss,
                 actions = list,
+                actionsInRow = true,
                 quickActions = quick,
                 shortcuts = shortcuts,
                 shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.kobitolauncher.core.model.IconShape.Circle, themed = false, glass = false),

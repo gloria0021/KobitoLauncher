@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher.core.designsystem
 
+import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.runtime.Composable
@@ -46,6 +47,10 @@ const val LAUNCH_FLIGHT_FADE_FROM = 0.9f
  * OS の窓（開いてから約 250ms で覆いきる）が、アイコンが広がりきる頃に重なるよう、この分だけ開くのを遅らせる。
  */
 const val LAUNCH_FLIGHT_LEAD_MS = 150L
+
+/** スワイプで開くとき、元のアイコンが上へ弾む高さと、弾みはじめてから開くまで（マスター指定 2026-12-18）。 */
+val SWIPE_BOUNCE_HEIGHT = 14.dp
+const val SWIPE_BOUNCE_LEAD_MS = 120L
 
 /** ゆったり広げるばね（M3 Expressive の空間の既定より少し柔らかく、弾みは少し）。 */
 const val LAUNCH_FLIGHT_DAMPING = 0.82f

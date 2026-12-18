@@ -47,10 +47,12 @@
     <string name="menu_shortcut_add">%s をホームに追加</string>
     <string name="menu_settings">ランチャーの設定</string>
     <string name="menu_swipe">スワイプ設定</string>
-    <string name="swipe_title">上へスワイプで開くアプリ</string>
-    <string name="swipe_summary">「%1$s」のアイコンを上へスワイプしたときに開きます</string>
-    <string name="swipe_none">割り当てない（アプリ一覧を開く）</string>
     <string name="swipe_search">アプリを検索</string>
+    <string name="swipe_from">%1$s から上へスワイプ</string>
+    <string name="swipe_opens">で開く</string>
+    <string name="swipe_unset">未設定</string>
+    <string name="swipe_unset_summary">下の一覧から開くアプリを選ぶ。今はアプリ一覧が開く</string>
+    <string name="swipe_clear">外す</string>
     <string name="menu_settings_short">ホーム設定</string>
     <string name="menu_widget_settings">ウィジェットの設定</string>
     <string name="menu_resize">大きさを変える</string>
