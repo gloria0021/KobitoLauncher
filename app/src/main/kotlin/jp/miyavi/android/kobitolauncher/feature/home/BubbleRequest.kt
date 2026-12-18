@@ -120,7 +120,9 @@ internal fun BubbleRequest(
                 Log.i(TAG, "bubble posted: alive=$alive")
                 if (alive != true) {
                     nm.cancel(id, 1)
-                    notify(R.string.bubble_vanished)
+                    // 行き先のアプリが自分の画面（singleTask など）へ移ると、OS は小窓を閉じてアプリを全画面で開く。そのときホームは
+                    // 隠れているので、スナックバーでは見えない。ほかのアプリの上にも出るトーストで伝える（マスター指摘 2026-12-18: Slack）
+                    android.widget.Toast.makeText(context.applicationContext, R.string.bubble_vanished, android.widget.Toast.LENGTH_LONG).show()
                 }
                 close()
             }

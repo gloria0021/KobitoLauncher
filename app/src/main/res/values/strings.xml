@@ -211,7 +211,7 @@
     <string name="bubble_channel">通知カテゴリ「バブル」の「通知を表示」をオンにしてください。</string>
     <string name="bubble_conversation">このアプリの会話でバブルがオフになっています。開いた画面の「バブル」をオンにしてください。</string>
     <string name="bubble_refused">アプリのリサイズが許可されていないためバブルを利用できません</string>
-    <string name="bubble_vanished">このアプリはバブルの中で開けませんでした（アプリが別の画面へ移ったため）</string>
+    <string name="bubble_vanished">このアプリはバブルで開けません（アプリが自分の画面で開き直すため）</string>
     <string name="bubble_settings">設定を開く</string>
     <string name="bubble_failed">バブルを開けませんでした</string>
 </resources>
