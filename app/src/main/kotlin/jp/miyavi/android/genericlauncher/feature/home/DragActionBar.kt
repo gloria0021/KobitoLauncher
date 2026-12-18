@@ -46,6 +46,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.menuSpec
 
 /** 端末に初めから入っていて、更新もしていないアプリは消せない。 */
 fun AppEntry.isUninstallable(): Boolean {
@@ -124,7 +125,7 @@ private fun DropSlot(action: DragAction, active: Boolean, modifier: Modifier) {
         modifier
             .fillMaxHeight()
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .glassSurface(commonSpec(CommonOpacity.menu), shape),
+            .glassSurface(menuSpec(), shape),
         contentAlignment = Alignment.Center,
     ) {
         // 置ける位置の強い色（形は枠そのもの。色が無くても大きさで分かる）

@@ -61,6 +61,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.Dimens
 import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.menuSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.withToggleHaptics
 import jp.miyavi.android.genericlauncher.core.icons.IconSpec
 import jp.miyavi.android.genericlauncher.launcherApp
@@ -125,7 +126,7 @@ private fun MenuCard(shape: RoundedCornerShape, content: @Composable () -> Unit)
     Column(
         Modifier
             .fillMaxWidth()
-            .glassSurface(commonSpec(CommonOpacity.menu), shape)
+            .glassSurface(menuSpec(), shape)
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(vertical = Spacing.xs),
     ) { content() }

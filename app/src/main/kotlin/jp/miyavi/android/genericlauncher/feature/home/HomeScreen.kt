@@ -93,6 +93,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.commonSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.composeShape
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSource
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.menuSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.rememberAnimationsRemoved
 import jp.miyavi.android.genericlauncher.core.designsystem.toSpec
 import jp.miyavi.android.genericlauncher.core.gestures.LauncherGestureService
@@ -790,7 +791,7 @@ private fun DefaultHomeBanner(onClick: () -> Unit) {
         Modifier
             .padding(horizontal = Dimens.screenHorizontal, vertical = Spacing.s)
             .fillMaxWidth()
-            .glassSurface(commonSpec(CommonOpacity.menu), shape)
+            .glassSurface(menuSpec(), shape)
             .padding(start = Spacing.l),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -868,7 +869,8 @@ private fun MenuOverlay(
                         onHide(AppKey(entry.component.packageName, entry.component.className))
                     })
                 }
-                // アンインストールはここに置かず（アプリ情報・アプリ一覧の置き場から）、ランチャーの設定を出す（マスター指定 2026-12-18）
+                // アンインストールはここに置かず（アプリ情報・アプリ一覧の置き場から）、壁紙とスタイル・ランチャーの設定を出す（マスター指定 2026-12-18）
+                add(MenuAction(R.drawable.ic_huge_paint, stringResource(R.string.menu_wallpaper)) { onDismiss(); actions.openWallpaperPicker() })
                 add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
             }
             GlassMenu(

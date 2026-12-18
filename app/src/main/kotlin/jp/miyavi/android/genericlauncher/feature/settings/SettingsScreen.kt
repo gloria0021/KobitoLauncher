@@ -129,6 +129,7 @@ import jp.miyavi.android.genericlauncher.core.designsystem.Spacing
 import jp.miyavi.android.genericlauncher.core.designsystem.composeShape
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSource
 import jp.miyavi.android.genericlauncher.core.designsystem.glassSurface
+import jp.miyavi.android.genericlauncher.core.designsystem.menuSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.rememberDetentFeedback
 import jp.miyavi.android.genericlauncher.core.designsystem.toSpec
 import jp.miyavi.android.genericlauncher.core.designsystem.toDrawerSpec
@@ -984,7 +985,7 @@ private fun LookPreview(wallpaper: WallpaperState, powerSave: Boolean, settings:
                     .align(Alignment.CenterEnd)
                     .padding(end = Spacing.m, top = Spacing.xl)
                     .width(150.dp)
-                    .glassSurface(commonSpec(CommonOpacity.menu), RoundedCornerShape(20.dp))
+                    .glassSurface(menuSpec(), RoundedCornerShape(20.dp))
                     .padding(vertical = Spacing.xs),
             ) {
                 listOf(R.string.menu_app_info, R.string.menu_hide, R.string.menu_settings).forEach {

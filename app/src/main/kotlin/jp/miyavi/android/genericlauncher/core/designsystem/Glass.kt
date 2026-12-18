@@ -274,3 +274,14 @@ fun searchBarColor(): Color {
 
 /** アプリ一覧の後ろのぼかしの最大の半径（アプリ一覧の強さ 10 のとき）。 */
 fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = BLUR_RADIUS_MAX * (strength.coerceIn(4, 10) / 10f)
+
+/**
+ * メニュー・ポップアップの面。ガラスはぼかさないので、後ろのアイコンがくっきり映って文字と重なり読みにくかった
+ * （マスター指摘 2026-12-18）。ガラスのときは壁紙だけを映す（アイコンは面の下で消え、文字の後ろが静かになる）。
+ * ぼかしのときはアイコンも溶けるので、壁紙＋ページのまま。
+ */
+@Composable
+fun menuSpec(): SurfaceSpec {
+    val env = LocalGlass.current
+    return commonSpec(CommonOpacity.menu, source = if (env.commonKind == GlassKind.Glass) GlassSource.WallpaperOnly else GlassSource.All)
+}
