@@ -276,10 +276,9 @@ fun WidgetPickerSheet(
 private fun filterGroups(context: Context, groups: List<WidgetProviderGroup>, query: String): List<Pair<WidgetProviderGroup, List<AppWidgetProviderInfo>>> {
     if (query.isBlank()) return groups.map { it to it.providers }
     val q = SearchMatcher.normalize(query)
-    val pm = context.packageManager
     return groups.mapNotNull { g ->
-        if (SearchMatcher.normalize(g.appLabel).contains(q)) return@mapNotNull g to g.providers
-        val hits = g.providers.filter { SearchMatcher.normalize(it.loadLabel(pm)).contains(q) }
+        if (g.appKey.contains(q)) return@mapNotNull g to g.providers
+        val hits = g.providers.filter { g.keys[it.provider.flattenToString()].orEmpty().contains(q) }
         if (hits.isEmpty()) null else g to hits
     }
 }
@@ -358,7 +357,7 @@ private fun AppRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
                 items(providers, key = { it.provider.flattenToString() }) { info ->
-                    PreviewCard(info, cellWidthPx, cellHeightPx, cols, rows) { onPick(info) }
+                    PreviewCard(info, group.labels[info.provider.flattenToString()].orEmpty(), cellWidthPx, cellHeightPx, cols, rows) { onPick(info) }
                 }
             }
         }
@@ -412,7 +411,7 @@ private fun loadPreview(context: Context, info: AppWidgetProviderInfo): PreviewC
 }
 
 @Composable
-private fun PreviewCard(info: AppWidgetProviderInfo, cellWidthPx: Float, cellHeightPx: Float, cols: Int, rows: Int, onClick: () -> Unit) {
+private fun PreviewCard(info: AppWidgetProviderInfo, label: String, cellWidthPx: Float, cellHeightPx: Float, cols: Int, rows: Int, onClick: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val (spanW, spanH) = remember(info, cellWidthPx, cellHeightPx) { spanFor(info, cellWidthPx, cellHeightPx, cols, rows) }
@@ -426,7 +425,6 @@ private fun PreviewCard(info: AppWidgetProviderInfo, cellWidthPx: Float, cellHei
     val content by produceState<PreviewContent?>(null, info) {
         value = withContext(Dispatchers.IO) { runCatching { loadPreview(context, info) }.getOrNull() }
     }
-    val label = remember(info) { info.loadLabel(context.packageManager) }
     val sizeText = stringResource(R.string.widget_size, spanW, spanH)
     Column(Modifier.width(shownW), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Box(

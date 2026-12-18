@@ -2,6 +2,8 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.conflate
 import jp.miyavi.android.kobitolauncher.core.widgets.CellMetrics
 import androidx.compose.runtime.key
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_LEAD_MS
@@ -334,9 +336,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val wallpaperScroll = settings.wallpaperScroll
     LaunchedEffect(pager, view, wallpaperScroll) {
         val wm = WallpaperManager.getInstance(context)
-        snapshotFlow { wallpaperFraction(pager, wallpaperScroll) to pager.pageCount }.collect { (fraction, count) ->
+        // 刻みはページの数が変わったときだけ、位置は最新の値だけを送る（同じ値は送らない。コードレビュー 2026-12-19）
+        launch {
+            snapshotFlow { pager.pageCount }.distinctUntilChanged().collect { count ->
+                wm.setWallpaperOffsetSteps(if (wallpaperScroll && count > 1) 1f / (count - 1) else 1f, 1f)
+            }
+        }
+        snapshotFlow { wallpaperFraction(pager, wallpaperScroll) }.distinctUntilChanged().conflate().collect { fraction ->
             val token = view.windowToken ?: return@collect
-            wm.setWallpaperOffsetSteps(if (wallpaperScroll && count > 1) 1f / (count - 1) else 1f, 1f)
             wm.setWallpaperOffsets(token, fraction, 0.5f)
         }
     }

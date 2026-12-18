@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.core.store
 
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.Dispatchers
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -23,9 +26,13 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
 class LauncherStore(context: Context) {
     private val store = context.applicationContext.launcherDataStore
 
-    val layout: Flow<HomeLayout> = store.data.map { decode(it[LAYOUT], HomeLayout()) }
-    val settings: Flow<LauncherSettings> = store.data.map { decode(it[SETTINGS], LauncherSettings()).sanitized() }
-    val hidden: Flow<Set<AppKey>> = store.data.map { decode<List<AppKey>>(it[HIDDEN], emptyList()).toSet() }
+    // 生の JSON が変わったときだけ、画面の処理の外で読む（設定だけを保存しても、配置と非表示まで読み直していた。コードレビュー 2026-12-19）
+    val layout: Flow<HomeLayout> = store.data.map { it[LAYOUT] }.distinctUntilChanged()
+        .map { decode(it, HomeLayout()) }.flowOn(Dispatchers.Default)
+    val settings: Flow<LauncherSettings> = store.data.map { it[SETTINGS] }.distinctUntilChanged()
+        .map { decode(it, LauncherSettings()).sanitized() }.flowOn(Dispatchers.Default)
+    val hidden: Flow<Set<AppKey>> = store.data.map { it[HIDDEN] }.distinctUntilChanged()
+        .map { decode<List<AppKey>>(it, emptyList()).toSet() }.flowOn(Dispatchers.Default)
 
     suspend fun updateLayout(transform: (HomeLayout) -> HomeLayout) {
         store.edit { it[LAYOUT] = LauncherJson.encodeToString(transform(decode(it[LAYOUT], HomeLayout()))) }

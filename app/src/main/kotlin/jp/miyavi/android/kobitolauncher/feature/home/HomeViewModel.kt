@@ -80,6 +80,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     ) { state, blur ->
         (state as? WallpaperState.Ready)?.let { WallpaperSource.blurred(it.bitmap, blur) }
     }.flowOn(Dispatchers.Default)
+        // 1 回作ったものを、表示・奥行き・下の色の 3 か所で分け合う（別々に作っていて、約 45MB を 3 回使っていた。コードレビュー 2026-12-19）。
+        // ホームが見えていない間も覚えておき、戻ったときに作り直さない
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val depthWallpaper = combine(
         blurredWallpaper,
@@ -87,7 +90,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     ) { image, strength ->
         val density = application.resources.displayMetrics.density
         image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * density) }
-    }.flowOn(Dispatchers.Default)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** 壁紙の一番下 [BOTTOM_FRACTION] の平均の色（1 回だけ数える）。 */
     private val wallpaperBottom = blurredWallpaper.map { image ->
@@ -97,26 +100,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val small = android.graphics.Bitmap.createScaledBitmap(android.graphics.Bitmap.createBitmap(bmp, 0, top, bmp.width, bmp.height - top), 1, 1, true)
             small.getPixel(0, 0).also { small.recycle() }
         }
-    }.flowOn(Dispatchers.Default)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** アプリの索引と一覧。アプリか非表示が変わったときだけ、画面の処理の外で作る（通知の件数の変化では作り直さない）。 */
+    private class AppIndex(val byComponent: Map<String, AppEntry>, val drawer: List<AppEntry>, val all: List<AppEntry>, val hidden: Set<String>, val loaded: Boolean)
 
     private val appsFlow = combine(app.apps.apps, store.hidden) { apps, hidden ->
         val hiddenKeys = hidden.map { componentKey(it.packageName, it.className) }.toSet()
         val list = apps.orEmpty()
-        Triple(list, hiddenKeys, apps != null)
-    }
+        AppIndex(list.associateBy { it.componentKey() }, list.filterNot { it.componentKey() in hiddenKeys }, list, hiddenKeys, apps != null)
+    }.flowOn(Dispatchers.Default)
 
     private val base = combine(store.layout, store.settings, appsFlow, BadgeRepository.counts, app.shortcuts.version) { layout, settings, apps, badges, sv ->
-        val (list, hidden, loaded) = apps
         HomeUiState(
             layout = layout,
             settings = settings,
-            appsByComponent = list.associateBy { it.componentKey() },
-            drawerApps = list.filterNot { it.componentKey() in hidden },
-            allApps = list,
-            hidden = hidden,
+            appsByComponent = apps.byComponent,
+            drawerApps = apps.drawer,
+            allApps = apps.all,
+            hidden = apps.hidden,
             badges = badges,
             shortcutsVersion = sv,
-            appsLoaded = loaded,
+            appsLoaded = apps.loaded,
         )
     }
 
@@ -126,9 +131,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         },
         wallpaperBottom,
         app.wallpaper.look,
-    ) { s, bottom, look -> s.copy(wallpaperBottom = bottom, wallpaperLook = look) }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
+    ) { s, bottom, look -> s.copy(wallpaperBottom = bottom, wallpaperLook = look) }
+        // ホームが見えている間だけ作る（ほかのアプリを使っている間に、通知やショートカットの変化で作り直し続けていた。コードレビュー 2026-12-19）。
+        // 壁紙の絵は上で覚えているので、戻ったときに作り直すのは軽いものだけ
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_KEEP_MS), HomeUiState())
 
-    private val settings get() = state.value.settings
+    /** 保存に使う設定（画面が見えていなくても最新。state は見えている間だけ作る）。 */
+    private val latestSettings = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, LauncherSettings())
+    private val settings get() = latestSettings.value
 
     // ---- 配置の変更（離したときに 1 回だけ。AGENTS.md 2.8） ----
 
@@ -224,7 +234,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** フォルダの大きさ（小・大）。大にする場所が無ければ変えない。 */
     fun setFolderLarge(id: Long, large: Boolean) = updateLayout { layout ->
-        val s = state.value.settings
+        val s = latestSettings.value
         FolderRules.resize(layout, id, large, s.columns, s.rows) ?: layout
     }
 
@@ -266,3 +276,5 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
 /** 検索のピルの後ろとみなす、壁紙の一番下の割合。 */
 private const val BOTTOM_FRACTION = 0.12f
+/** ホームが見えなくなってから、状態を作るのをやめるまで（画面の回転などで作り直さない）。 */
+private const val STATE_KEEP_MS = 5_000L

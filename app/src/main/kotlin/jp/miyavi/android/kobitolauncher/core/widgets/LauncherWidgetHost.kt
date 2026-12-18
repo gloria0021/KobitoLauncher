@@ -9,7 +9,20 @@ import android.content.Context
 import android.os.Process
 
 /** アプリごとにまとめたウィジェットの一覧（選ぶ画面用）。 */
-data class WidgetProviderGroup(val packageName: String, val appLabel: String, val providers: List<AppWidgetProviderInfo>)
+/**
+ * アプリごとのウィジェット。名前と検索に使う形は一覧を作るときに 1 回だけ用意する（入力のたびに画面の処理の中で
+ * 取り直していた。コードレビュー 2026-12-19）。
+ */
+data class WidgetProviderGroup(
+    val packageName: String,
+    val appLabel: String,
+    val providers: List<AppWidgetProviderInfo>,
+    /** ウィジェットの名前（提供元の `flattenToString()` → 名前）。 */
+    val labels: Map<String, String> = emptyMap(),
+    /** 検索に使う形（アプリ名と、ウィジェットごとの名前）。 */
+    val appKey: String = "",
+    val keys: Map<String, String> = emptyMap(),
+)
 
 /**
  * ウィジェットを置く・描く・消す（research R7）。ホストの ID は 1 つ。
@@ -43,7 +56,13 @@ class LauncherWidgetHost(private val context: Context) {
             .groupBy { it.provider.packageName }
             .map { (pkg, list) ->
                 val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
-                WidgetProviderGroup(pkg, label, list.sortedBy { it.loadLabel(pm) })
+                val labels = list.associate { it.provider.flattenToString() to it.loadLabel(pm) }
+                WidgetProviderGroup(
+                    pkg, label, list.sortedBy { labels[it.provider.flattenToString()] },
+                    labels = labels,
+                    appKey = jp.miyavi.android.kobitolauncher.core.search.SearchMatcher.normalize(label),
+                    keys = labels.mapValues { jp.miyavi.android.kobitolauncher.core.search.SearchMatcher.normalize(it.value) },
+                )
             }
             .sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale.JAPANESE)) { it.appLabel })
     }
