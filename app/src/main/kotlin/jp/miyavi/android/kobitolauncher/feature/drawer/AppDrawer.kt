@@ -1,8 +1,10 @@
 package jp.miyavi.android.kobitolauncher.feature.drawer
 
+import androidx.compose.ui.graphics.luminance
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassLiftShadow
+import jp.miyavi.android.kobitolauncher.core.designsystem.outerShadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
 import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
@@ -457,6 +459,8 @@ private fun SearchFieldBody(
     val glowShadow = remember(energy) {
         androidx.compose.ui.graphics.shadow.Shadow(radius = SEARCH_GLOW_RADIUS, brush = Brush.horizontalGradient(energy), alpha = SEARCH_GLOW_ALPHA)
     }
+    val dark = colors.surface.luminance() < 0.5f
+    val liftShadow = remember(colors.scrim, dark) { glassLiftShadow(colors.scrim, dark) }
     val focusFill = colors.surfaceContainerHighest
     BasicTextField(
         value = query,
@@ -473,12 +477,13 @@ private fun SearchFieldBody(
             .onFocusChanged { if (it.isFocused != focused) onFocused(it.isFocused) },
         decorationBox = { inner ->
           Box(Modifier.fillMaxSize()) {
-            // 外へにじむ光（層の不透明度で出し入れ。光そのものは作り直さない）
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = glow }.dropShadow(shape, glowShadow))
             Row(
                 Modifier
                     .fillMaxSize()
-                    .searchBarSurface(shape)
+                    // 面の厚みの影と入力中の光は、同じ所で形の外にだけ描き、入力すると影が光に入れ替わる。光を別の層に入れていたので
+                    // 層の大きさで切れ、下へずらした暗い影が光を横切って、途切れて見えていた（マスター指摘 2026-12-19）
+                    .outerShadow(shape, liftShadow, glowShadow) { i -> if (i == 0) 1f - glow else glow }
+                    .searchBarSurface(shape, depth = false)
                     .drawBehind {
                         if (glow > 0f) drawRoundRect(focusFill, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow * SEARCH_FOCUS_FILL)
                     }
@@ -521,10 +526,10 @@ private const val SEARCH_FOCUS_FILL = 0.85f
 
 /** 検索欄の面（テーマの面の色。下にぼかし）。ホームのピル・アプリ一覧・ウィジェットの検索で共通。 */
 @Composable
-fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape): Modifier =
+fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape, depth: Boolean = true): Modifier =
     this
         // 検索欄は壁紙だけを映す（ページのアイコンが透けて文字とぶつからないように。マスター指摘 2026-12-18）
-        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly), CircleShape)
+        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly), CircleShape, depth)
         .background(searchBarColor(), shape)
 
 /** 色相を [degrees] だけ回して少し明るくした相方（Zen の EnergyShift.lift と同じ考え方）。 */

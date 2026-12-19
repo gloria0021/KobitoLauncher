@@ -298,29 +298,41 @@ fun Modifier.glassSurface(spec: SurfaceSpec, shape: RoundedCornerShape, depth: B
     if (depth && spec.opacity > 0f) face.glassBevel(shape, colors.scrim, dark) else face
 }
 
-/**
- * 面の下の柔らかい影（面より先に描く）。影は面の外にだけ描く（薄い面の下に敷くと、真ん中が透けて汚れて見える）。
- * 影の絵は Compose の DropShadowPainter が作って覚えておく（毎フレームぼかさない）。
- */
+/** 面の下の柔らかい影（面より先に描く）。 */
 private fun Modifier.glassLift(shape: androidx.compose.ui.graphics.Shape, scrim: Color, dark: Boolean): Modifier = composed {
-    val alpha = if (dark) GLASS_SHADOW_ALPHA_DARK else GLASS_SHADOW_ALPHA_LIGHT
-    val painter = remember(shape, scrim, alpha) {
-        androidx.compose.ui.graphics.shadow.DropShadowPainter(
-            shape,
-            androidx.compose.ui.graphics.shadow.Shadow(
-                radius = GLASS_SHADOW_RADIUS,
-                color = scrim,
-                offset = androidx.compose.ui.unit.DpOffset(0.dp, GLASS_SHADOW_Y),
-                alpha = alpha,
-            ),
-        )
-    }
+    val shadow = remember(scrim, dark) { glassLiftShadow(scrim, dark) }
+    outerShadow(shape, shadow)
+}
+
+/** 面の厚みの影（下へずらした柔らかい影）。検索欄の入力中の光と入れ替えるときにも使う。 */
+fun glassLiftShadow(scrim: Color, dark: Boolean): androidx.compose.ui.graphics.shadow.Shadow =
+    androidx.compose.ui.graphics.shadow.Shadow(
+        radius = GLASS_SHADOW_RADIUS,
+        color = scrim,
+        offset = androidx.compose.ui.unit.DpOffset(0.dp, GLASS_SHADOW_Y),
+        alpha = if (dark) GLASS_SHADOW_ALPHA_DARK else GLASS_SHADOW_ALPHA_LIGHT,
+    )
+
+/**
+ * 形の外にだけ描く影・光（面の下に敷くと、薄い面の真ん中が透けて汚れて見える）。[shadows] は重ねる順に、
+ * 濃さは描く所で読む（入れ替えの動きで再構成しない）。影の絵は Compose の DropShadowPainter が作って覚えておく。
+ * 別の層（graphicsLayer）に入れない（層の大きさで光が切れる）。
+ */
+fun Modifier.outerShadow(
+    shape: androidx.compose.ui.graphics.Shape,
+    vararg shadows: androidx.compose.ui.graphics.shadow.Shadow,
+    alphas: (Int) -> Float = { 1f },
+): Modifier = composed {
+    val painters = remember(shape, *shadows) { shadows.map { androidx.compose.ui.graphics.shadow.DropShadowPainter(shape, it) } }
     drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val path = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
         onDrawBehind {
             clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) {
-                with(painter) { draw(size) }
+                painters.forEachIndexed { i, p ->
+                    val a = alphas(i).coerceIn(0f, 1f)
+                    if (a > 0f) with(p) { draw(size, alpha = a) }
+                }
             }
         }
     }

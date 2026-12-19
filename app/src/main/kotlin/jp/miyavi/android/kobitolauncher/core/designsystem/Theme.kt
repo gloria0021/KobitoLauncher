@@ -30,8 +30,11 @@ val LauncherMotionScheme: MotionScheme = MotionScheme.expressive()
 /** 画面全体が動くもの（ページの止まり方・シートを離した後）。行き過ぎない標準のスキーム（AGENTS.md 2.8 の 5）。 */
 val LargeMotionScheme: MotionScheme = MotionScheme.standard()
 
-/** 「標準」の種の色。Monochrome なので色相・彩度は使われない（無彩色の配色。透過効果も色を持たない）。 */
-private val StandardSeed = Color(0xFF808080)
+/**
+ * 「標準」の種の色: KobitoLauncher のオリーブ（アイコンの帽子とストアの画像の色。マスター指定 2026-12-19。以前は無彩色）。
+ * 端末が壁紙から色を作るときと同じ作り方（TonalSpot）で配色にする。
+ */
+private val StandardSeed = Color(0xFF7A7A3A)
 
 /** カスタムの色の初期値。 */
 val DefaultCustomSeed = Color(0xFF6750A4)
@@ -40,7 +43,7 @@ val DefaultCustomSeed = Color(0xFF6750A4)
 private const val CUSTOM_SECONDARY_CONTRAST = 0.5
 
 /**
- * ランチャーの色（SumahoClaw の Theme.kt と同じ作り）。ダイナミック＝壁紙の色、標準＝無彩色、カスタム＝選んだ色から作る。
+ * ランチャーの色（SumahoClaw の Theme.kt と同じ作り）。ダイナミック＝壁紙の色、標準＝KobitoLauncher のオリーブ、カスタム＝選んだ色から作る。
  * 透過効果の色味（Glass.kt の glassTint）は primary から作るので、テーマに合わせて色が付く。
  */
 @Composable
@@ -86,8 +89,7 @@ private fun colorSchemeFor(theme: ColorTheme, customSeedArgb: Int?, dark: Boolea
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
     ColorTheme.Standard -> {
-        val mono = rememberDynamicColorScheme(seedColor = StandardSeed, isDark = dark, style = PaletteStyle.Monochrome)
-        remember(mono, dark) { withStandardError(mono, dark) }
+        rememberDynamicColorScheme(seedColor = StandardSeed, isDark = dark, style = PaletteStyle.TonalSpot)
     }
     ColorTheme.Custom -> {
         val seed = customSeedArgb?.let(::Color) ?: DefaultCustomSeed
@@ -95,12 +97,6 @@ private fun colorSchemeFor(theme: ColorTheme, customSeedArgb: Int?, dark: Boolea
         val contrasted = rememberDynamicColorScheme(seedColor = seed, isDark = dark, style = PaletteStyle.Fidelity, contrastLevel = CUSTOM_SECONDARY_CONTRAST)
         remember(base, contrasted) { base.copy(secondaryContainer = contrasted.secondaryContainer, onSecondaryContainer = contrasted.onSecondaryContainer) }
     }
-}
-
-/** 標準は無彩色だが、エラー（通知の件数など）だけは標準の赤を残す。 */
-private fun withStandardError(mono: ColorScheme, dark: Boolean): ColorScheme {
-    val standard = if (dark) darkColorScheme() else lightColorScheme()
-    return mono.copy(error = standard.error, onError = standard.onError, errorContainer = standard.errorContainer, onErrorContainer = standard.onErrorContainer)
 }
 
 /**
