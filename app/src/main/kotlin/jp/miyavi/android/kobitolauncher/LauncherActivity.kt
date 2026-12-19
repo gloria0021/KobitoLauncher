@@ -1,7 +1,6 @@
 package jp.miyavi.android.kobitolauncher
 
 import android.app.ActivityOptions
-import android.app.SearchManager
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -211,10 +210,17 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         startActivity(Intent(this, SettingsActivity::class.java))
     }
 
+    /**
+     * 検索の結果の一番下の「ブラウザで検索」。既定のブラウザで Google の検索結果を開く（2026-12-19 改訂。以前は Google アプリに渡していた。
+     * マスター指定）。ランチャーは通信しない（開くのはブラウザ）。ブラウザが無ければ出さない。
+     */
     override val webSearch: ((String) -> Unit)? by lazy {
-        val intent = Intent(Intent.ACTION_WEB_SEARCH).setPackage(GOOGLE_APP)
-        if (intent.resolveActivity(packageManager) == null) null else { query: String ->
-            runCatching { startActivity(Intent(Intent.ACTION_WEB_SEARCH).setPackage(GOOGLE_APP).putExtra(SearchManager.QUERY, query)) }
+        val probe = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(WEB_SEARCH_URL)).addCategory(Intent.CATEGORY_BROWSABLE)
+        if (probe.resolveActivity(packageManager) == null) null else { query: String ->
+            val uri = android.net.Uri.parse(WEB_SEARCH_URL).buildUpon().appendQueryParameter("q", query).build()
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             Unit
         }
     }
@@ -333,7 +339,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         const val STATE_PENDING_H = "pendingWidgetH"
         const val STATE_PENDING_PAGE = "pendingWidgetPage"
         const val STATE_PENDING_RESTORE = "pendingWidgetRestore"
-        const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
+        const val WEB_SEARCH_URL = "https://www.google.com/search"
         const val REQUEST_CONFIGURE = 41
         const val REQUEST_RECONFIGURE = 42
     }

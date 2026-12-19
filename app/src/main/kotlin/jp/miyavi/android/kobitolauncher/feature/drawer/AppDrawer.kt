@@ -599,10 +599,13 @@ private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Mo
     }
 }
 
-/** 「Google アプリで検索」の行（検索欄と同じ面の色のピル）。 */
+/** 「ブラウザで検索」の行（検索欄と同じ面の色のピル）。 */
 @Composable
 private fun WebSearchRow(query: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    // 一覧は面を塗らず壁紙の上に直接載るので、文字と印の明暗は検索欄と同じく後ろに実際に見える色で決める
+    // （ライトでテーマの濃い文字のままだと、暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）
+    val band = rememberGlassBand()
+    val face = searchBarColor().compositeOver(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly).effectiveColor())
     Row(
         Modifier
             .padding(horizontal = Spacing.m, vertical = Spacing.m)
@@ -610,12 +613,16 @@ private fun WebSearchRow(query: String, onClick: () -> Unit) {
             .heightIn(min = Dimens.minTouchTarget)
             .clip(CircleShape)
             .searchBarSurface()
+            .glassBand(band)
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.l, vertical = Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        Icon(painterResource(R.drawable.ic_huge_globe), contentDescription = null, tint = colors.primary)
-        Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        GlassInk(face, band) {
+            val ink = MaterialTheme.colorScheme.onSurface
+            Icon(painterResource(R.drawable.ic_huge_globe), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge.onGlass(), color = ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
 }

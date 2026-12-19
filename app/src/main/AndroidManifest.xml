@@ -24,9 +24,11 @@
         <intent>
             <action android:name="android.intent.action.SET_WALLPAPER" />
         </intent>
-        <!-- 「Google アプリで検索」（FR-036） -->
+        <!-- 「ブラウザで検索」（FR-036）。既定のブラウザがあるかを確かめる -->
         <intent>
-            <action android:name="android.intent.action.WEB_SEARCH" />
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
         </intent>
         <package android:name="com.google.android.googlequicksearchbox" />
         <!-- フォント（Google Play 開発者サービスのフォントの提供元に頼む。ランチャー自身は通信しない） -->

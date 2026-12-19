@@ -71,7 +71,7 @@
     3. 途中での一致
   - 非表示のアプリは 1（前方一致）の組にだけ入れる。
   - 一覧の 50 音順は `Collator.getInstance(Locale.JAPANESE)` を使う。
-  - 「Google アプリで検索」は `Intent.ACTION_WEB_SEARCH`（`SearchManager.QUERY`、パッケージは `com.google.android.googlequicksearchbox`）。解決できるかを確かめるため、マニフェストの `<queries>` にこの Intent を書く。
+  - 「ブラウザで検索」は `Intent.ACTION_VIEW` で `https://www.google.com/search?q=…` を `CATEGORY_BROWSABLE` 付きで開く（既定のブラウザ）。解決できるかを確かめるため、マニフェストの `<queries>` に https の VIEW を書く（2026-12-19 改訂。以前は `ACTION_WEB_SEARCH` で Google アプリへ）。
 - **理由**: システムは名前の読み仮名を持たないので、文字を揃える範囲で探す（spec FR-005 に明記済み）。
 - **比べた案**: あいまい検索のライブラリ（依存が増え、日本語の名前の並びの予測がつきにくい）。
 

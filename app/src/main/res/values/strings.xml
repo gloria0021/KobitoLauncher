@@ -5,7 +5,7 @@
     <string name="badge_listener_label">KobitoLauncher の通知ドット</string>
     <string name="gesture_service_label">KobitoLauncher のジェスチャー</string>
     <string name="gesture_service_description">ホームで下へスワイプしたときに通知を開き、ダブルタップしたときに画面を消すためだけに使います。画面の中身は読みません。</string>
-    <string name="search_google">「%1$s」を Google アプリで検索</string>
+    <string name="search_google">「%1$s」をブラウザで検索</string>
     <string name="search_none">見つかりません</string>
     <string name="search_cd">検索</string>
     <string name="drawer_cd">アプリ一覧</string>
