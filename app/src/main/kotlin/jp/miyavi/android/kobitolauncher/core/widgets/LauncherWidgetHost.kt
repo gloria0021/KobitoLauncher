@@ -128,6 +128,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(trigger)
         attached.remove(this)
         viewTreeObserver.removeOnGlobalLayoutListener(fontObserver)
         viewTreeObserver.removeOnScrollChangedListener(scrollObserver)
@@ -397,6 +398,11 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+            removeCallbacks(trigger)
+        }
+        // 中の部品が指を取らなかったとき、動きは onInterceptTouchEvent を通らずにここへ来る。ここでも動いたら長押しをやめる
+        if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE && kotlin.math.hypot(event.x - downX, event.y - downY) > slop) {
+            movedBeyondSlop = true
             removeCallbacks(trigger)
         }
         return longPressed || super.onTouchEvent(event)

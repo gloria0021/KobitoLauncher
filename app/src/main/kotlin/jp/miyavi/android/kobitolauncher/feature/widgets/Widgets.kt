@@ -78,14 +78,16 @@ fun WidgetFrame(
     }
     val host = context.launcherApp.widgets
     val shape = widgetShape()
-    var bounds = remember { androidx.compose.ui.geometry.Rect.Zero }
+    // 位置は再構成をまたいで 1 つの入れ物に持つ。ローカルの var にしていたので、再構成（ウィジェットの中身が変わって背景を
+    // 測り直したときなど）のたびに Rect.Zero に戻り、位置が変わらないと測り直されず、長押しのメニューが左上に出ていた（マスター指摘 2026-12-19）
+    val boundsRef = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
     var background by remember(item.appWidgetId) { mutableStateOf<WidgetBacking?>(null) }
     val density = LocalDensity.current
     Box(
         modifier
             .fillMaxSize()
             .padding(Spacing.xs)
-            .onGloballyPositioned { bounds = it.boundsInRoot() },
+            .onGloballyPositioned { boundsRef[0] = it.boundsInRoot() },
     ) {
         val backing = background
         if (translucent && backing != null && backing.shape != BackingShape.Empty) {
@@ -113,7 +115,7 @@ fun WidgetFrame(
                     hv.onBackgroundBounds = { background = it }
                     hv.translucentAlpha = (opacityPercent * 255 + 50) / 100
                     hv.translucent = translucent
-                    hv.onLongPress = { x, y -> onLongPress(bounds, Offset(bounds.left + x, bounds.top + y)) }
+                    hv.onLongPress = { x, y -> val bounds = boundsRef[0]; onLongPress(bounds, Offset(bounds.left + x, bounds.top + y)) }
                     hv.onTap = onTap
                     hv.customTypeface = typeface
                     val w = (widthDp - Spacing.xs * 2).value
