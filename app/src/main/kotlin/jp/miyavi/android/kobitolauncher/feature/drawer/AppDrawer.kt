@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.drawer
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
 import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
 import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
@@ -436,9 +439,15 @@ private fun SearchFieldBody(
     var focused by remember { mutableStateOf(false) }
     val lifted = remember(colors.primary) { hueShift(colors.primary, 40f) }
     val shape = CircleShape
-    // 入力中だけ同系色のグラデーションの縁（AGENTS.md 2.2）。出るときは弾まない色の動き
+    // 入力中は、面が濃くなり（M3 のフォーカス）、同系色の色相を回す細い縁と、その色の柔らかい光が外へにじむ（AGENTS.md 2.2。
+    // 太い濃い線は安っぽかった。マスター指摘 2026-12-19）。出し入れは弾まない色の動きで、値は描く所で読む
     val glow by animateFloatAsState(if (focused) 1f else 0f, if (focused) MaterialTheme.motionScheme.defaultEffectsSpec() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "searchGlow")
-    val brush = remember(colors.primary, lifted) { Brush.linearGradient(listOf(colors.primary, lifted, colors.primary)) }
+    val energy = remember(colors.primary, colors.tertiary, lifted) { listOf(colors.primary, lifted, colors.tertiary, colors.primary) }
+    val rimBrush = remember(energy) { Brush.sweepGradient(energy) }
+    val glowShadow = remember(energy) {
+        androidx.compose.ui.graphics.shadow.Shadow(radius = SEARCH_GLOW_RADIUS, brush = Brush.horizontalGradient(energy), alpha = SEARCH_GLOW_ALPHA)
+    }
+    val focusFill = colors.surfaceContainerHighest
     BasicTextField(
         value = query,
         onValueChange = onQuery,
@@ -453,15 +462,21 @@ private fun SearchFieldBody(
             .focusRequester(focus)
             .onFocusChanged { focused = it.isFocused },
         decorationBox = { inner ->
+          Box(Modifier.fillMaxSize()) {
+            // 外へにじむ光（層の不透明度で出し入れ。光そのものは作り直さない）
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = glow }.dropShadow(shape, glowShadow))
             Row(
                 Modifier
                     .fillMaxSize()
                     .searchBarSurface(shape)
+                    .drawBehind {
+                        if (glow > 0f) drawRoundRect(focusFill, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow * SEARCH_FOCUS_FILL)
+                    }
                     .drawWithContent {
                         drawContent()
                         if (glow > 0f) {
-                            val stroke = 2.dp.toPx()
-                            drawRoundRect(brush, topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2), size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                            val stroke = SEARCH_RIM.toPx()
+                            drawRoundRect(rimBrush, topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2), size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow * SEARCH_RIM_ALPHA, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
                         }
                     }
                     .padding(start = Spacing.l, end = Spacing.xs),
@@ -482,9 +497,17 @@ private fun SearchFieldBody(
                     Spacer(Modifier.width(Spacing.m))
                 }
             }
+          }
         },
     )
 }
+
+/** 入力中の光の半径・濃さ、縁の太さ・濃さ、面を濃くする割合。 */
+private val SEARCH_GLOW_RADIUS = 14.dp
+private const val SEARCH_GLOW_ALPHA = 0.45f
+private val SEARCH_RIM = 1.5.dp
+private const val SEARCH_RIM_ALPHA = 0.9f
+private const val SEARCH_FOCUS_FILL = 0.85f
 
 /** 検索欄の面（テーマの面の色。下にぼかし）。ホームのピル・アプリ一覧・ウィジェットの検索で共通。 */
 @Composable

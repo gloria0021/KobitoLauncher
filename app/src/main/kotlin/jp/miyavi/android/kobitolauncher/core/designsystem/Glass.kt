@@ -1,5 +1,10 @@
 package jp.miyavi.android.kobitolauncher.core.designsystem
 
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -83,7 +88,8 @@ fun Modifier.iconPlate(plate: IconPlate, shape: RoundedCornerShape): Modifier = 
     when (plate) {
         IconPlate.None -> this
         IconPlate.Live -> this
-            .glassSurface(commonSpec(CommonOpacity.iconPlate, GlassSource.WallpaperOnly), shape)
+            // 透過効果のアイコンは絵に影と縁の光を持つので、面の厚みは足さない
+            .glassSurface(commonSpec(CommonOpacity.iconPlate, GlassSource.WallpaperOnly), shape, depth = false)
             .border(ICON_RIM_WIDTH, iconRim(), shape)
         IconPlate.Frosted -> this
             .clip(shape)
@@ -266,22 +272,100 @@ fun Modifier.glassSource(state: HazeState, key: String, zIndex: Float): Modifier
  * 面を描く。種類「なし」は何も塗らない（ドックだけ）。本物が使えないときは代わりの面（FR-016）。
  * 面の中身は呼び出し側で上に置く。
  */
-fun Modifier.glassSurface(spec: SurfaceSpec, shape: RoundedCornerShape): Modifier = composed {
+fun Modifier.glassSurface(spec: SurfaceSpec, shape: RoundedCornerShape, depth: Boolean = true): Modifier = composed {
     val env = LocalGlass.current
     val tint = glassTint()
-    val surface = MaterialTheme.colorScheme.surface
+    val colors = MaterialTheme.colorScheme
+    val surface = colors.surface
     val state = env.hazeState
-    when {
-        spec.kind == SurfaceKind.None -> this
+    if (spec.kind == SurfaceKind.None) return@composed this
+    // 壁紙に沈まないよう、下に柔らかい影を落とし、上の縁を光らせ下へ少し陰らせる（上から光が当たった厚みのある板。
+    // マスター指摘 2026-12-19）。影・グラデーションはガラスの面でだけ許す（AGENTS.md 2.7）
+    val dark = surface.luminance() < 0.5f
+    val lifted = if (depth && spec.opacity > 0f) this.glassLift(shape, colors.scrim, dark) else this
+    val face = when {
         !env.real || state == null || spec.strength <= 0 ->
-            this.clip(shape).background(tint.copy(alpha = FALLBACK_OPACITY), shape)
+            lifted.clip(shape).background(tint.copy(alpha = FALLBACK_OPACITY), shape)
         // 壁紙だけを映す面で、壁紙の層が無いときは色味だけ
-        spec.source == GlassSource.WallpaperOnly && !env.wallpaper -> this.clip(shape).background(tint.copy(alpha = spec.opacity), shape)
+        spec.source == GlassSource.WallpaperOnly && !env.wallpaper -> lifted.clip(shape).background(tint.copy(alpha = spec.opacity), shape)
         // 壁紙の層があれば、中身の無い所は壁紙が映る。無ければ面の下の壁紙を色味で半分覆う
-        spec.kind == SurfaceKind.Blur -> this.clip(shape).blurSurface(state, spec, tint, if (env.wallpaper) surface else tint.copy(alpha = WALLPAPER_VEIL))
-        else -> this.refractSurface(state, spec, shape, tint, surface, if (env.wallpaper) surface else tint.copy(alpha = WALLPAPER_VEIL))
+        spec.kind == SurfaceKind.Blur -> lifted.clip(shape).blurSurface(state, spec, tint, if (env.wallpaper) surface else tint.copy(alpha = WALLPAPER_VEIL))
+        else -> lifted.refractSurface(state, spec, shape, tint, surface, if (env.wallpaper) surface else tint.copy(alpha = WALLPAPER_VEIL))
+    }
+    if (depth && spec.opacity > 0f) face.glassBevel(shape, colors.scrim, dark) else face
+}
+
+/**
+ * 面の下の柔らかい影（面より先に描く）。影は面の外にだけ描く（薄い面の下に敷くと、真ん中が透けて汚れて見える）。
+ * 影の絵は Compose の DropShadowPainter が作って覚えておく（毎フレームぼかさない）。
+ */
+private fun Modifier.glassLift(shape: androidx.compose.ui.graphics.Shape, scrim: Color, dark: Boolean): Modifier = composed {
+    val alpha = if (dark) GLASS_SHADOW_ALPHA_DARK else GLASS_SHADOW_ALPHA_LIGHT
+    val painter = remember(shape, scrim, alpha) {
+        androidx.compose.ui.graphics.shadow.DropShadowPainter(
+            shape,
+            androidx.compose.ui.graphics.shadow.Shadow(
+                radius = GLASS_SHADOW_RADIUS,
+                color = scrim,
+                offset = androidx.compose.ui.unit.DpOffset(0.dp, GLASS_SHADOW_Y),
+                alpha = alpha,
+            ),
+        )
+    }
+    drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val path = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
+        onDrawBehind {
+            clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) {
+                with(painter) { draw(size) }
+            }
+        }
     }
 }
+
+/**
+ * 面の厚み: 上の縁だけ細く光り（下へ向かって消える）、下の方はわずかに陰る。面の上・中身の下に描く（描いた絵は大きさが
+ * 変わったときだけ作り直す）。
+ */
+private fun Modifier.glassBevel(shape: androidx.compose.ui.graphics.Shape, scrim: Color, dark: Boolean): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val stroke = GLASS_RIM_WIDTH.toPx()
+    // 縁の線は内側へ半分ずらす（面を切り抜いていると、外側の半分が消える）
+    val inset = androidx.compose.ui.geometry.Size((size.width - stroke).coerceAtLeast(1f), (size.height - stroke).coerceAtLeast(1f))
+    val rimOutline = shape.createOutline(inset, layoutDirection, this)
+    // 上は光、下は細い陰の線（明るい壁紙の上では光の線が溶けるので、下の陰の線で輪郭を残す。マスター指摘 2026-12-19）
+    val rim = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (dark) GLASS_RIM_ALPHA_DARK else GLASS_RIM_ALPHA_LIGHT),
+        GLASS_RIM_FADE to Color.White.copy(alpha = 0f),
+        GLASS_SHADE_START to scrim.copy(alpha = 0f),
+        1f to scrim.copy(alpha = if (dark) GLASS_EDGE_ALPHA_DARK else GLASS_EDGE_ALPHA_LIGHT),
+    )
+    val shade = Brush.verticalGradient(
+        GLASS_SHADE_START to Color.Transparent,
+        1f to scrim.copy(alpha = if (dark) GLASS_SHADE_ALPHA_DARK else GLASS_SHADE_ALPHA_LIGHT),
+    )
+    onDrawBehind {
+        drawOutline(outline, shade)
+        translate(stroke / 2f, stroke / 2f) { drawOutline(rimOutline, rim, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke)) }
+    }
+}
+
+/** 面の影（下へずらした柔らかい影）・上の縁の光・下の陰り。 */
+private val GLASS_SHADOW_RADIUS = 18.dp
+private val GLASS_SHADOW_Y = 6.dp
+private const val GLASS_SHADOW_ALPHA_LIGHT = 0.20f
+private const val GLASS_SHADOW_ALPHA_DARK = 0.34f
+private val GLASS_RIM_WIDTH = 1.dp
+private const val GLASS_RIM_ALPHA_LIGHT = 0.55f
+private const val GLASS_RIM_ALPHA_DARK = 0.22f
+/** 縁の光が消える所（高さの割合）。 */
+private const val GLASS_RIM_FADE = 0.4f
+private const val GLASS_SHADE_START = 0.55f
+private const val GLASS_SHADE_ALPHA_LIGHT = 0.06f
+private const val GLASS_SHADE_ALPHA_DARK = 0.14f
+/** 下の縁の陰の線。 */
+private const val GLASS_EDGE_ALPHA_LIGHT = 0.16f
+private const val GLASS_EDGE_ALPHA_DARK = 0.30f
 
 private fun inputOf(state: HazeState, source: GlassSource = GlassSource.All): HazeInput = when (source) {
     GlassSource.All -> HazeInput.Sources(state, HazeSourceSelection.All)
