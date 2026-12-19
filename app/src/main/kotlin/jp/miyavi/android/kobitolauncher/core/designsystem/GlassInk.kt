@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -128,8 +129,10 @@ fun GlassInk(spec: SurfaceSpec, band: GlassBand, content: @Composable () -> Unit
         return
     }
     val face = spec.effectiveColor()
-    val backdrop = face.compositeOver(tone.at(band.top, band.bottom))
-    val inverted = shouldInvertInk(colors.onSurface, colors.inverseOnSurface, backdrop)
+    // 面の位置は開く動きの間は毎フレーム変わる。明暗が切り替わったときだけ組み直す（AGENTS.md 2.8）
+    val inverted by remember(face, tone, colors) {
+        derivedStateOf { shouldInvertInk(colors.onSurface, colors.inverseOnSurface, face.compositeOver(tone.at(band.top, band.bottom))) }
+    }
     val scheme = if (inverted) remember(colors) { colors.invertedNeutrals() } else colors
     val shadow = if (face.alpha < THIN_FACE) {
         val ink = scheme.onSurface
@@ -143,6 +146,24 @@ fun GlassInk(spec: SurfaceSpec, band: GlassBand, content: @Composable () -> Unit
             CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalGlassTextShadow provides shadow, content = content)
         }
     }
+}
+
+/**
+ * 壁紙の上に直接載せる印（ホームのページの点など）の色。その高さの壁紙に対して、壁紙の上の白と、テーマの濃い文字の色の
+ * 読める方を取る（テーマの文字の色のままだと、ライトで暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）。
+ */
+@Composable
+fun wallpaperInk(band: GlassBand): Color {
+    val tone = LocalWallpaperTone.current ?: return OnWallpaper
+    val colors = MaterialTheme.colorScheme
+    val darkInk = if (colors.onSurface.luminance() < colors.inverseOnSurface.luminance()) colors.onSurface else colors.inverseOnSurface
+    val ink by remember(tone, darkInk) {
+        derivedStateOf {
+            val backdrop = tone.at(band.top, band.bottom)
+            if (contrast(OnWallpaper, backdrop) >= contrast(darkInk, backdrop)) OnWallpaper else darkInk
+        }
+    }
+    return ink
 }
 
 /** テーマの文字の色 [ink] より、その反転 [inverse] の方が [backdrop] の上で読めるか（少しの差では反転しない）。 */

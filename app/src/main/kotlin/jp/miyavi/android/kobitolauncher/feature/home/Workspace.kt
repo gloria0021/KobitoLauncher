@@ -197,12 +197,16 @@ fun HomeGrid(
 
 /** ページの点。今のページは横に長い形で示す（色だけに頼らない。AGENTS.md 2.2）。 */
 @Composable
-fun PageIndicator(pager: PagerState, modifier: Modifier = Modifier) {
+fun PageIndicator(
+    pager: PagerState,
+    modifier: Modifier = Modifier,
+    /** 点の色。面の上ならその面の文字の色、壁紙の上なら壁紙に合わせた色（wallpaperInk）。 */
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+) {
     val count = pager.pageCount
     if (count <= 1) return
-    val colors = MaterialTheme.colorScheme
-    val active = colors.onSurface.copy(alpha = INDICATOR_ACTIVE_ALPHA)
-    val idle = colors.onSurface.copy(alpha = INDICATOR_IDLE_ALPHA)
+    val active = color.copy(alpha = INDICATOR_ACTIVE_ALPHA)
+    val idle = color.copy(alpha = INDICATOR_IDLE_ALPHA)
     val d = Dimens.pageIndicatorDot
     val pill = d * INDICATOR_PILL
     val step = d * INDICATOR_STEP

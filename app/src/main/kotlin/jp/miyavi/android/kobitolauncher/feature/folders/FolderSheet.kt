@@ -54,6 +54,10 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.ReportWindowDepth
 import jp.miyavi.android.kobitolauncher.core.designsystem.backdropBlur
 import jp.miyavi.android.kobitolauncher.core.designsystem.commonSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved
 import jp.miyavi.android.kobitolauncher.core.icons.IconSpec
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
@@ -139,6 +143,9 @@ fun FolderSheet(
             val fullH = with(density) { panelH.toPx() }
             val screenW = with(density) { maxWidth.toPx() }
             val screenH = with(density) { maxHeight.toPx() }
+            // 文字と点の明暗は、面の後ろに実際に見える色で決める（ライトで暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）
+            val panelSpec = commonSpec(CommonOpacity.folder)
+            val band = rememberGlassBand()
             Column(
                 Modifier
                     .layout { measurable, _ ->
@@ -153,24 +160,25 @@ fun FolderSheet(
                             placeable.place((x - (screenW - placeable.width) / 2f).roundToInt(), (y - (screenH - placeable.height) / 2f).roundToInt())
                         }
                     }
-                    .glassSurface(commonSpec(CommonOpacity.folder), shape)
+                    .glassSurface(panelSpec, shape)
+                    .glassBand(band)
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                GlassInk(panelSpec, band) {
                     Column(Modifier.graphicsLayer { alpha = ((progress.value - 0.4f) / 0.6f).coerceIn(0f, 1f) }.padding(Spacing.l)) {
                         Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
                             BasicTextField(
                                 value = name,
                                 onValueChange = { name = it.take(40) },
                                 singleLine = true,
-                                textStyle = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center),
+                                textStyle = MaterialTheme.typography.titleMedium.onGlass().copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { onRename(name) }),
                                 modifier = Modifier.fillMaxWidth(),
                                 decorationBox = { inner ->
                                     Box(contentAlignment = Alignment.Center) {
-                                        if (name.isEmpty()) Text(stringResource(R.string.folder_unnamed), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                                        if (name.isEmpty()) Text(stringResource(R.string.folder_unnamed), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium.onGlass())
                                         inner()
                                     }
                                 },
@@ -250,7 +258,7 @@ private fun FolderTile(
         image = image,
         label = label,
         iconSize = iconSize,
-        style = labelStyle(state.settings.home, shadow = false),
+        style = labelStyle(state.settings.home, shadow = false).onGlass(),
         showLabel = true,
         labelColor = MaterialTheme.colorScheme.onSurface,
         shape = state.settings.iconShape,

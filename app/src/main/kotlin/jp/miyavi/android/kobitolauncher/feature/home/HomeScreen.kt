@@ -723,7 +723,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             },
                     )
                 }
-                PageIndicator(pager, Modifier.align(Alignment.CenterHorizontally).padding(vertical = Spacing.s))
+                // 点は壁紙の上に直接載るので、その高さの壁紙に合わせた色（マスター指摘 2026-12-19）
+                val dotsBand = jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand()
+                PageIndicator(
+                    pager,
+                    Modifier.align(Alignment.CenterHorizontally).padding(vertical = Spacing.s).glassBand(dotsBand),
+                    color = jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperInk(dotsBand),
+                )
                 Dock(
                     state = state,
                     layout = layout,
