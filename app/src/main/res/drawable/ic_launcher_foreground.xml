@@ -1,7 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="864" android:viewportHeight="864">
-    <group android:translateX="-445" android:translateY="-117">
+    <group android:translateX="-445" android:translateY="117">
         <!-- ドックの周りの光 -->
         <path android:pathData="M580,140 H1170 V750 H580 Z">
             <aapt:attr name="android:fillColor">
