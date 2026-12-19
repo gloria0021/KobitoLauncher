@@ -5,6 +5,8 @@ import androidx.core.provider.FontRequest
 import androidx.core.provider.FontsContractCompat
 import jp.miyavi.android.kobitolauncher.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
@@ -27,11 +29,25 @@ enum class FontStatus {
 object FontAvailability {
     private val known = ConcurrentHashMap<String, FontStatus>()
 
+    /**
+     * 問い合わせは 1 つずつ。見えている行を一度に問い合わせると、数 MB ある日本語のフォントを 10 個同時に取りに行き、どれも取得元の
+     * 答えの期限（10 秒）に間に合わず「今は取れない」になっていた（マスター指摘 2026-12-19。端末のログで確認）。
+     */
+    private val one = Mutex()
+
     fun peek(name: String): FontStatus? = known[name]
 
-    suspend fun check(context: Context, name: String): FontStatus {
-        peek(name)?.let { if (it != FontStatus.Unavailable) return it }
-        val status = withContext(Dispatchers.IO) {
+    suspend fun check(context: Context, name: String): FontStatus = one.withLock {
+        peek(name)?.let { if (it != FontStatus.Unavailable) return@withLock it }
+        // 期限切れでも取得元は裏で取り続けるので、取れなければもう 1 回だけ問い合わせる（2 回目は取れた物を返すことが多い）
+        var status = fetch(context, name)
+        if (status == FontStatus.Unavailable) status = fetch(context, name)
+        known[name] = status
+        status
+    }
+
+    private suspend fun fetch(context: Context, name: String): FontStatus =
+        withContext(Dispatchers.IO) {
             runCatching {
                 val request = FontRequest(
                     "com.google.android.gms.fonts",
@@ -52,7 +68,4 @@ object FontAvailability {
                 }
             }.getOrDefault(FontStatus.Unavailable)
         }
-        known[name] = status
-        return status
-    }
 }
