@@ -18,8 +18,9 @@ android {
     }
 
     signingConfigs {
-        // 端末を替えても上書きインストールできるよう、共有のデバッグ鍵（app/debug.keystore、git 管理外）で署名する
-        getByName("debug") {
+        // 端末を替えても上書きインストールできるよう、共有のデバッグ鍵（app/debug.keystore、git 管理外）で署名する。
+        // 鍵が無い環境（clone した直後）は Android 標準のデバッグ鍵のまま
+        if (file("debug.keystore").exists()) getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
