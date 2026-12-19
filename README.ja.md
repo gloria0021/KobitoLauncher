@@ -56,4 +56,8 @@ KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と
 
 ## ライセンス
 
-アイコンは [Hugeicons](https://hugeicons.com/)（MIT）です。
+KobitoLauncher は [MIT ライセンス](LICENSE) で公開しています。アイコンは [Hugeicons](https://hugeicons.com/)（MIT）です。同梱したライブラリのライセンスは、アプリの中（設定 → オープンソースのライセンス）で読めます。
+
+## プライバシー
+
+KobitoLauncher は情報を集めず、通信もしません。詳しくは [プライバシーポリシー](docs/privacy-policy.md) を見てください。

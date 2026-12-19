@@ -56,4 +56,8 @@ Only the features you use need permissions. The app has no internet permission a
 
 ## License
 
-Icons are [Hugeicons](https://hugeicons.com/) (MIT).
+KobitoLauncher is released under the [MIT License](LICENSE). Icons are [Hugeicons](https://hugeicons.com/) (MIT). The licenses of the bundled libraries are listed in the app (Settings → Open source licenses).
+
+## Privacy
+
+KobitoLauncher doesn't collect anything and has no network access. See the [privacy policy](docs/privacy-policy.md).

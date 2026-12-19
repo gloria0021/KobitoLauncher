@@ -299,6 +299,11 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     // 階層（最初の画面は項目の一覧、押すとその項目のページ。非表示のアプリはアプリ一覧の下の 3 階層目。マスター指定 2026-12-18）
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    // ライセンスの一覧（ページを開いたときだけ読む）と、全文を開いている行
+    val licenses by produceState<List<jp.miyavi.android.kobitolauncher.core.licenses.OssEntry>?>(null, page == SettingsPage.Licenses) {
+        if (page == SettingsPage.Licenses && value == null) value = runCatching { jp.miyavi.android.kobitolauncher.core.licenses.OssLicenses.load(context) }.getOrDefault(emptyList())
+    }
+    var openedLicense by remember { mutableStateOf<jp.miyavi.android.kobitolauncher.core.licenses.OssEntry?>(null) }
     var fontQuery by rememberSaveable { mutableStateOf("") }
     val fontFocus = remember { FocusRequester() }
     val backProgress = remember { Animatable(0f) }
@@ -410,6 +415,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                             onImport = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                         )
                     }
+                    // 同梱したライブラリ・アイコンのライセンス（Apache 2.0・MIT などの表示の義務。端末内の文だけを使う）
+                    item { Spacer(Modifier.height(Spacing.s)) }
+                    item {
+                        ActionRow(R.drawable.ic_huge_info, stringResource(R.string.licenses_title), stringResource(R.string.licenses_summary)) {
+                            page = SettingsPage.Licenses
+                        }
+                    }
+                    }
+                    SettingsPage.Licenses -> {
+                        licensesList(licenses) { openedLicense = it }
                     }
                     SettingsPage.Look -> {
                     item {
@@ -687,6 +702,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         )
     }
     message?.let { m ->
+        openedLicense?.let { entry -> LicenseDialog(entry) { openedLicense = null } }
         AlertDialog(onDismissRequest = { message = null }, text = { Text(m) }, confirmButton = { TextButton(onClick = { message = null }) { Text(stringResource(R.string.ok)) } })
     }
 }
@@ -1333,6 +1349,8 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     Gestures(R.string.section_gestures, R.string.page_gestures_summary, R.drawable.ic_huge_drag),
     /** 3 階層目（アプリ一覧の下）。 */
     HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off, parent = Drawer),
+    /** オープンソースのライセンス（最初の画面の「その他」から）。 */
+    Licenses(R.string.licenses_title, R.string.licenses_summary, R.drawable.ic_huge_info),
     /** 3 階層目（見た目の下）。 */
     Fonts(R.string.font_setting, R.string.font_page_summary, R.drawable.ic_huge_text_font, parent = Look),
 }
@@ -1742,3 +1760,52 @@ private fun BoxScope.PreviewTag() {
     )
 }
 
+/** ライセンスの一覧（名前の順。行は名前と許諾の種類・版）。押すと全文。 */
+private fun androidx.compose.foundation.lazy.LazyListScope.licensesList(
+    entries: List<jp.miyavi.android.kobitolauncher.core.licenses.OssEntry>?,
+    onOpen: (jp.miyavi.android.kobitolauncher.core.licenses.OssEntry) -> Unit,
+) {
+    if (entries == null) {
+        item(key = "licenses:loading") {
+            Box(Modifier.fillMaxWidth().padding(Spacing.xl), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+        }
+        return
+    }
+    if (entries.isEmpty()) {
+        item(key = "licenses:failed") { Note(stringResource(R.string.licenses_load_failed)) }
+        return
+    }
+    items(entries, key = { "license:" + it.id }) { entry ->
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onOpen(entry) }
+                .heightIn(min = Dimens.minTouchTarget)
+                .padding(horizontal = Spacing.xl, vertical = Spacing.m),
+        ) {
+            Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(entry.licenseNames.ifEmpty { null }, entry.version).joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 許諾の全文（長い文はダイアログの中だけスクロールする）。 */
+@Composable
+private fun LicenseDialog(entry: jp.miyavi.android.kobitolauncher.core.licenses.OssEntry, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(entry.name, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
+                val texts = entry.licenses.mapNotNull { it.text ?: it.url }
+                if (texts.isEmpty()) Text(stringResource(R.string.licenses_no_text), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                texts.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+    )
+}

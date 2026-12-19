@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.baselineprofile)
+    alias(libs.plugins.aboutlibraries.android)
 }
 
 android {
@@ -17,7 +18,15 @@ android {
         versionName = "0.1.0"
     }
 
+    // ストアに出す版の鍵（アップロード鍵）は ~/.gradle/gradle.properties の KOBITO_* から読む（レポジトリには置かない）
+    val uploadStoreFile = providers.gradleProperty("KOBITO_STORE_FILE").orNull
     signingConfigs {
+        if (uploadStoreFile != null) create("upload") {
+            storeFile = file(uploadStoreFile)
+            storePassword = providers.gradleProperty("KOBITO_STORE_PASSWORD").get()
+            keyAlias = providers.gradleProperty("KOBITO_KEY_ALIAS").get()
+            keyPassword = providers.gradleProperty("KOBITO_KEY_PASSWORD").get()
+        }
         // 端末を替えても上書きインストールできるよう、共有のデバッグ鍵（app/debug.keystore、git 管理外）で署名する。
         // 鍵が無い環境（clone した直後）は Android 標準のデバッグ鍵のまま
         if (file("debug.keystore").exists()) getByName("debug") {
@@ -34,8 +43,8 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            // 正式な鍵ができるまではデバッグ用の鍵で署名する（自分用）
-            signingConfig = signingConfigs.getByName("debug")
+            // アップロード鍵があればそれ、無ければ共有のデバッグ鍵で署名する（自分用。scripts/release.sh は鍵が無いと止まる）
+            signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -61,6 +70,18 @@ android {
         unitTests {
             isIncludeAndroidResources = true
         }
+    }
+}
+
+// オープンソースのライセンスの一覧。ビルドのたびに依存関係から res/raw/aboutlibraries.json を作る（SumahoClaw と同じ）。
+// 許諾文はネットから取らない（ランチャーは通信しない。憲章 IV）。アイコンなど依存関係に出ないものは assets/licenses/ から足す
+aboutLibraries {
+    collect {
+        fetchRemoteLicense = false
+        fetchRemoteFunding = false
+    }
+    export {
+        excludeFields.addAll("developers", "funding", "scm", "organization")
     }
 }
 

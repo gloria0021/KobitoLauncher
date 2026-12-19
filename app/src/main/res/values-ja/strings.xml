@@ -93,6 +93,10 @@
     <string name="section_gestures">ジェスチャー</string>
     <string name="section_hidden">非表示のアプリ</string>
     <string name="section_other">その他</string>
+    <string name="licenses_title">オープンソースのライセンス</string>
+    <string name="licenses_summary">このアプリに含まれるライブラリとアイコン</string>
+    <string name="licenses_load_failed">ライセンスを読み込めませんでした。</string>
+    <string name="licenses_no_text">全文は含まれていません。</string>
     <string name="section_backup">バックアップ</string>
     <string name="section_default_home">既定のホーム</string>
     <string name="page_look_summary">テーマ・アイコンと名前・フォント</string>
