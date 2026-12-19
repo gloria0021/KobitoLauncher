@@ -234,6 +234,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val iconWallpaper = (state.wallpaperLook?.primary ?: state.wallpaperBottom)?.let { androidx.compose.ui.graphics.Color(it) }
     val iconSpec = rememberIconSpec(settings.iconShape, settings.effectiveIconStyle, iconWallpaper)
     val flingPx = with(density) { FLING_VELOCITY_DP.dp.toPx() }
+    /** ページの止まり方（行き過ぎない標準のスキーム。AGENTS.md 2.8 の 5）。 */
+    val pageSettleSpec = LargeMotionScheme.defaultSpatialSpec<Float>()
 
     val pageCount = remember { mutableIntStateOf(1) }
     val pager = rememberPagerState { pageCount.intValue }
@@ -492,6 +494,31 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
      * 上へのスワイプで別のアプリを開くアイコン（スワイプ設定。マスター指定 2026-12-18）。[p] の下の今のページ・ドックの
      * アプリに割り当てがあれば、開くアプリとアイコンの位置。無ければ null（いつものようにアプリ一覧を開く）。
      */
+    /**
+     * ページの外（ドック・検索欄）からの横のスワイプでページを送る。指に付けて動かし（AGENTS.md 2.8 の 1）、離したら
+     * 速さと位置で送り先を決めて、行き過ぎない標準のばねで止める。
+     */
+    suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.swipePagesOutside(id: androidx.compose.ui.input.pointer.PointerId, first: Float, start: androidx.compose.ui.input.pointer.PointerInputChange) {
+        val tracker = VelocityTracker()
+        tracker.addPosition(start.uptimeMillis, start.position)
+        pager.dispatchRawDelta(-first)
+        while (true) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
+            change.consume()
+            if (!change.pressed) break
+            tracker.addPosition(change.uptimeMillis, change.position)
+            pager.dispatchRawDelta(-change.positionChangeIgnoreConsumed().x)
+        }
+        val v = tracker.calculateVelocity().x
+        val position = pager.currentPage + pager.currentPageOffsetFraction
+        val target = when {
+            v < -flingPx -> kotlin.math.floor(position).toInt() + 1
+            v > flingPx -> kotlin.math.ceil(position).toInt() - 1
+            else -> kotlin.math.round(position).toInt()
+        }.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))
+        scope.launch { if (removed) pager.scrollToPage(target) else pager.animateScrollToPage(target, animationSpec = pageSettleSpec) }
+    }
+
     fun swipeTargetAt(p: Offset): Triple<AppEntry, Rect, Long>? {
         val st = stateRef.value
         if (st.settings.swipeApps.isEmpty()) return null
@@ -584,7 +611,15 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             // 長押しでドラッグが始まった・先に取った物がある（ドラッグの指）なら、こちらは手を引く
                             if (drag.isActive || change.isConsumed) return@awaitEachGesture
                             total += change.positionChangeIgnoreConsumed()
-                            if (kotlin.math.abs(total.x) > slop && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) return@awaitEachGesture
+                            if (kotlin.math.abs(total.x) > slop && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) {
+                                // ページの中はページ送りに任せる。ドック・検索欄など、ページの外からの横のスワイプは、こちらでページを送る
+                                // （ページの外では横のスワイプが効かなかった。Pixel と同じくドックの上でも送れる。マスター指摘 2026-12-19）
+                                val area = geometry.workspace
+                                if (area.isEmpty || down.position.y <= area.bottom) return@awaitEachGesture
+                                change.consume()
+                                swipePagesOutside(down.id, total.x - slop * kotlin.math.sign(total.x), change)
+                                return@awaitEachGesture
+                            }
                             if (kotlin.math.abs(total.y) > slop) {
                                 val direction = if (total.y < 0f) 1 else -1
                                 if (jp.miyavi.android.kobitolauncher.core.widgets.LauncherAppWidgetHostView.anyScrollsAt(down.position.x, down.position.y, direction)) {
