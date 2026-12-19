@@ -208,6 +208,8 @@ data class LauncherSettings(
     val gestureDoubleTapLock: Boolean = false,
 ) {
     companion object {
+        /** 以前 APK に入れていたフォントの名前（保存に残っていたら端末のフォントに戻す）。 */
+        const val REMOVED_BUILTIN_FONT = "LINE Seed JP"
         val COLUMNS = 4..6
         val ROWS = 6..8
         val DOCK_SIZE = 4..6
@@ -238,6 +240,8 @@ data class LauncherSettings(
     val effectiveIconStyle: IconStyle get() = iconStyle ?: if (themedIcons) IconStyle.Minimal else IconStyle.Normal
 
     fun sanitized(): LauncherSettings = copy(
+        // 内蔵していた LINE Seed JP は外した（マスター指定 2026-12-19）。選んでいたら端末のフォントに戻す
+        fontFamily = fontFamily?.takeUnless { it == REMOVED_BUILTIN_FONT },
         glassStrength = glassStrength.coerceIn(STRENGTH),
         blurKindStrength = blurKindStrength.coerceIn(STRENGTH),
         glassOpacity = glassOpacity.coerceIn(OPACITY),

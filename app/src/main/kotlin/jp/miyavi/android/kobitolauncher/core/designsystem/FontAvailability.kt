@@ -10,8 +10,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** フォントを使えるか（一覧の各行に出す。マスター指定 2026-12-18: 失敗するフォントを一覧の時点で分かるように）。 */
 enum class FontStatus {
-    /** APK に入っている。 */
-    Builtin,
     /** 取得元に問い合わせ中。 */
     Checking,
     /** 取得元から取れる（一度取った物は端末に残る）。 */
@@ -29,7 +27,7 @@ enum class FontStatus {
 object FontAvailability {
     private val known = ConcurrentHashMap<String, FontStatus>()
 
-    fun peek(name: String): FontStatus? = if (name in BuiltinFonts) FontStatus.Builtin else known[name]
+    fun peek(name: String): FontStatus? = known[name]
 
     suspend fun check(context: Context, name: String): FontStatus {
         peek(name)?.let { if (it != FontStatus.Unavailable) return it }

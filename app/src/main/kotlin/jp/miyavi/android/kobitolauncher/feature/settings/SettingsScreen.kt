@@ -562,7 +562,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             FontRow(null, stringResource(R.string.font_device), japanese = true, selected = s.fontFamily == null) { commit(s.copy(fontFamily = null)) }
                         }
                         items(matches, key = { "font:" + it.name }) { choice ->
-                            FontRow(choice.name, choice.name, choice.japanese, selected = s.fontFamily == choice.name, builtin = choice.builtin) { commit(s.copy(fontFamily = choice.name)) }
+                            FontRow(choice.name, choice.name, choice.japanese, selected = s.fontFamily == choice.name) { commit(s.copy(fontFamily = choice.name)) }
                         }
                         // 一覧に無い名前でも、Google Fonts の名前どおりなら使える
                         if (q.isNotEmpty() && FontCatalog.none { it.name.equals(q, ignoreCase = true) }) {
@@ -1053,15 +1053,15 @@ private const val LOCKED_ALPHA = 0.38f
  * 英字だけのフォントは、その旨を添える（日本語は端末のフォントで描かれる）。
  */
 @Composable
-private fun FontRow(name: String?, title: String, japanese: Boolean, selected: Boolean, unknown: Boolean = false, builtin: Boolean = false, onClick: () -> Unit) {
+private fun FontRow(name: String?, title: String, japanese: Boolean, selected: Boolean, unknown: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val family = remember(name) { name?.let { fontFamilyFor(it) } ?: FontFamily.Default }
     // 使えるかを取得元に問い合わせる（見えている行だけ）。使えないフォントは薄くして選べなくする
     val context = LocalContext.current
-    // まだ調べていないフォントは「問い合わせ中」から始める（内蔵と見なさない。端末のフォントの行は札を出さない）
-    val status by produceState(name?.let { FontAvailability.peek(it) ?: FontStatus.Checking } ?: FontStatus.Builtin, name) {
-        if (name != null && value != FontStatus.Builtin && value != FontStatus.Available && value != FontStatus.NotFound) {
+    // まだ調べていないフォントは「問い合わせ中」から始める（端末のフォントの行は札を出さない）
+    val status by produceState(name?.let { FontAvailability.peek(it) ?: FontStatus.Checking } ?: FontStatus.Available, name) {
+        if (name != null && value != FontStatus.Available && value != FontStatus.NotFound) {
             value = FontStatus.Checking
             value = FontAvailability.check(context, name)
         }
@@ -1092,8 +1092,7 @@ private fun FontRow(name: String?, title: String, japanese: Boolean, selected: B
             )
             if (!japanese && !unknown) Text(stringResource(R.string.font_latin_only), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
-        // APK に入れたフォントは札を出さない（利用者が知る必要は無い。マスター指定 2026-12-18）
-        if (name != null && !builtin && status != FontStatus.Builtin) FontStatusChip(status)
+        if (name != null) FontStatusChip(status)
         if (selected) {
             Box(Modifier.size(28.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
@@ -1103,7 +1102,7 @@ private fun FontRow(name: String?, title: String, japanese: Boolean, selected: B
 }
 
 /**
- * フォントの状態の小さな札。内蔵・使える（取れた）は落ち着いた色、問い合わせ中は進む印、使えないは error の色と × の形で示す
+ * フォントの状態の小さな札。使える（取れた）は落ち着いた色、問い合わせ中は進む印、使えないは error の色と × の形で示す
  * （色が無くても形と文字で分かる。AGENTS.md 2.2）。
  */
 @Composable
@@ -1113,7 +1112,6 @@ private fun FontStatusChip(status: FontStatus) {
         FontStatus.Checking -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onSurfaceVariant)
         else -> {
             val (label, container, content, icon) = when (status) {
-                FontStatus.Builtin -> FontChip(R.string.font_status_builtin, colors.tertiaryContainer, colors.onTertiaryContainer, R.drawable.ic_huge_check)
                 FontStatus.Available -> FontChip(R.string.font_status_available, colors.surfaceContainerHighest, colors.onSurfaceVariant, R.drawable.ic_huge_check)
                 FontStatus.NotFound -> FontChip(R.string.font_status_not_found, colors.errorContainer, colors.onErrorContainer, R.drawable.ic_huge_close)
                 else -> FontChip(R.string.font_status_unavailable, colors.secondaryContainer, colors.onSecondaryContainer, R.drawable.ic_huge_info)
