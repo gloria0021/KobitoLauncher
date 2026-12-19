@@ -280,8 +280,8 @@ fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp
                 Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                     folder.contents.take(4).chunked(2).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            // 小さすぎて透過効果の印は読めないので、ここはアプリの元の絵（マスター指摘 2026-12-18）
-                            row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec.copy(glass = false), tile) } }
+                            // 透過効果のアイコンのときは、中の小さなアイコンも透過効果でそろえる（2026-12-19 改訂。以前は元の絵。マスター指定）
+                            row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec, tile) } }
                             if (row.size == 1) Spacer(Modifier.size(tile))
                         }
                     }
@@ -473,7 +473,7 @@ private fun MoreTile(rest: List<LeafItem>, state: HomeUiState, spec: IconSpec, s
         Column(verticalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.graphicsLayer { alpha = MORE_ICON_ALPHA }) {
             rest.take(4).chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec.copy(glass = false), tile) } }
+                    row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec, tile) } }
                     if (row.size == 1) Spacer(Modifier.size(tile))
                 }
             }
@@ -511,7 +511,9 @@ fun LeafImage(leaf: LeafItem, state: HomeUiState, spec: IconSpec, size: Dp) {
         is AppItem -> rememberAppIcon(state.app(leaf.app), spec)
         is ShortcutItem -> rememberShortcutVisual(leaf, spec, state.shortcutsVersion)?.image
     }
-    if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(size))
+    // 透過効果のアイコンは印だけなので、後ろに台を敷く。フォルダの中は面がもう透過効果なので色味だけの台（AGENTS.md 2.5）
+    val plate = if (spec.glass) IconPlate.Frosted else IconPlate.None
+    if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(size).iconPlate(plate, spec.shape.composeShape()))
 }
 
 /** 設定から、その面の名前の見た目の要否。 */
