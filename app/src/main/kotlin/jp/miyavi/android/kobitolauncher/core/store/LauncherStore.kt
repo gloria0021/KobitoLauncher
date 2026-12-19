@@ -35,7 +35,19 @@ class LauncherStore(context: Context) {
         .map { decode<List<AppKey>>(it, emptyList()).toSet() }.flowOn(Dispatchers.Default)
 
     suspend fun updateLayout(transform: (HomeLayout) -> HomeLayout) {
-        store.edit { it[LAYOUT] = LauncherJson.encodeToString(transform(decode(it[LAYOUT], HomeLayout()))) }
+        store.edit {
+            val current = decode(it[LAYOUT], HomeLayout())
+            val next = transform(current)
+            // まだ保存が無く何も変わらないとき（起動時の詰め直し）は書かない。書くと初めての起動の配置（seedLayout）が入らなかった
+            if (it[LAYOUT] != null || next != current) it[LAYOUT] = LauncherJson.encodeToString(next)
+        }
+    }
+
+    /** 配置をまだ一度も保存していないとき（初めての起動）だけ、[build] の配置を入れる。 */
+    suspend fun seedLayout(build: () -> HomeLayout) {
+        if (store.data.first()[LAYOUT] != null) return
+        val layout = build()
+        store.edit { if (it[LAYOUT] == null) it[LAYOUT] = LauncherJson.encodeToString(layout) }
     }
 
     suspend fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {

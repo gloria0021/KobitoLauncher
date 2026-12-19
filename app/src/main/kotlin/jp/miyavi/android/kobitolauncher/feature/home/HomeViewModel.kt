@@ -22,6 +22,8 @@ import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -75,6 +77,15 @@ fun AppEntry.componentKey() = componentKey(component.packageName, component.clas
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.launcherApp
     private val store = app.store
+
+    init {
+        // 初めての起動: アプリの一覧ができたら、最初の配置を入れる（空のホームから始めない）
+        viewModelScope.launch(Dispatchers.Default) {
+            val apps = app.apps.apps.filterNotNull().first()
+            val s = store.settings.first()
+            store.seedLayout { DefaultLayout.build(application, apps.map { it.key }, s.columns, s.rows, s.dockSize) }
+        }
+    }
 
     private val blurredWallpaper = combine(
         app.wallpaper.state,
