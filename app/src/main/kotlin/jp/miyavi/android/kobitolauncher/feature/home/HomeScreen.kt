@@ -840,7 +840,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     iconSpec = iconSpec,
                     actions = actions,
                     onDismiss = ::dismissMenu,
-                    onLockToggle = { viewModel.setLocked(!settings.layoutLocked); dismissMenu() },
+                    // その場で切り替える（メニューは閉じない。ロック中はウィジェットのタイルが薄くなる）
+                    onLockSet = { viewModel.setLocked(it) },
                     onWidgets = { dismissMenu(); showPicker = true },
                     onPickWallpaper = { dismissMenu(); wallpaperPicker.pick() },
                     onWidgetSettings = { item -> dismissMenu(); actions.reconfigureWidget(item.appWidgetId) },
@@ -1196,7 +1197,7 @@ private fun MenuOverlay(
     iconSpec: IconSpec,
     actions: LauncherActions,
     onDismiss: () -> Unit,
-    onLockToggle: () -> Unit,
+    onLockSet: (Boolean) -> Unit,
     onWidgets: () -> Unit,
     onPickWallpaper: () -> Unit,
     onWidgetSettings: (WidgetItem) -> Unit,
@@ -1269,19 +1270,24 @@ private fun MenuOverlay(
             )
         }
         is MenuRequest.Home -> {
-            val list = buildList {
-                if (LayoutLock.allows(locked, LayoutLock.Action.Add)) add(MenuAction(R.drawable.ic_huge_widgets, stringResource(R.string.menu_widgets), onClick = onWidgets))
-                // 壁紙はランチャーで選ぶ（透過効果が壁紙まで届く。案 A）。端末のスタイルは設定から（マスター指定 2026-12-18）
-                add(MenuAction(R.drawable.ic_huge_image, stringResource(R.string.menu_pick_wallpaper), onClick = onPickWallpaper))
-                // 端末のスタイル（色・ロック画面・時計）。壁紙の下に置く（マスター指定 2026-12-18）
-                add(MenuAction(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change)) {
-                    onDismiss()
-                    runCatching { context.startActivity(context.wallpaperPickerIntent()) }
-                })
-                add(MenuAction(if (locked) R.drawable.ic_huge_unlock else R.drawable.ic_huge_lock, stringResource(if (locked) R.string.menu_unlock else R.string.menu_lock), onClick = onLockToggle))
-                add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings)) { onDismiss(); actions.openSettings() })
-            }
-            GlassMenu(anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = list)
+            // タイルと帯（案 A。マスター選択 2026-12-19）。壁紙はランチャーで選ぶ（透過効果が壁紙まで届く）、端末のスタイルは色・ロック画面・時計
+            GlassMenu(
+                anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = emptyList(),
+                header = {
+                    HomeMenuCards(
+                        locked = locked,
+                        canAddWidgets = LayoutLock.allows(locked, LayoutLock.Action.Add),
+                        onWidgets = onWidgets,
+                        onWallpaper = onPickWallpaper,
+                        onStyle = {
+                            onDismiss()
+                            runCatching { context.startActivity(context.wallpaperPickerIntent()) }
+                        },
+                        onSettings = { onDismiss(); actions.openSettings() },
+                        onLock = { onLockSet(it) },
+                    )
+                },
+            )
         }
         is MenuRequest.Widget -> {
             // ウィジェット側の設定画面（configure を持つものだけ。Pixel のランチャーと同じくランチャーの長押しから開く）

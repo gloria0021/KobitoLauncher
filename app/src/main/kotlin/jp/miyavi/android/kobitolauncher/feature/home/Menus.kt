@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.material3.toShape
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.semantics.selected
@@ -513,3 +516,154 @@ private val SIZE_BUTTON_GAP = 3.dp
 private val SMALL_GLYPH = 16.dp
 private val LARGE_GLYPH = 24.dp
 private const val DISABLED_ALPHA = 0.38f
+
+/**
+ * ホームの長押しのメニュー（案 A「タイルと帯」。マスター選択 2026-12-19。モック kobitolauncher-home-menu）。
+ * よく使うウィジェットと壁紙をテーマの色のタイル、スタイルと設定を面の色のタイル、ロックはスイッチの帯に分ける。
+ * 開くもの（タイル）と切り替えるもの（スイッチ）が形で分かる。コンテキストメニューに見える大きさに抑える（マスター指定）。
+ * ロック中はウィジェットのタイルを薄くして触れなくする（隠さない。AGENTS.md 2.9.1 と同じ）。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun HomeMenuCards(
+    locked: Boolean,
+    canAddWidgets: Boolean,
+    onWidgets: () -> Unit,
+    onWallpaper: () -> Unit,
+    onStyle: () -> Unit,
+    onSettings: () -> Unit,
+    onLock: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(MENU_CARD_GAP)) {
+        HomeTile(
+            R.drawable.ic_huge_widgets, stringResource(R.string.menu_widgets), null,
+            androidx.compose.material3.MaterialShapes.Cookie9Sided,
+            container = colors.primaryContainer, onContainer = colors.onPrimaryContainer, badge = colors.primary, onBadge = colors.onPrimary,
+            enabled = canAddWidgets, onClick = onWidgets, modifier = Modifier.weight(1f),
+        )
+        HomeTile(
+            R.drawable.ic_huge_image, stringResource(R.string.menu_pick_wallpaper), null,
+            androidx.compose.material3.MaterialShapes.Clover4Leaf,
+            container = colors.tertiaryContainer, onContainer = colors.onTertiaryContainer, badge = colors.tertiary, onBadge = colors.onTertiary,
+            onClick = onWallpaper, modifier = Modifier.weight(1f),
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(MENU_CARD_GAP)) {
+        HomeTile(
+            R.drawable.ic_huge_paint, stringResource(R.string.menu_style_short), stringResource(R.string.wallpaper_change),
+            androidx.compose.material3.MaterialShapes.SoftBurst,
+            container = null, onContainer = null, badge = colors.secondaryContainer, onBadge = colors.onSecondaryContainer,
+            onClick = onStyle, modifier = Modifier.weight(1f),
+        )
+        HomeTile(
+            R.drawable.ic_huge_settings, stringResource(R.string.menu_settings_tile), stringResource(R.string.menu_settings),
+            androidx.compose.material3.MaterialShapes.Cookie4Sided,
+            container = null, onContainer = null, badge = colors.secondaryContainer, onBadge = colors.onSecondaryContainer,
+            onClick = onSettings, modifier = Modifier.weight(1f),
+        )
+    }
+    // ロックはその場で切り替える（閉じない）。スイッチのつまみに錠の印
+    val spec = menuSpec()
+    val band = rememberGlassBand()
+    val toggle = withToggleHaptics { on -> onLock(on) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = HOME_LOCK_HEIGHT)
+            .glassSurface(spec, RoundedCornerShape(HOME_TILE_CORNER))
+            .glassBand(band)
+            .clip(RoundedCornerShape(HOME_TILE_CORNER))
+            .toggleable(value = locked, role = androidx.compose.ui.semantics.Role.Switch) { toggle(it) }
+            .padding(start = Spacing.l, end = Spacing.s),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        GlassInk(spec, band) {
+            val ink = LocalContentColor.current
+            Icon(painterResource(if (locked) R.drawable.ic_huge_lock else R.drawable.ic_huge_unlock), contentDescription = null, tint = ink, modifier = Modifier.size(COMPACT_ICON))
+            Text(stringResource(R.string.menu_lock), style = MenuTextStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = Spacing.m))
+            Switch(
+                checked = locked,
+                onCheckedChange = null,
+                thumbContent = if (locked) ({ Icon(painterResource(R.drawable.ic_huge_lock), contentDescription = null, modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize)) }) else null,
+            )
+        }
+    }
+}
+
+/**
+ * ホームのメニューのタイル。[container] が null なら面（透過効果）のタイル。印は Expressive の形の台に載せ、
+ * 押すと角が締まって少し縮み、台が回る（M3 Expressive の形の変化）。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeTile(
+    icon: Int,
+    label: String,
+    description: String?,
+    polygon: androidx.graphics.shapes.RoundedPolygon,
+    container: androidx.compose.ui.graphics.Color?,
+    onContainer: androidx.compose.ui.graphics.Color?,
+    badge: androidx.compose.ui.graphics.Color,
+    onBadge: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val motion = MaterialTheme.motionScheme
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by androidx.compose.animation.core.animateDpAsState(if (pressed) HOME_TILE_PRESSED_CORNER else HOME_TILE_CORNER, motion.fastSpatialSpec(), label = "homeTileCorner")
+    val scale by animateFloatAsState(if (pressed) jp.miyavi.android.kobitolauncher.core.designsystem.PRESS_SCALE else 1f, motion.fastSpatialSpec(), label = "homeTileScale")
+    val turn by animateFloatAsState(if (pressed) HOME_BADGE_TURN else 0f, motion.defaultSpatialSpec(), label = "homeTileBadgeTurn")
+    val shape = RoundedCornerShape(corner)
+    val badgeShape = polygon.toShape()
+    val spec = menuSpec()
+    val band = rememberGlassBand()
+    val surface = if (container != null) Modifier.background(container.copy(alpha = HOME_TILE_ALPHA), shape) else Modifier.glassSurface(spec, shape).glassBand(band)
+    Column(
+        modifier
+            .heightIn(min = HOME_TILE_HEIGHT)
+            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else DISABLED_ALPHA }
+            .then(surface)
+            .clip(shape)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description ?: label }
+            .padding(HOME_TILE_PADDING),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        val content: @Composable () -> Unit = {
+            Box(
+                Modifier
+                    .size(HOME_BADGE)
+                    .graphicsLayer { rotationZ = turn }
+                    .background(badge, badgeShape),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                Icon(painterResource(icon), contentDescription = null, tint = onBadge, modifier = Modifier.size(HOME_BADGE_ICON).graphicsLayer { rotationZ = -turn })
+            }
+            Text(
+                label,
+                style = MenuTextStyle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                color = onContainer ?: LocalContentColor.current,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = Spacing.xs),
+            )
+        }
+        if (container == null) GlassInk(spec, band) { Column { content() } } else Column { content() }
+    }
+}
+
+/** ホームのメニューのタイル（小さめ。コンテキストメニューに見える大きさ。マスター指定 2026-12-19）。 */
+private val HOME_TILE_HEIGHT = 72.dp
+private val HOME_TILE_CORNER = 24.dp
+private val HOME_TILE_PRESSED_CORNER = 14.dp
+private val HOME_TILE_PADDING = 10.dp
+private val HOME_BADGE = 30.dp
+private val HOME_BADGE_ICON = 18.dp
+private val HOME_LOCK_HEIGHT = 48.dp
+/** テーマの色のタイルの不透明度（壁紙がわずかに透ける）。 */
+private const val HOME_TILE_ALPHA = 0.92f
+/** 押したときに印の台が回る角度。 */
+private const val HOME_BADGE_TURN = 30f
