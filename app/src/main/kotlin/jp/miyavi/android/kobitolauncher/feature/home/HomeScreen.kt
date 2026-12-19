@@ -1212,7 +1212,7 @@ private fun MenuOverlay(
     val locked = state.settings.layoutLocked
     when (request) {
         is MenuRequest.Item if request.item is FolderItem -> {
-            // フォルダの長押し: 名前の変更と大きさ（小・大）。ランチャーの設定は丸いボタン（マスター指定 2026-12-18）
+            // フォルダの長押し: 名前の変更と大きさ（小・大）だけ。ランチャーの設定はホームの長押しの「ホーム設定」から（マスター指定 2026-12-19）
             val live = GridPlacement.findItem(state.layout, request.item.id) as? FolderItem ?: request.item
             val inDock = request.origin is DragOrigin.Dock
             val canGrow = remember(state.layout, state.settings.columns, state.settings.rows, live.id) {
@@ -1223,7 +1223,6 @@ private fun MenuOverlay(
                 visible = visible,
                 onDismiss = onDismiss,
                 actions = emptyList(),
-                quickActions = listOf(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_settings), shortLabel = stringResource(R.string.menu_settings_short)) { onDismiss(); actions.openSettings() }),
                 header = {
                     FolderMenuCards(
                         name = live.name,

@@ -49,7 +49,6 @@
     <string name="menu_settings">ランチャーの設定</string>
     <!-- ホームの長押しのタイル（短い名前。読み上げは長い名前） -->
     <string name="menu_style_short">スタイル</string>
-    <string name="menu_settings_tile">設定</string>
     <string name="menu_swipe">スワイプ</string>
     <string name="swipe_title">スワイプ設定</string>
     <string name="swipe_search">アプリを検索</string>

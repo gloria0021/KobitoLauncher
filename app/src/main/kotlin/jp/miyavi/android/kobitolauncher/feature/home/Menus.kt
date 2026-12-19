@@ -558,7 +558,7 @@ fun HomeMenuCards(
             onClick = onStyle, modifier = Modifier.weight(1f),
         )
         HomeTile(
-            R.drawable.ic_huge_settings, stringResource(R.string.menu_settings_tile), stringResource(R.string.menu_settings),
+            R.drawable.ic_huge_settings, stringResource(R.string.menu_settings_short), stringResource(R.string.menu_settings),
             androidx.compose.material3.MaterialShapes.Cookie4Sided,
             container = null, onContainer = null, badge = colors.secondaryContainer, onBadge = colors.onSecondaryContainer,
             onClick = onSettings, modifier = Modifier.weight(1f),
