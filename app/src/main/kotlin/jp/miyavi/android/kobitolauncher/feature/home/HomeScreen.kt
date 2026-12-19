@@ -741,7 +741,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     cellW = cellW,
                                     cellH = cellH,
                                     // 運んでいる間と、離してセルへ吸い込まれる間は、置いた側を隠す（一覧・メニューから来たものも。二重に見えない）
-                                    hidden = drag.item?.id == item.id || flight.itemId == item.id,
+                                    // 開いているフォルダは、開いた面がそのフォルダ自身なので元の場所には出さない（分身に見えていた。マスター指摘 2026-12-19）
+                                    hidden = drag.item?.id == item.id || flight.itemId == item.id || folder?.id == item.id,
                                     mergeTarget = drag.mergeTargetId() == item.id,
                                     onTap = { bounds ->
                                         when (item) {
@@ -799,6 +800,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     flight = flight,
                     onGeometry = { geometry.dock = it },
                     lift = ::liftOf,
+                    openFolderId = folder?.id,
                     onTap = { item, bounds ->
                         if (item is FolderItem) folder = OpenFolder(item.id, bounds, open = true) else launchLeaf(item, bounds)
                     },
@@ -1083,6 +1085,15 @@ private fun HomeItemView(
         }
         else -> Unit
     }
+    // 小のフォルダは、セルではなくフォルダの絵の所から開き、そこへ戻る（開いた面がそのフォルダ自身に見えるように）
+    val density = LocalDensity.current
+    val folderFace: (Rect) -> Rect = { cell ->
+        with(density) {
+            val icon = iconSize.toPx()
+            val block = icon + if (appearance.showLabel) (Dimens.iconLabelGap + labelH).toPx() else 0f
+            Rect(Offset(cell.left + (cell.width - icon) / 2f, cell.top + (cell.height - block) / 2f), Size(icon, icon))
+        }
+    }
     ItemTile(
         image = image,
         label = label,
@@ -1108,7 +1119,7 @@ private fun HomeItemView(
             .pointerInput(item.id) {
                 detectTapGestures(
                     onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { onTap(bounds) },
+                    onTap = { onTap(if (item is FolderItem) folderFace(bounds) else bounds) },
                     onLongPress = { p -> pressed = false; onLongPress(bounds, bounds.topLeft + p) },
                 )
             },
@@ -1127,6 +1138,8 @@ private fun Dock(
     onTap: (HomeItem, Rect) -> Unit,
     onLongPress: (Int, HomeItem, Rect, Offset) -> Unit,
     lift: (Long) -> Float = { 0f },
+    /** 開いているフォルダ（元の場所には出さない）。 */
+    openFolderId: Long? = null,
 ) {
     val s = state.settings
     val shape = RoundedCornerShape(s.dockSurface.cornerDp.dp)
@@ -1159,7 +1172,7 @@ private fun Dock(
                             spec = spec,
                             cellW = maxWidth,
                             cellH = maxHeight,
-                            hidden = drag.item?.id == item.id || flight.itemId == item.id,
+                            hidden = drag.item?.id == item.id || flight.itemId == item.id || openFolderId == item.id,
                             mergeTarget = drag.mergeTargetId() == item.id,
                             onTap = { onTap(item, it) },
                             onLongPress = { b, p -> onLongPress(index, item, b, p) },

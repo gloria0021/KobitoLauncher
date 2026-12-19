@@ -1,5 +1,10 @@
 package jp.miyavi.android.kobitolauncher.feature.folders
 
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.PaddingValues
+import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
+import jp.miyavi.android.kobitolauncher.feature.home.LargeFolder
+import jp.miyavi.android.kobitolauncher.feature.home.FolderCover
 import androidx.compose.runtime.derivedStateOf
 import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
@@ -104,10 +109,9 @@ fun FolderSheet(
     val progress = remember(folder.id) { Animatable(0f) }
     LaunchedEffect(open) {
         val target = if (open) 1f else 0f
-        // 閉じるときは行き過ぎない標準のばね（大きい面は弾ませない。AGENTS.md 2.8 の 5）。弾むばねでは元の大きさを越えて縮み、
-        // 戻ってくるまで空のガラスが止まって見えた（マスター指摘 2026-12-19）
-        val spec = if (open) motion.defaultSpatialSpec<Float>() else LargeMotionScheme.defaultSpatialSpec()
-        if (removed) progress.snapTo(target) else progress.animateTo(target, spec)
+        // 開くのも閉じるのも、行き過ぎないゆっくりのばね（ヌルっと開いてぬるっと閉じる。大きい面は弾ませない。AGENTS.md 2.8 の 5。
+        // 弾むばねでは元の大きさを越えて縮み、空のガラスが止まって見えた。マスター指摘 2026-12-19）
+        if (removed) progress.snapTo(target) else progress.animateTo(target, LargeMotionScheme.slowSpatialSpec())
         if (!open) onClosed()
     }
     var name by remember(folder.id) { mutableStateOf(folder.name) }
@@ -154,22 +158,23 @@ fun FolderSheet(
             val band = rememberGlassBand()
             // 面の厚み（影）は開ききってから付ける。大きさが毎フレーム変わる間は影の絵を毎フレーム焼き直して重くなる
             val settled by remember { derivedStateOf { progress.value >= 0.999f } }
+            // フォルダの位置（origin）から、画面の中央の大きさ（full）へ。面と表紙で同じ形の移り変わりを使う
+            val morph = Modifier.layout { measurable, _ ->
+                val p = progress.value
+                val w = lerp(origin.width.coerceAtLeast(1f), fullW, p)
+                val h = lerp(origin.height.coerceAtLeast(1f), fullH, p)
+                val x = lerp(origin.left, (screenW - fullW) / 2f, p)
+                val y = lerp(origin.top, (screenH - fullH) / 2f, p)
+                val placeable = measurable.measure(Constraints.fixed(w.roundToInt(), h.roundToInt()))
+                layout(placeable.width, placeable.height) {
+                    placeable.place((x - (screenW - placeable.width) / 2f).roundToInt(), (y - (screenH - placeable.height) / 2f).roundToInt())
+                }
+            }
             Column(
                 Modifier
-                    .layout { measurable, _ ->
-                        // フォルダの位置（origin）から、画面の中央の大きさ（full）へ
-                        val p = progress.value
-                        val w = lerp(origin.width.coerceAtLeast(1f), fullW, p)
-                        val h = lerp(origin.height.coerceAtLeast(1f), fullH, p)
-                        val x = lerp(origin.left, (screenW - fullW) / 2f, p)
-                        val y = lerp(origin.top, (screenH - fullH) / 2f, p)
-                        val placeable = measurable.measure(Constraints.fixed(w.roundToInt(), h.roundToInt()))
-                        layout(placeable.width, placeable.height) {
-                            placeable.place((x - (screenW - placeable.width) / 2f).roundToInt(), (y - (screenH - placeable.height) / 2f).roundToInt())
-                        }
-                    }
-                    // 閉じる終わりは面ごと薄れて、下の元のフォルダへ溶ける（空のガラスを残さない）
-                    .graphicsLayer { alpha = (progress.value / FOLDER_FADE_END).coerceIn(0f, 1f) }
+                    .then(morph)
+                    // 開いた面は、表紙が広がるのに合わせて濃くなる（閉じる終わりは表紙だけが残り、元のフォルダとぴったり重なる）
+                    .graphicsLayer { alpha = (progress.value / FOLDER_PANEL_FADE).coerceIn(0f, 1f) }
                     .glassSurface(panelSpec, shape, depth = settled)
                     .glassBand(band)
                     .pointerInput(Unit) { detectTapGestures { } },
@@ -246,6 +251,39 @@ fun FolderSheet(
                     }
                 }
             }
+            // フォルダの表紙（ホームにあったのと同じ絵）。開くときはこれが広がりながら薄れて開いた面に変わり、閉じるときは開いた面が
+            // 縮みながらこれに戻る。1 つのフォルダが形を変えて見える（ホームの元のフォルダは開いている間は隠す。マスター指摘 2026-12-19）
+            val coverW = with(density) { origin.width.coerceAtLeast(1f).toDp() }
+            val coverH = with(density) { origin.height.coerceAtLeast(1f).toDp() }
+            // 見えている間だけ置く（開ききった面の上で指を取らない。切り替わるときだけ組み直す）
+            val showCover by remember { derivedStateOf { progress.value < FOLDER_COVER_FADE } }
+            if (showCover) Box(
+                morph.graphicsLayer { alpha = (1f - progress.value / FOLDER_COVER_FADE).coerceIn(0f, 1f) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .requiredSize(coverW, coverH)
+                        .graphicsLayer {
+                            val p = progress.value
+                            val w = lerp(origin.width.coerceAtLeast(1f), fullW, p)
+                            val h = lerp(origin.height.coerceAtLeast(1f), fullH, p)
+                            val k = minOf(w / origin.width.coerceAtLeast(1f), h / origin.height.coerceAtLeast(1f))
+                            scaleX = k
+                            scaleY = k
+                        },
+                ) {
+                    if (folder.large) {
+                        LargeFolder(
+                            folder = folder, state = state, spec = spec, inset = PaddingValues(0.dp),
+                            iconLimit = Dimens.iconBase * (state.settings.home.iconScale / 100f), mergeTarget = false,
+                            onLaunch = { _, _ -> }, onOpen = {}, onLongPress = { _, _ -> },
+                        )
+                    } else {
+                        FolderCover(folder, state, spec, coverW)
+                    }
+                }
+            }
         }
     }
 }
@@ -295,5 +333,6 @@ private fun FolderTile(
 /** フォルダのページの点の行の高さ。 */
 private val FOLDER_DOTS_HEIGHT = 20.dp
 
-/** 閉じるとき、開く割合がこれより小さくなると面ごと薄れる。 */
-private const val FOLDER_FADE_END = 0.3f
+/** 開く割合がここまでの間に、表紙が薄れて開いた面が濃くなる（入れ替わる）。 */
+private const val FOLDER_COVER_FADE = 0.45f
+private const val FOLDER_PANEL_FADE = 0.35f
