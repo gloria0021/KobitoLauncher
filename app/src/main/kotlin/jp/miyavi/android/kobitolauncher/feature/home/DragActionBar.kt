@@ -1,5 +1,7 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import android.content.pm.ApplicationInfo
 import androidx.compose.animation.AnimatedVisibility
@@ -133,6 +135,7 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
                         active = drag.target == DropTarget.Action(action),
                         first = index == 0,
                         last = index == actions.lastIndex,
+                        solo = actions.size == 1,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             if (!showing) return@onGloballyPositioned
                             // 指の当たりは、ボタンの間の半分ずつと、下へ少し広げる（隣と隙間なく、狙いやすく）
@@ -151,7 +154,7 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
 
 /** ツールバーの 1 つ。ふだんは印だけ、乗ったら横へ伸びて名前と丸い形・強い色。 */
 @Composable
-private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, last: Boolean, modifier: Modifier) {
+private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, last: Boolean, solo: Boolean, modifier: Modifier) {
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
     val (icon, label) = when (action) {
@@ -165,8 +168,14 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
         DragAction.AppInfo -> colors.tertiary to colors.onTertiary
         DragAction.Uninstall, DragAction.Remove -> colors.error to colors.onError
     }
-    val container by animateColorAsState(if (active) hot else colors.onSurface.copy(alpha = IDLE_ALPHA), motion.defaultEffectsSpec(), label = "toolbarSlotContainer")
-    val content by animateColorAsState(if (active) onHot else colors.onSurface, motion.defaultEffectsSpec(), label = "toolbarSlotContent")
+    // 1 つだけ（ホームから削除）のときは、何の置き場か初めから分かるよう、役割の色の淡い面に印と名前を出しておく。
+    // 指が乗ると強い色に変わり、少し膨らんで × が回る（ただの文字に見えていた。マスター指摘 2026-12-19）
+    val idle = if (solo) colors.errorContainer else colors.onSurface.copy(alpha = IDLE_ALPHA)
+    val onIdle = if (solo) colors.onErrorContainer else colors.onSurface
+    val container by animateColorAsState(if (active) hot else idle, motion.defaultEffectsSpec(), label = "toolbarSlotContainer")
+    val content by animateColorAsState(if (active) onHot else onIdle, motion.defaultEffectsSpec(), label = "toolbarSlotContent")
+    val grow by animateFloatAsState(if (solo && active) SOLO_ACTIVE_SCALE else 1f, motion.fastSpatialSpec(), label = "toolbarSlotGrow")
+    val spin by animateFloatAsState(if (solo && active) SOLO_ICON_TURN else 0f, motion.defaultSpatialSpec(), label = "toolbarSlotSpin")
     // つながった形: 両端の外側は丸く、内側は小さな角。乗ったボタンは全部丸くなる（形の変化で示す）
     val start by animateDpAsState(if (active || first) OUTER_CORNER else INNER_CORNER, motion.fastSpatialSpec(), label = "toolbarSlotStart")
     val end by animateDpAsState(if (active || last) OUTER_CORNER else INNER_CORNER, motion.fastSpatialSpec(), label = "toolbarSlotEnd")
@@ -176,15 +185,16 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
         modifier
             .height(BUTTON_HEIGHT)
             .widthIn(min = BUTTON_HEIGHT)
+            .graphicsLayer { scaleX = grow; scaleY = grow }
             .clip(shape)
             .background(container)
             .padding(horizontal = pad.coerceAtLeast(0.dp)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(painterResource(icon), contentDescription = stringResource(label), tint = content, modifier = Modifier.size(ICON_SIZE))
+        Icon(painterResource(icon), contentDescription = stringResource(label), tint = content, modifier = Modifier.size(ICON_SIZE).graphicsLayer { rotationZ = spin })
         AnimatedVisibility(
-            visible = active,
+            visible = active || solo,
             enter = expandHorizontally(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
             exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
             label = "toolbarSlotLabel",
@@ -203,5 +213,8 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
 /** ふだんのボタンの面の濃さ（onSurface を薄く重ねる）。 */
 private const val IDLE_ALPHA = 0.08f
 private val ICON_SIZE = 20.dp
+/** 1 つだけの置き場に指が乗ったときの膨らみと、× の回る角度。 */
+private const val SOLO_ACTIVE_SCALE = 1.08f
+private const val SOLO_ICON_TURN = 90f
 private val IDLE_PADDING: Dp = 16.dp
 private val ACTIVE_PADDING: Dp = 20.dp

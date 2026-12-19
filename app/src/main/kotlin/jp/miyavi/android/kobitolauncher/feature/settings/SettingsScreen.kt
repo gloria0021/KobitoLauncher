@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.settings
 
+import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.ToggleButton
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.asAndroidBitmap
 import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
@@ -119,9 +122,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -343,7 +343,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             // 見本はページの一番上に固定し、項目だけをその下でスクロールする（見ながら数値を変えられる。マスター指定 2026-12-18）
             val header: (@Composable () -> Unit)? = when (current) {
                 SettingsPage.Look -> { { LookPreview(wallpaper, powerSave, s, iconSpec, previewApps) } }
-                SettingsPage.Home -> { { HomePreview(wallpaper, powerSave, s, iconSpec, layout, apps.orEmpty(), dockApps) } }
+                SettingsPage.Home, SettingsPage.Glass -> { { HomePreview(wallpaper, powerSave, s, iconSpec, layout, apps.orEmpty(), dockApps) } }
                 SettingsPage.Dock -> { { SurfacePreview(wallpaper, powerSave, s, s.dockSurface.withCommon(s.glassKind, s.commonStrength), isDock = true, iconSpec = iconSpec, apps = dockApps) } }
                 // フォントは上に検索欄を固定する（項目だけがスクロールする）
                 SettingsPage.Fonts -> { {
@@ -390,7 +390,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
 
-                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
+                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Glass, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
                         // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18。通知ドットは 2 階層目へ）
                     // 触感・配置のロック・バックアップは「その他」に 1 つにまとめる（マスター指定 2026-12-18）
                     section(R.string.section_other)
@@ -435,23 +435,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                             s.darkMode,
                         ) { commit(s.copy(darkMode = it)) }
                     }
-                    // 省電力モードなどで効かないときだけ、理由を添える
-                    if (powerSave || (!windowBlur && wallpaper.image == null)) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
-                    item {
-                        Choice(
-                            stringResource(R.string.glass_kind),
-                            listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
-                            s.glassKind,
-                        ) { commit(s.copy(glassKind = it)) }
-                    }
-                    item { StepSlider(stringResource(R.string.glass_strength), s.commonStrength, LauncherSettings.STRENGTH, 1, { preview(if (s.glassKind == GlassKind.Glass) s.copy(glassStrength = it) else s.copy(blurKindStrength = it)) }, { commit() }) }
-                    // 不透明度（今の種類の値。ガラスとぼかしで別に覚える。マスター指定 2026-12-18）
-                    item {
-                        val value = s.commonOpacity
-                        StepSlider(stringResource(R.string.glass_opacity), value, LauncherSettings.OPACITY, 5, {
-                            preview(if (s.glassKind == GlassKind.Glass) s.copy(glassKindOpacity = it) else s.copy(blurKindOpacity = it))
-                        }, { commit() }, suffix = "%")
-                    }
                     // アイコンと名前の大きさ（ホーム・ドック・アプリ一覧で共通）
                     item { StepSlider(stringResource(R.string.icon_scale), s.home.iconScale, LauncherSettings.ICON_SCALE, 5, { preview(s.copy(home = s.home.copy(iconScale = it))) }, { commit() }, suffix = "%") }
                     item { StepSlider(stringResource(R.string.label_scale), s.home.labelScale, LauncherSettings.LABEL_SCALE, 5, { preview(s.copy(home = s.home.copy(labelScale = it))) }, { commit() }, suffix = "%") }
@@ -481,10 +464,37 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
 
                     }
-                    SettingsPage.Home -> {
-                    section(R.string.section_home_screen)
-                    item { StepSlider(stringResource(R.string.grid_columns), s.columns, LauncherSettings.COLUMNS, 1, { preview(s.copy(columns = it)) }, { commit() }) }
-                    item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
+                    SettingsPage.Glass -> {
+                    // 透過効果と壁紙をここにまとめる（マスター指定 2026-12-19）。壁紙はランチャーで選ぶと透過効果が壁紙まで届く
+                    section(R.string.section_wallpaper)
+                    // 壁紙を選ぶ場所は設定ではここ 1 つ（マスター指定 2026-12-18。2026-12-19 に透過効果のページへ移した）。ランチャーで選んだ壁紙だけ透過効果が壁紙まで届く（案 A）。
+                    // 状態をカードで見せ、その場で選べる。端末の画面は壁紙ではなく色・ロック画面のための「端末のスタイル」として置く
+                    item { WallpaperCard(wallpaperState, wallpaperPicker.busy, pickFailed, wallpaperPicker::pick) }
+                    item { ActionRow(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action), external = true) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
+                    item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
+                    // 壁紙のぼかし。ランチャーで選んだ壁紙は自前でぼかし、それ以外は OS のぼかし（ライブ壁紙もぼける）。
+                    // どちらもできないとき（OS がぼかしを切っている）は触れなくし、理由を出す
+                    val canBlurWallpaper = wallpaper.image != null || windowBlur
+                    item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = canBlurWallpaper) }
+                    if (!canBlurWallpaper) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
+                    section(R.string.section_glass)
+                    // 省電力モードなどで効かないときだけ、理由を添える
+                    if (powerSave || (!windowBlur && wallpaper.image == null)) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
+                    item {
+                        Choice(
+                            stringResource(R.string.glass_kind),
+                            listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
+                            s.glassKind,
+                        ) { commit(s.copy(glassKind = it)) }
+                    }
+                    item { StepSlider(stringResource(R.string.glass_strength), s.commonStrength, LauncherSettings.STRENGTH, 1, { preview(if (s.glassKind == GlassKind.Glass) s.copy(glassStrength = it) else s.copy(blurKindStrength = it)) }, { commit() }) }
+                    // 不透明度（今の種類の値。ガラスとぼかしで別に覚える。マスター指定 2026-12-18）
+                    item {
+                        val value = s.commonOpacity
+                        StepSlider(stringResource(R.string.glass_opacity), value, LauncherSettings.OPACITY, 5, {
+                            preview(if (s.glassKind == GlassKind.Glass) s.copy(glassKindOpacity = it) else s.copy(blurKindOpacity = it))
+                        }, { commit() }, suffix = "%")
+                    }
                     section(R.string.section_widgets)
                     item {
                         SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
@@ -505,6 +515,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+
+                    }
+                    SettingsPage.Home -> {
+                    section(R.string.section_home_screen)
+                    item { StepSlider(stringResource(R.string.grid_columns), s.columns, LauncherSettings.COLUMNS, 1, { preview(s.copy(columns = it)) }, { commit() }) }
+                    item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
+                    section(R.string.section_widgets)
                     // 選んだフォントをウィジェットの文字にも当てる（崩れるウィジェットもあるので既定オフ。フォントが端末のままなら触れない）
                     item {
                         Gated(s.fontFamily == null, onLockedTap = { page = SettingsPage.Fonts }) {
@@ -516,17 +533,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
 
-                    section(R.string.section_wallpaper)
-                    // 壁紙を選ぶ場所はここ 1 つ（マスター指定 2026-12-18）。ランチャーで選んだ壁紙だけ透過効果が壁紙まで届く（案 A）。
-                    // 状態をカードで見せ、その場で選べる。端末の画面は壁紙ではなく色・ロック画面のための「端末のスタイル」として置く
-                    item { WallpaperCard(wallpaperState, wallpaperPicker.busy, pickFailed, wallpaperPicker::pick) }
-                    item { ActionRow(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action), external = true) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
-                    item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
-                    // 壁紙のぼかし。ランチャーで選んだ壁紙は自前でぼかし、それ以外は OS のぼかし（ライブ壁紙もぼける）。
-                    // どちらもできないとき（OS がぼかしを切っている）は触れなくし、理由を出す
-                    val canBlurWallpaper = wallpaper.image != null || windowBlur
-                    item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = canBlurWallpaper) }
-                    if (!canBlurWallpaper) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
 
                     }
                     SettingsPage.Dock -> {
@@ -704,7 +710,7 @@ private fun LazyListScope.surfaceControls(
     showOpacity: Boolean = true,
     showCorner: Boolean = true,
 ) {
-    // 種類（ガラス／ぼかし）と強さは「見た目」の 1 つで決める。ここは角丸・不透明度だけ
+    // 種類（ガラス／ぼかし）と強さは「透過効果」のページの 1 つで決める。ここは角丸・不透明度だけ
     item { Note(stringResource(R.string.glass_kind_from_look)) }
     if (showCorner) item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
     if (showOpacity) item { StepSlider(stringResource(R.string.opacity), style.opacity, LauncherSettings.OPACITY, 5, { onPreview(style.copy(opacity = it)) }, { onCommit(style) }, suffix = "%") }
@@ -857,18 +863,29 @@ private fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) {
     val toggle = withToggleHaptics { }
     Column(Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s)) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = Spacing.xs))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        // M3 Expressive のつながったボタン（ToggleButton の群れ）。押すと形が変わり、選んだものはテーマの強い色の面で丸くなる
+        // （古い SegmentedButton の枠線の並びをやめる。SumahoClaw の ConnectedChoiceRow と同じ作り。マスター指摘 2026-12-19）
+        Row(
+            Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
             options.forEachIndexed { i, (value, text) ->
-                SegmentedButton(
-                    selected = value == selected,
-                    onClick = { if (value != selected) { toggle(true); onSelect(value) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                ) { Text(stringResource(text)) }
+                ToggleButton(
+                    checked = value == selected,
+                    onCheckedChange = { if (value != selected) { toggle(true); onSelect(value) } },
+                    shapes = when (i) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = Dimens.minTouchTarget).semantics { role = androidx.compose.ui.semantics.Role.RadioButton },
+                ) { Text(stringResource(text), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -1309,6 +1326,8 @@ private const val BACK_SCALE = 0.06f
 /** 設定のページ（最初の画面に並べる項目）。 */
 private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int, val parent: SettingsPage? = null) {
     Look(R.string.section_look, R.string.page_look_summary, R.drawable.ic_huge_palette),
+    /** 透過効果と壁紙（見た目のすぐ下。このランチャーのきれいさの要なので 1 ページにまとめる。マスター指定 2026-12-19）。 */
+    Glass(R.string.section_glass, R.string.page_glass_summary, R.drawable.ic_huge_blur),
     Home(R.string.section_home, R.string.page_home_summary, R.drawable.ic_huge_home),
     Dock(R.string.section_dock, R.string.page_dock_summary, R.drawable.ic_huge_layers),
     Drawer(R.string.section_drawer, R.string.page_drawer_summary, R.drawable.ic_huge_grid),

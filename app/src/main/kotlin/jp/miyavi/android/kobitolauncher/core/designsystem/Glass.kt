@@ -146,7 +146,7 @@ const val DRAWER_LABEL_SHADOW_BELOW = 0.5f
 
 /**
  * 共通の面の不透明度の既定（種類ごと）。メニューの値で、ほかの面（検索欄・フォルダ・シート）は決めた比のまま一緒に決まる。
- * 「見た目」の不透明度のスライダーで種類ごとに変えられる（マスター指定 2026-12-18。一度固定にしたのを戻した）。
+ * 「透過効果」の不透明度のスライダーで種類ごとに変えられる（マスター指定 2026-12-18。一度固定にしたのを戻した）。
  */
 fun fixedCommonOpacity(kind: GlassKind): Int = when (kind) {
     GlassKind.Glass -> LauncherSettings.DEFAULT_GLASS_KIND_OPACITY
@@ -187,7 +187,7 @@ data class SurfaceSpec(
 fun SurfaceStyle.toSpec(): SurfaceSpec = SurfaceSpec(kind, strength, opacity / 100f)
 
 /**
- * 透過効果の種類と強さは「見た目」の 1 つだけで決める（ドック・アプリ一覧も同じ。マスター指定 2026-12-18）。
+ * 透過効果の種類と強さは「透過効果」のページの 1 つだけで決める（ドック・アプリ一覧も同じ。マスター指定 2026-12-18）。
  * 面ごとに持つのは角丸・不透明度だけ。保存に残る面ごとの種類・強さは使わない。
  */
 fun SurfaceStyle.withCommon(kind: GlassKind, strength: Int): SurfaceStyle = copy(
