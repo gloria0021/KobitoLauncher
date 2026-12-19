@@ -355,17 +355,17 @@ private val GLASS_SHADOW_RADIUS = 18.dp
 private val GLASS_SHADOW_Y = 6.dp
 private const val GLASS_SHADOW_ALPHA_LIGHT = 0.20f
 private const val GLASS_SHADOW_ALPHA_DARK = 0.34f
-private val GLASS_RIM_WIDTH = 1.dp
-private const val GLASS_RIM_ALPHA_LIGHT = 0.55f
-private const val GLASS_RIM_ALPHA_DARK = 0.22f
+private val GLASS_RIM_WIDTH = 0.75.dp
+private const val GLASS_RIM_ALPHA_LIGHT = 0.30f
+private const val GLASS_RIM_ALPHA_DARK = 0.12f
 /** 縁の光が消える所（高さの割合）。 */
 private const val GLASS_RIM_FADE = 0.4f
 private const val GLASS_SHADE_START = 0.55f
 private const val GLASS_SHADE_ALPHA_LIGHT = 0.06f
 private const val GLASS_SHADE_ALPHA_DARK = 0.14f
 /** 下の縁の陰の線。 */
-private const val GLASS_EDGE_ALPHA_LIGHT = 0.16f
-private const val GLASS_EDGE_ALPHA_DARK = 0.30f
+private const val GLASS_EDGE_ALPHA_LIGHT = 0.08f
+private const val GLASS_EDGE_ALPHA_DARK = 0.16f
 
 private fun inputOf(state: HazeState, source: GlassSource = GlassSource.All): HazeInput = when (source) {
     GlassSource.All -> HazeInput.Sources(state, HazeSourceSelection.All)
