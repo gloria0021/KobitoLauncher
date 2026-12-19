@@ -93,9 +93,11 @@ fun Modifier.iconPlate(plate: IconPlate, shape: RoundedCornerShape): Modifier = 
             // 透過効果のアイコンは絵に影と縁の光を持つので、面の厚みは足さない
             .glassSurface(commonSpec(CommonOpacity.iconPlate, GlassSource.WallpaperOnly), shape, depth = false)
             .border(ICON_RIM_WIDTH, iconRim(), shape)
+        // ホームの台と同じ濃さの色味を塗るだけ（ぼかしは重ねない）。以前は色味を 45% 塗っていて、ライトでは白っぽく浮いた
+        // （ホームと同じ見た目に。マスター指摘 2026-12-19）
         IconPlate.Frosted -> this
             .clip(shape)
-            .background(glassTint().copy(alpha = ICON_FROSTED_ALPHA), shape)
+            .background(commonSpec(CommonOpacity.iconPlate, GlassSource.WallpaperOnly).effectiveColor(), shape)
             .border(ICON_RIM_WIDTH, iconRim(), shape)
     }
 }
@@ -116,7 +118,6 @@ private fun iconRim(): Brush {
 }
 
 private val ICON_RIM_WIDTH = 1.dp
-private const val ICON_FROSTED_ALPHA = 0.45f
 private const val ICON_RIM_ALPHA_DARK = 0.32f
 private const val ICON_RIM_ALPHA_LIGHT = 0.8f
 private const val ICON_RIM_FADE = 0.4f
