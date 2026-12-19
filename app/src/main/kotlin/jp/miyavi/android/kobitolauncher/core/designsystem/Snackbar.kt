@@ -33,8 +33,7 @@ fun LauncherSnackbarHost(host: SnackbarHostState, modifier: Modifier = Modifier)
             modifier = Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
                 .widthIn(max = SNACKBAR_MAX_WIDTH)
-                .glassSurface(spec, CircleShape)
-                .glassBand(band)
+                .glassPanel(spec, CircleShape, band)
                 .heightIn(min = Dimens.minTouchTarget)
                 .padding(start = Spacing.xl, end = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,

@@ -2,6 +2,7 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.conflate
 import jp.miyavi.android.kobitolauncher.core.widgets.CellMetrics
@@ -1142,8 +1143,7 @@ private fun DefaultHomeBanner(onClick: () -> Unit) {
         Modifier
             .padding(horizontal = Dimens.screenHorizontal, vertical = Spacing.s)
             .fillMaxWidth()
-            .glassSurface(spec, shape)
-            .glassBand(band)
+            .glassPanel(spec, shape, band)
             .padding(start = Spacing.l),
         verticalAlignment = Alignment.CenterVertically,
     ) {

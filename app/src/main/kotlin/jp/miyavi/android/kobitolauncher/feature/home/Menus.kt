@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.ui.draw.drawBehind
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import androidx.compose.material3.toShape
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.toggleable
@@ -173,8 +176,7 @@ internal fun MenuCard(shape: RoundedCornerShape, content: @Composable () -> Unit
     Column(
         Modifier
             .fillMaxWidth()
-            .glassSurface(spec, shape)
-            .glassBand(band)
+            .glassPanel(spec, shape, band)
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(vertical = Spacing.xs),
     ) { GlassInk(spec, band) { content() } }
@@ -256,8 +258,7 @@ private fun QuickButton(action: MenuAction, modifier: Modifier = Modifier) {
     Row(
         modifier
             .heightIn(min = QUICK_HEIGHT)
-            .glassSurface(spec, CircleShape)
-            .glassBand(band)
+            .glassPanel(spec, CircleShape, band)
             .clip(CircleShape)
             .clickable(onClickLabel = action.label, role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
             .semantics(mergeDescendants = true) { contentDescription = action.label }
@@ -571,8 +572,7 @@ fun HomeMenuCards(
         Modifier
             .fillMaxWidth()
             .heightIn(min = HOME_LOCK_HEIGHT)
-            .glassSurface(spec, RoundedCornerShape(HOME_TILE_CORNER))
-            .glassBand(band)
+            .glassPanel(spec, RoundedCornerShape(HOME_TILE_CORNER), band)
             .clip(RoundedCornerShape(HOME_TILE_CORNER))
             .toggleable(value = locked, role = androidx.compose.ui.semantics.Role.Switch) { toggle(it) }
             .padding(start = Spacing.l, end = Spacing.s),
@@ -613,20 +613,33 @@ private fun HomeTile(
     val motion = MaterialTheme.motionScheme
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val corner by androidx.compose.animation.core.animateDpAsState(if (pressed) HOME_TILE_PRESSED_CORNER else HOME_TILE_CORNER, motion.fastSpatialSpec(), label = "homeTileCorner")
+    // 角の締まりは描く所で読む（面の形を変えると、透過効果と影を毎フレーム作り直して重かった。コードレビュー 2026-12-19）。
+    // 透過効果の面の形は固定し、押した反応は締まった角の薄い層で見せる
+    val corner = remember { androidx.compose.animation.core.Animatable(HOME_TILE_CORNER, androidx.compose.ui.unit.Dp.VectorConverter) }
+    val cornerSpec = motion.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
+    LaunchedEffect(pressed) { corner.animateTo(if (pressed) HOME_TILE_PRESSED_CORNER else HOME_TILE_CORNER, cornerSpec) }
     val scale by animateFloatAsState(if (pressed) jp.miyavi.android.kobitolauncher.core.designsystem.PRESS_SCALE else 1f, motion.fastSpatialSpec(), label = "homeTileScale")
     val turn by animateFloatAsState(if (pressed) HOME_BADGE_TURN else 0f, motion.defaultSpatialSpec(), label = "homeTileBadgeTurn")
-    val shape = RoundedCornerShape(corner)
     val badgeShape = polygon.toShape()
     val spec = menuSpec()
     val band = rememberGlassBand()
-    val surface = if (container != null) Modifier.background(container.copy(alpha = HOME_TILE_ALPHA), shape) else Modifier.glassSurface(spec, shape).glassBand(band)
+    val pressLayer = MaterialTheme.colorScheme.onSurface.copy(alpha = HOME_TILE_PRESS_ALPHA)
+    val fill = container?.copy(alpha = HOME_TILE_ALPHA)
+    val surface = if (fill != null) Modifier else Modifier.glassPanel(spec, HOME_TILE_SHAPE, band)
     Column(
         modifier
             .heightIn(min = HOME_TILE_HEIGHT)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else DISABLED_ALPHA }
             .then(surface)
-            .clip(shape)
+            .drawBehind {
+                val r = corner.value.toPx()
+                val radius = androidx.compose.ui.geometry.CornerRadius(r, r)
+                if (fill != null) drawRoundRect(fill, cornerRadius = radius)
+                else if (corner.value < HOME_TILE_CORNER) {
+                    val k = (HOME_TILE_CORNER - corner.value) / (HOME_TILE_CORNER - HOME_TILE_PRESSED_CORNER)
+                    drawRoundRect(pressLayer, cornerRadius = radius, alpha = k.coerceIn(0f, 1f))
+                }
+            }
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description ?: label }
             .padding(HOME_TILE_PADDING),
@@ -659,6 +672,9 @@ private fun HomeTile(
 private val HOME_TILE_HEIGHT = 72.dp
 private val HOME_TILE_CORNER = 24.dp
 private val HOME_TILE_PRESSED_CORNER = 14.dp
+private val HOME_TILE_SHAPE = RoundedCornerShape(HOME_TILE_CORNER)
+/** 透過効果のタイルを押したときの層の濃さ。 */
+private const val HOME_TILE_PRESS_ALPHA = 0.08f
 private val HOME_TILE_PADDING = 10.dp
 private val HOME_BADGE = 30.dp
 private val HOME_BADGE_ICON = 18.dp

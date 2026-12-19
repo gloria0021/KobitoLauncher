@@ -349,14 +349,15 @@ class DragController(
         val shown = displacedFor(page)[f.id] ?: f.cell
         val rect = Rect(g.cellTopLeft(shown), Size(g.cellSize.width * f.span.w, g.cellSize.height * f.span.h))
         val center = pointer - grab + Offset(visualSize.width / 2, visualSize.height / 2)
+        // 外れたかはフォルダの外枠で、どの区画かは実際に描いている 4 区画（名前の行の下）の真ん中で決める
+        // （外枠の真ん中で分けると、上の段の下の方が下の段になっていた。コードレビュー 2026-12-19）
         if (!rect.contains(center)) return null
-        val col = if (center.x < rect.center.x) 0 else 1
-        val row = if (center.y < rect.center.y) 0 else 1
+        val area = g.largeFolderSlots.takeUnless { it.isEmpty }?.translate(rect.topLeft) ?: rect
+        val col = if (center.x < area.center.x) 0 else 1
+        val row = if (center.y < area.center.y) 0 else 1
         // 「+n」の区画には並べない（5 個以上なら前の 3 つの中で）
         val last = (if (f.contents.size > LARGE_FOLDER_SLOTS) LARGE_FOLDER_SLOTS - 2 else f.contents.size - 1).coerceAtLeast(0)
         val index = (row * 2 + col).coerceAtMost(last)
-        // 吸い込む先は、実際に描いている区画（外側の余白・名前の行の分だけ内側）。知らされていなければ 2×2 のセルを 4 つに分ける
-        val area = g.largeFolderSlots.takeUnless { it.isEmpty }?.translate(rect.topLeft) ?: rect
         val slot = Rect(
             Offset(area.left + area.width / 2 * (index % 2), area.top + area.height / 2 * (index / 2)),
             Size(area.width / 2, area.height / 2),

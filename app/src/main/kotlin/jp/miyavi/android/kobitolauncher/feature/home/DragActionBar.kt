@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import android.content.pm.ApplicationInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -118,8 +119,7 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
             val band = rememberGlassBand()
             Row(
                 Modifier
-                    .glassSurface(barSpec, RoundedCornerShape(OUTER_CORNER + TOOLBAR_PADDING))
-                    .glassBand(band)
+                    .glassPanel(barSpec, RoundedCornerShape(OUTER_CORNER + TOOLBAR_PADDING), band)
                     .padding(TOOLBAR_PADDING)
                     .animateContentSize(motion.defaultSpatialSpec()),
                 horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP),

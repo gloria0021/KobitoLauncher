@@ -420,9 +420,18 @@ internal fun SearchField(
     under: Color? = null,
 ) {
     val band = rememberGlassBand()
-    val face = under?.let { searchBarColor().compositeOver(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly).effectiveColor()).compositeOver(it) }
-    if (face != null) GlassInk(face, band) { SearchFieldBody(query, onQuery, focus, onSubmit, modifier.glassBand(band), hint, googleMark) }
-    else SearchFieldBody(query, onQuery, focus, onSubmit, modifier, hint, googleMark)
+    var focused by remember { mutableStateOf(false) }
+    // 入力中は面が濃くなるので、その色まで重ねて明暗を決める（反転した字の後ろに反転していない面が来ないように。コードレビュー 2026-12-19）
+    val focusFill = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = SEARCH_FOCUS_FILL)
+    val face = under?.let {
+        val idle = searchBarColor().compositeOver(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly).effectiveColor()).compositeOver(it)
+        if (focused) focusFill.compositeOver(idle) else idle
+    }
+    val body: @Composable () -> Unit = {
+        SearchFieldBody(query, onQuery, focus, onSubmit, if (face != null) modifier.glassBand(band) else modifier, hint, googleMark, focused) { focused = it }
+    }
+    // 包み方は入力中も変えない（変えると欄が作り直されてフォーカスを失う）
+    if (face != null) GlassInk(face, band, body) else body()
 }
 
 @Composable
@@ -434,9 +443,10 @@ private fun SearchFieldBody(
     modifier: Modifier,
     hint: String?,
     googleMark: Boolean,
+    focused: Boolean,
+    onFocused: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    var focused by remember { mutableStateOf(false) }
     val lifted = remember(colors.primary) { hueShift(colors.primary, 40f) }
     val shape = CircleShape
     // 入力中は、面が濃くなり（M3 のフォーカス）、同系色の色相を回す細い縁と、その色の柔らかい光が外へにじむ（AGENTS.md 2.2。
@@ -460,7 +470,7 @@ private fun SearchFieldBody(
             .fillMaxWidth()
             .height(Dimens.searchPillHeight)
             .focusRequester(focus)
-            .onFocusChanged { focused = it.isFocused },
+            .onFocusChanged { if (it.isFocused != focused) onFocused(it.isFocused) },
         decorationBox = { inner ->
           Box(Modifier.fillMaxSize()) {
             // 外へにじむ光（層の不透明度で出し入れ。光そのものは作り直さない）

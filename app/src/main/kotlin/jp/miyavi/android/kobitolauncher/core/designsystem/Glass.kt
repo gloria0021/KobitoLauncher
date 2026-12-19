@@ -234,8 +234,11 @@ fun commonSpec(opacity: SurfaceOpacity, source: GlassSource = GlassSource.All, f
 fun SurfaceSpec.effectiveColor(): Color {
     val env = LocalGlass.current
     val tint = glassTint()
+    // glassSurface が実際に塗る色と同じ分け方にする（判定と描画がずれると明暗を誤る。コードレビュー 2026-12-19）
     val a = when {
-        !env.real || strength <= 0 -> FALLBACK_OPACITY
+        kind == SurfaceKind.None -> 0f
+        !env.real || env.hazeState == null || strength <= 0 -> FALLBACK_OPACITY
+        source == GlassSource.WallpaperOnly && !env.wallpaper -> opacity
         env.wallpaper -> opacity
         else -> 1f - (1f - WALLPAPER_VEIL) * (1f - opacity)
     }

@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher.feature.folders
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -160,8 +161,7 @@ fun FolderSheet(
                             placeable.place((x - (screenW - placeable.width) / 2f).roundToInt(), (y - (screenH - placeable.height) / 2f).roundToInt())
                         }
                     }
-                    .glassSurface(panelSpec, shape)
-                    .glassBand(band)
+                    .glassPanel(panelSpec, shape, band)
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
                 GlassInk(panelSpec, band) {

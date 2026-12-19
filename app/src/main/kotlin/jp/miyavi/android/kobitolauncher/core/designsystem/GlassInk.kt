@@ -123,33 +123,33 @@ fun TextStyle.onGlass(): TextStyle = LocalGlassTextShadow.current?.let { copy(sh
 @Composable
 fun GlassInk(spec: SurfaceSpec, band: GlassBand, content: @Composable () -> Unit) = GlassInk(spec.effectiveColor(), band, content)
 
-/** 面の色味が重なっている（検索欄が面の上に載るなど）ときは、重ねた色 [face] で決める。 */
+/**
+ * 面の色味が重なっている（検索欄が面の上に載るなど）ときは、重ねた色 [face] で決める。
+ * 明暗が反転してもしなくても、壁紙の色がまだ無くても、同じ形で組む（提供する値だけを変える）。形が変わると中身が
+ * 作り直され、入力中の欄がフォーカスを失い、開いた項目が閉じていた（コードレビュー 2026-12-19）。
+ */
 @Composable
 fun GlassInk(face: Color, band: GlassBand, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tone = LocalWallpaperTone.current
-    if (tone == null) {
-        content()
-        return
-    }
     // 面の位置は開く動きの間は毎フレーム変わる。明暗が切り替わったときだけ組み直す（AGENTS.md 2.8）
     val inverted by remember(face, tone, colors) {
-        derivedStateOf { shouldInvertInk(colors.onSurface, colors.inverseOnSurface, face.compositeOver(tone.at(band.top, band.bottom))) }
+        derivedStateOf { tone != null && shouldInvertInk(colors.onSurface, colors.inverseOnSurface, face.compositeOver(tone.at(band.top, band.bottom))) }
     }
-    val scheme = if (inverted) remember(colors) { colors.invertedNeutrals() } else colors
-    val shadow = if (face.alpha < THIN_FACE) {
-        val ink = scheme.onSurface
-        val halo = if (ink.luminance() > 0.5f) colors.scrim.copy(alpha = HALO_DARK_ALPHA) else Color.White.copy(alpha = HALO_LIGHT_ALPHA)
+    val flipped = remember(colors) { colors.invertedNeutrals() }
+    val scheme = if (inverted) flipped else colors
+    val shadow = if (tone != null && face.alpha < THIN_FACE) {
+        val halo = if (scheme.onSurface.luminance() > 0.5f) colors.scrim.copy(alpha = HALO_DARK_ALPHA) else Color.White.copy(alpha = HALO_LIGHT_ALPHA)
         Shadow(halo, androidx.compose.ui.geometry.Offset.Zero, HALO_BLUR)
     } else null
-    if (scheme === colors) {
-        CompositionLocalProvider(LocalContentColor provides colors.onSurface, LocalGlassTextShadow provides shadow, content = content)
-    } else {
-        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
-            CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalGlassTextShadow provides shadow, content = content)
-        }
+    MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalGlassTextShadow provides shadow, content = content)
     }
 }
+
+/** 透過効果の面を描き、その高さを [band] に知らせる（GlassInk と組で使う）。 */
+fun Modifier.glassPanel(spec: SurfaceSpec, shape: androidx.compose.foundation.shape.RoundedCornerShape, band: GlassBand): Modifier =
+    glassSurface(spec, shape).glassBand(band)
 
 /**
  * 壁紙の上に直接載せる印（ホームのページの点など）の色。その高さの壁紙に対して、壁紙の上の白と、テーマの濃い文字の色の
