@@ -446,6 +446,7 @@ private fun PreviewCard(info: AppWidgetProviderInfo, label: String, cellWidthPx:
         value = withContext(Dispatchers.IO) { runCatching { loadPreview(context, info) }.getOrNull() }
     }
     val sizeText = stringResource(R.string.widget_size, spanW, spanH)
+    val itemDescription = stringResource(R.string.widget_item_cd, label, sizeText)
     Column(Modifier.width(shownW), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Box(
             Modifier
@@ -474,7 +475,7 @@ private fun PreviewCard(info: AppWidgetProviderInfo, label: String, cellWidthPx:
             Box(
                 Modifier
                     .fillMaxSize()
-                    .semantics { contentDescription = "$label、$sizeText" }
+                    .semantics { contentDescription = itemDescription }
                     .clickable(onClick = onClick),
             )
         }

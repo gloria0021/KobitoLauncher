@@ -48,8 +48,8 @@ internal fun refusalGate(conversationBubbleOff: Boolean, isConversation: Boolean
     else -> "Refused"
 }
 
-private fun NotificationManager.gate(): Gate {
-    createNotificationChannel(NotificationChannel(CHANNEL, "バブル", NotificationManager.IMPORTANCE_HIGH).apply {
+private fun NotificationManager.gate(name: String): Gate {
+    createNotificationChannel(NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_HIGH).apply {
         setShowBadge(false)
         setSound(null, null)
     })
@@ -71,6 +71,7 @@ internal fun BubbleRequest(
 ) {
     val context = LocalContext.current
     val nm = remember { context.getSystemService(NotificationManager::class.java)!! }
+    val channelName = stringResource(R.string.menu_bubble)
     var gate by remember { mutableStateOf<Gate?>(null) }
     var asked by remember { mutableStateOf(false) }
     var check by remember { mutableIntStateOf(0) }
@@ -82,7 +83,7 @@ internal fun BubbleRequest(
     }
     LaunchedEffect(check) {
         try {
-            val result = withContext(Dispatchers.IO) { nm.gate() }
+            val result = withContext(Dispatchers.IO) { nm.gate(channelName) }
             gate = result
             if (result == Gate.Ready) {
                 val id = withContext(Dispatchers.IO) { context.postBubble(entry, nm) }

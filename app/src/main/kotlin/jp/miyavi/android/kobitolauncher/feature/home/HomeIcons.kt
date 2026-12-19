@@ -46,6 +46,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -215,7 +216,7 @@ fun ItemTile(
         animationSpec = motion.fastSpatialSpec(),
         label = "tileScale",
     )
-    val description = if (badge > 0 && badgeStyle != BadgeStyle.None) stringResource(R.string.badge_cd, label, badge) else label
+    val description = if (badge > 0 && badgeStyle != BadgeStyle.None) pluralStringResource(R.plurals.badge_cd, badge, label, badge) else label
     Column(
         modifier = modifier.semantics { contentDescription = description },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -328,7 +329,7 @@ fun LargeFolder(
     val back = remember { FolderBackShape(FolderDimens.shoulderWidth, FolderDimens.rampWidth, FolderDimens.stepHeight, FolderDimens.corner) }
     val flapShape = RoundedCornerShape(FolderDimens.flapCorner)
     val badgeTotal = FolderRules.badgeTotal(folder) { state.badgeFor(it) }
-    val description = if (badgeTotal > 0 && state.settings.badgeStyle != BadgeStyle.None) stringResource(R.string.badge_cd, name, badgeTotal) else name
+    val description = if (badgeTotal > 0 && state.settings.badgeStyle != BadgeStyle.None) pluralStringResource(R.plurals.badge_cd, badgeTotal, name, badgeTotal) else name
     Box(
         modifier
             .fillMaxSize()

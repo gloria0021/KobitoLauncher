@@ -17,6 +17,16 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        // 端末を替えても上書きインストールできるよう、共有のデバッグ鍵（app/debug.keystore、git 管理外）で署名する
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -34,6 +44,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    androidResources {
+        // 端末の設定の「アプリの言語」で英語・日本語を選べるようにする
+        generateLocaleConfig = true
     }
 
     buildFeatures {
