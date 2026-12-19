@@ -1,5 +1,7 @@
 package jp.miyavi.android.kobitolauncher.feature.folders
 
+import androidx.compose.runtime.derivedStateOf
+import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -102,7 +104,10 @@ fun FolderSheet(
     val progress = remember(folder.id) { Animatable(0f) }
     LaunchedEffect(open) {
         val target = if (open) 1f else 0f
-        if (removed) progress.snapTo(target) else progress.animateTo(target, motion.defaultSpatialSpec())
+        // 閉じるときは行き過ぎない標準のばね（大きい面は弾ませない。AGENTS.md 2.8 の 5）。弾むばねでは元の大きさを越えて縮み、
+        // 戻ってくるまで空のガラスが止まって見えた（マスター指摘 2026-12-19）
+        val spec = if (open) motion.defaultSpatialSpec<Float>() else LargeMotionScheme.defaultSpatialSpec()
+        if (removed) progress.snapTo(target) else progress.animateTo(target, spec)
         if (!open) onClosed()
     }
     var name by remember(folder.id) { mutableStateOf(folder.name) }
@@ -147,6 +152,8 @@ fun FolderSheet(
             // 文字と点の明暗は、面の後ろに実際に見える色で決める（ライトで暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）
             val panelSpec = commonSpec(CommonOpacity.folder)
             val band = rememberGlassBand()
+            // 面の厚み（影）は開ききってから付ける。大きさが毎フレーム変わる間は影の絵を毎フレーム焼き直して重くなる
+            val settled by remember { derivedStateOf { progress.value >= 0.999f } }
             Column(
                 Modifier
                     .layout { measurable, _ ->
@@ -161,7 +168,10 @@ fun FolderSheet(
                             placeable.place((x - (screenW - placeable.width) / 2f).roundToInt(), (y - (screenH - placeable.height) / 2f).roundToInt())
                         }
                     }
-                    .glassPanel(panelSpec, shape, band)
+                    // 閉じる終わりは面ごと薄れて、下の元のフォルダへ溶ける（空のガラスを残さない）
+                    .graphicsLayer { alpha = (progress.value / FOLDER_FADE_END).coerceIn(0f, 1f) }
+                    .glassSurface(panelSpec, shape, depth = settled)
+                    .glassBand(band)
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
                 GlassInk(panelSpec, band) {
@@ -284,3 +294,6 @@ private fun FolderTile(
 
 /** フォルダのページの点の行の高さ。 */
 private val FOLDER_DOTS_HEIGHT = 20.dp
+
+/** 閉じるとき、開く割合がこれより小さくなると面ごと薄れる。 */
+private const val FOLDER_FADE_END = 0.3f
