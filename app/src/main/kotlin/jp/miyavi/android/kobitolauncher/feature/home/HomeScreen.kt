@@ -596,7 +596,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null) return@awaitEachGesture
+                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker) return@awaitEachGesture
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
