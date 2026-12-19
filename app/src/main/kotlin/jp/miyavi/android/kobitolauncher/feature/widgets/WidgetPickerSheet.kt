@@ -1,5 +1,10 @@
 package jp.miyavi.android.kobitolauncher.feature.widgets
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.effectiveColor
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -188,7 +193,11 @@ fun WidgetPickerSheet(
                 translationY = (1f - progress.value) * size.height
             }
         // 面の透過効果は中身と別の層に置く（スクロールのたびに描き直さない）
-        Box(sheetLayer.glassSurface(commonSpec(CommonOpacity.settingsSheet), shape))
+        val sheetSpec = commonSpec(CommonOpacity.settingsSheet)
+        val sheetFace = sheetSpec.effectiveColor()
+        // 面に直接載る文字（見出し・持ち手・見つからない）の明暗は、後ろに実際に見える色で決める（マスター指摘 2026-12-19）
+        val headBand = rememberGlassBand()
+        Box(sheetLayer.glassSurface(sheetSpec, shape))
         Column(
             sheetLayer.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
         ) {
@@ -205,8 +214,11 @@ fun WidgetPickerSheet(
                             if (v > dismissVelocity || (v >= 0f && progress.value < DISMISS_THRESHOLD)) close(perSecond)
                             else progress.animateTo(1f, spatial, initialVelocity = perSecond)
                         },
-                    ),
+                    )
+                    .glassBand(headBand),
             ) {
+              GlassInk(sheetSpec, headBand) {
+               Column {
                 Box(
                     Modifier
                         .padding(top = Spacing.s)
@@ -216,10 +228,12 @@ fun WidgetPickerSheet(
                 )
                 Text(
                     stringResource(R.string.widget_picker_title),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.onGlass(),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.m, bottom = Spacing.m),
                 )
+               }
+              }
             }
             SearchField(
                 query = query,
@@ -228,17 +242,22 @@ fun WidgetPickerSheet(
                 onSubmit = { focusManager.clearFocus() },
                 hint = stringResource(R.string.widget_search_hint),
                 modifier = Modifier.padding(horizontal = Spacing.l),
+                under = sheetFace,
             )
             Spacer(Modifier.height(Spacing.m))
             val list = filtered
             when {
                 list == null -> Unit
-                list.isEmpty() -> Text(
-                    stringResource(R.string.widget_search_empty, query),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(Spacing.xl),
-                )
+                list.isEmpty() -> GlassInk(sheetSpec, headBand) {
+                  Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        stringResource(R.string.widget_search_empty, query),
+                        style = MaterialTheme.typography.bodyMedium.onGlass(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(Spacing.xl),
+                    )
+                  }
+                }
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = Spacing.m, end = Spacing.m, bottom = Spacing.xl),

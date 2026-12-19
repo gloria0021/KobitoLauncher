@@ -1,5 +1,11 @@
 package jp.miyavi.android.kobitolauncher.feature.drawer
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.effectiveColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -312,6 +318,8 @@ fun AppDrawerSheet(
                     },
                     modifier = Modifier.padding(horizontal = Spacing.l).padding(bottom = Spacing.s),
                     googleMark = true,
+                    // アプリ一覧は面に色を塗らない（壁紙の上に直接載る）
+                    under = Color.Transparent,
                 )
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -402,6 +410,27 @@ internal fun SearchField(
     hint: String? = null,
     /** 左の印を G（GoogleMark）にするか。アプリ一覧の検索だけ。ウィジェットの検索は検索の印のまま。 */
     googleMark: Boolean = false,
+    /**
+     * 壁紙の上に透けて載るとき、検索欄の下にある面の色味（無ければ透明）。文字と印の明暗を、後ろに実際に見える色で決める
+     * （マスター指摘 2026-12-19）。不透明な面の上（設定・ダイアログ）では null。
+     */
+    under: Color? = null,
+) {
+    val band = rememberGlassBand()
+    val face = under?.let { searchBarColor().compositeOver(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly).effectiveColor()).compositeOver(it) }
+    if (face != null) GlassInk(face, band) { SearchFieldBody(query, onQuery, focus, onSubmit, modifier.glassBand(band), hint, googleMark) }
+    else SearchFieldBody(query, onQuery, focus, onSubmit, modifier, hint, googleMark)
+}
+
+@Composable
+private fun SearchFieldBody(
+    query: String,
+    onQuery: (String) -> Unit,
+    focus: FocusRequester,
+    onSubmit: () -> Unit,
+    modifier: Modifier,
+    hint: String?,
+    googleMark: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
@@ -414,7 +443,7 @@ internal fun SearchField(
         value = query,
         onValueChange = onQuery,
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        textStyle = MaterialTheme.typography.bodyLarge.onGlass().copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
@@ -442,7 +471,7 @@ internal fun SearchField(
                 if (googleMark) GoogleMark(SEARCH_MARK_SIZE, contentDescription = null, surface = searchBarColor())
                 else Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.primary)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty() && hint != null) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    if (query.isEmpty() && hint != null) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge.onGlass(), maxLines = 1)
                     inner()
                 }
                 if (query.isNotEmpty()) {

@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.settings
 
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.asAndroidBitmap
+import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.iconPlate
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import android.app.NotificationManager
@@ -1496,7 +1499,24 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
     val label = labelStyle(settings.home, shadow = true)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
+    // 見本の中のメニューも、ホームと同じく後ろの壁紙の色で文字の明暗を決める（見本の壁紙の平均の色。ダークの暗さも重ねる）
+    val scrim = MaterialTheme.colorScheme.scrim
+    val dim = if (androidx.compose.foundation.isSystemInDarkTheme()) WALLPAPER_DIM_DARK else 0f
+    val previewTone by androidx.compose.runtime.produceState<jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone?>(null, wallpaper, dim, scrim) {
+        val base = wallpaper.image?.let { img ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands.of(img.asAndroidBitmap()).average(0f, 1f)
+            }
+        } ?: wallpaper.look?.let { Color(it.primary) }
+        value = base?.let { c ->
+            val shown = if (dim > 0f) scrim.copy(alpha = dim).compositeOver(c) else c
+            jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { _, _ -> shown }
+        }
+    }
+    CompositionLocalProvider(
+        LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null),
+        jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides previewTone,
+    ) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -1531,14 +1551,22 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
                     .width(150.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    stringResource(R.string.menu_app_info), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
-                    modifier = Modifier.fillMaxWidth().glassSurface(menuSpec(), RoundedCornerShape(20.dp)).padding(horizontal = Spacing.m, vertical = Spacing.s + Spacing.xs),
-                )
+                val menu = menuSpec()
+                val band = jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand()
+                Box(Modifier.fillMaxWidth().glassSurface(menu, RoundedCornerShape(20.dp))) {
+                    jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk(menu, band) {
+                        Text(
+                            stringResource(R.string.menu_app_info), style = MaterialTheme.typography.bodyMedium.onGlass(), color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.m, vertical = Spacing.s + Spacing.xs),
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(R.drawable.ic_huge_layers, R.drawable.ic_huge_settings).forEach {
-                        Box(Modifier.size(36.dp).glassSurface(menuSpec(), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(it), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                        Box(Modifier.size(36.dp).glassSurface(menu, CircleShape), contentAlignment = Alignment.Center) {
+                            jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk(menu, band) {
+                                Icon(painterResource(it), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }

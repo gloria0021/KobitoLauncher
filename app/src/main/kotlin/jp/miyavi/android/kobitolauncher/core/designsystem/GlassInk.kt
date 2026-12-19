@@ -121,14 +121,17 @@ fun TextStyle.onGlass(): TextStyle = LocalGlassTextShadow.current?.let { copy(sh
  * 明暗の役割（surface / onSurface / onSurfaceVariant）を反転する。面そのもの（glassSurface）はこの外で描く。
  */
 @Composable
-fun GlassInk(spec: SurfaceSpec, band: GlassBand, content: @Composable () -> Unit) {
+fun GlassInk(spec: SurfaceSpec, band: GlassBand, content: @Composable () -> Unit) = GlassInk(spec.effectiveColor(), band, content)
+
+/** 面の色味が重なっている（検索欄が面の上に載るなど）ときは、重ねた色 [face] で決める。 */
+@Composable
+fun GlassInk(face: Color, band: GlassBand, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tone = LocalWallpaperTone.current
     if (tone == null) {
         content()
         return
     }
-    val face = spec.effectiveColor()
     // 面の位置は開く動きの間は毎フレーム変わる。明暗が切り替わったときだけ組み直す（AGENTS.md 2.8）
     val inverted by remember(face, tone, colors) {
         derivedStateOf { shouldInvertInk(colors.onSurface, colors.inverseOnSurface, face.compositeOver(tone.at(band.top, band.bottom))) }
