@@ -2,6 +2,7 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.conflate
@@ -561,32 +562,49 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         }
                     }
                 }
-                // 上へのスワイプでアプリ一覧、下へのスワイプで通知（FR-004・FR-064）
+                // 上へのスワイプでアプリ一覧、下へのスワイプで通知（FR-004・FR-064）。指は子より先（Initial）に見る。
+                // ウィジェットの中の一覧などが先に指を取ると、ここでは消費済みになってジェスチャーが効かなかった（マスター指摘 2026-12-19）。
+                // 縦に動いたら、その下のウィジェットがその向きにまだスクロールできるときだけウィジェットに渡し、それ以外はこちらが取る
+                // （取った後はウィジェットに取り消しが届く。Pixel と同じ）
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null) return@awaitEachGesture
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
                         val swipeTarget = swipeTargetAt(down.position)
-                        var opening = false
-                        var notified = false
-                        var pulledDown = 0f
-                        val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
-                            change.consume()
-                            opening = over < 0
-                            if (opening) { if (swipeTarget == null) drawer.dragBy(-over) } else pulledDown += over
-                        } ?: return@awaitEachGesture
+                        val slop = viewConfiguration.touchSlop
+                        var total = Offset.Zero
+                        var over = 0f
+                        // 縦の向きが決まるまで待つ（横が先ならページ送りに任せる）
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                            if (!change.pressed) return@awaitEachGesture
+                            // 長押しでドラッグが始まった・先に取った物がある（ドラッグの指）なら、こちらは手を引く
+                            if (drag.isActive || change.isConsumed) return@awaitEachGesture
+                            total += change.positionChangeIgnoreConsumed()
+                            if (kotlin.math.abs(total.x) > slop && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) return@awaitEachGesture
+                            if (kotlin.math.abs(total.y) > slop) {
+                                val direction = if (total.y < 0f) 1 else -1
+                                if (jp.miyavi.android.kobitolauncher.core.widgets.LauncherAppWidgetHostView.anyScrollsAt(down.position.x, down.position.y, direction)) {
+                                    return@awaitEachGesture
+                                }
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                over = total.y - slop * kotlin.math.sign(total.y)
+                                break
+                            }
+                        }
+                        val opening = over < 0f
                         if (opening && swipeTarget != null) {
                             swipeLaunch.value(swipeTarget.first, swipeTarget.second, swipeTarget.third)
-                            verticalDrag(start.id) { it.consume() }
+                            consumeUntilUp(down.id)
                             return@awaitEachGesture
                         }
-                        tracker.addPosition(start.uptimeMillis, start.position)
-                        verticalDrag(start.id) { change ->
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            val dy = change.positionChange().y
+                        var notified = false
+                        var pulledDown = 0f
+                        fun step(dy: Float) {
                             if (opening) drawer.dragBy(-dy) else {
                                 pulledDown += dy
                                 if (!notified && pulledDown > SWIPE_DOWN_DP.dp.toPx() && stateRef.value.settings.gestureNotifications) {
@@ -594,6 +612,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     LauncherGestureService.openNotifications()
                                 }
                             }
+                        }
+                        step(over)
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) { change.consume(); break }
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            step(change.positionChangeIgnoreConsumed().y)
                             change.consume()
                         }
                         if (opening) drawer.settle(-tracker.calculateVelocity().y, flingPx)
@@ -1382,3 +1407,12 @@ private fun ResizeFrame(
 
 /** [min]〜[max] に収める。範囲が成り立たなければ（下限が上限より大きい）今の値 [current] のまま。 */
 internal fun Int.coerceWithin(min: Int, max: Int, current: Int): Int = if (min > max) current else coerceIn(min, max)
+
+/** 指を離すまで、この指の動きを全部こちらで取る（子に渡さない）。 */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.consumeUntilUp(id: androidx.compose.ui.input.pointer.PointerId) {
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: return
+        change.consume()
+        if (!change.pressed) return
+    }
+}

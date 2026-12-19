@@ -71,7 +71,7 @@ class LauncherWidgetHost(private val context: Context) {
     fun stopListening() = runCatching { host.stopListening() }
 
     companion object {
-        const val HOST_ID = 1024
+        private const val HOST_ID = 1024
     }
 }
 
@@ -122,15 +122,40 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        attached.add(this)
         viewTreeObserver.addOnGlobalLayoutListener(fontObserver)
         viewTreeObserver.addOnScrollChangedListener(scrollObserver)
     }
 
     override fun onDetachedFromWindow() {
+        attached.remove(this)
         viewTreeObserver.removeOnGlobalLayoutListener(fontObserver)
         viewTreeObserver.removeOnScrollChangedListener(scrollObserver)
         super.onDetachedFromWindow()
     }
+
+    /**
+     * 窓の座標 ([x], [y]) の下で、ウィジェットの中の部品がその向きにまだスクロールできるか（[direction] は正なら下の中身へ、
+     * 負なら上の中身へ）。できるならスワイプはウィジェットに渡し、できなければランチャーのジェスチャーにする（Pixel と同じ）。
+     */
+    private fun scrollsAt(x: Float, y: Float, direction: Int): Boolean {
+        if (!isShown) return false
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        if (x < loc[0] || y < loc[1] || x >= loc[0] + width || y >= loc[1] + height) return false
+        return scrollableUnder(this, x, y, direction, loc)
+    }
+
+    private fun scrollableUnder(view: android.view.View, x: Float, y: Float, direction: Int, loc: IntArray): Boolean {
+        view.getLocationInWindow(loc)
+        if (!view.isShown || x < loc[0] || y < loc[1] || x >= loc[0] + view.width || y >= loc[1] + view.height) return false
+        if (view.canScrollVertically(direction)) return true
+        if (view is android.view.ViewGroup) for (i in view.childCount - 1 downTo 0) {
+            if (scrollableUnder(view.getChildAt(i), x, y, direction, loc)) return true
+        }
+        return false
+    }
+
 
     /** [force] でなければ、まだ当てていない部品だけ（毎回全部を当て直さない）。 */
     private fun applyFont(force: Boolean) {
@@ -320,20 +345,26 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         owner.invalidate()
     }
 
-    private companion object {
+    companion object {
+        /** 窓に付いているウィジェット（ホームのスワイプがウィジェットのスクロールとぶつかるかを見る）。 */
+        private val attached = java.util.Collections.newSetFromMap(java.util.WeakHashMap<LauncherAppWidgetHostView, Boolean>())
+
+        /** 窓の座標の下に、その向きにスクロールできるウィジェットの部品があるか。 */
+        fun anyScrollsAt(x: Float, y: Float, direction: Int): Boolean = attached.any { it.scrollsAt(x, y, direction) }
+
         /** 背景を探す深さと、背景とみなす覆い方（ウィジェットの幅・高さに対する割合）。 */
-        const val BACKGROUND_SEARCH_DEPTH = 3
-        const val COVER_FRACTION = 0.9f
+        private const val BACKGROUND_SEARCH_DEPTH = 3
+        private const val COVER_FRACTION = 0.9f
 
         /** 背景の不透明度の既定（50%）。 */
-        const val DEFAULT_TRANSLUCENT_ALPHA = 128
+        private const val DEFAULT_TRANSLUCENT_ALPHA = 128
         /** 元の不透明度を覚えておくタグ。 */
-        val TAG_ORIGINAL_ALPHA = jp.miyavi.android.kobitolauncher.R.id.widget_original_alpha
+        private val TAG_ORIGINAL_ALPHA = jp.miyavi.android.kobitolauncher.R.id.widget_original_alpha
         /** 元のフォントと、当てたフォントを覚えておくタグ。 */
-        val TAG_ORIGINAL_TYPEFACE = jp.miyavi.android.kobitolauncher.R.id.widget_original_typeface
-        val TAG_FONT_APPLIED = jp.miyavi.android.kobitolauncher.R.id.widget_font_applied
-        const val NORMAL_WEIGHT = 400
-        const val BOLD_WEIGHT = 700
+        private val TAG_ORIGINAL_TYPEFACE = jp.miyavi.android.kobitolauncher.R.id.widget_original_typeface
+        private val TAG_FONT_APPLIED = jp.miyavi.android.kobitolauncher.R.id.widget_font_applied
+        private const val NORMAL_WEIGHT = 400
+        private const val BOLD_WEIGHT = 700
     }
     private var downX = 0f
     private var downY = 0f
