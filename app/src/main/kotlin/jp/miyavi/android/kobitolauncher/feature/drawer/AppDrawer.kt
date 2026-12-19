@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher.feature.drawer
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.LabelShadow
 import androidx.compose.ui.graphics.luminance
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassLiftShadow
 import jp.miyavi.android.kobitolauncher.core.designsystem.outerShadow
@@ -602,10 +603,9 @@ private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Mo
 /** 「ブラウザで検索」の行（検索欄と同じ面の色のピル）。 */
 @Composable
 private fun WebSearchRow(query: String, onClick: () -> Unit) {
-    // 一覧は面を塗らず壁紙の上に直接載るので、文字と印の明暗は検索欄と同じく後ろに実際に見える色で決める
-    // （ライトでテーマの濃い文字のままだと、暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）
-    val band = rememberGlassBand()
-    val face = searchBarColor().compositeOver(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly).effectiveColor())
+    // アプリ一覧は面を塗らず壁紙の上に直接載るので、アプリの名前と同じく白に弱い影で描く（テーマの濃い文字や、壁紙から推した
+    // 明暗では、ぼけた壁紙の上で沈んだ。一覧の中で 1 行だけ暗い文字になっていた。マスター指摘 2026-12-19）
+    val shadow = androidx.compose.ui.graphics.Shadow(MaterialTheme.colorScheme.scrim.copy(alpha = LabelShadow.ALPHA), LabelShadow.offset, LabelShadow.BLUR)
     Row(
         Modifier
             .padding(horizontal = Spacing.m, vertical = Spacing.m)
@@ -613,16 +613,12 @@ private fun WebSearchRow(query: String, onClick: () -> Unit) {
             .heightIn(min = Dimens.minTouchTarget)
             .clip(CircleShape)
             .searchBarSurface()
-            .glassBand(band)
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.l, vertical = Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        GlassInk(face, band) {
-            val ink = MaterialTheme.colorScheme.onSurface
-            Icon(painterResource(R.drawable.ic_huge_globe), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge.onGlass(), color = ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
+        Icon(painterResource(R.drawable.ic_huge_globe), contentDescription = null, tint = OnWallpaper)
+        Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow), color = OnWallpaper, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
