@@ -277,16 +277,47 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private fun backgroundView(): android.view.View? {
         findViewById<android.view.View>(android.R.id.background)?.let { return it }
         if (width <= 0 || height <= 0) return null
+        val content = getChildAt(0)?.takeIf { childCount == 1 } ?: this
         var level: List<android.view.View> = (0 until childCount).map(::getChildAt)
         repeat(BACKGROUND_SEARCH_DEPTH) {
-            level.firstOrNull { it.background != null && coversMost(it) }?.let { return it }
-            level = level.filter(::coversMost).flatMap { v -> if (v is android.view.ViewGroup) (0 until v.childCount).map(v::getChildAt) else emptyList() }
+            level.firstOrNull { (coversMost(it, this) && (it.background != null || tiles(it) != null)) || (coversMost(it, content) && paintedImage(it)) }?.let { return it }
+            level = level.filter { coversMost(it, content) }.flatMap { v -> if (v is android.view.ViewGroup) (0 until v.childCount).map(v::getChildAt) else emptyList() }
         }
         return null
     }
 
-    private fun coversMost(v: android.view.View): Boolean =
-        v.visibility == android.view.View.VISIBLE && v.width >= width * COVER_FRACTION && v.height >= height * COVER_FRACTION
+    /** 背景の絵を持つビュー。背景のビュー自身と、背景を分けて持つ子（[tiles]）。 */
+    private fun backgroundParts(bg: android.view.View): List<android.view.View> =
+        listOfNotNull(bg.takeIf { it.background != null }) + tiles(bg).orEmpty()
+
+    /**
+     * 背景を子に分けて敷き詰めているとき、その子たち。ColorOS の世界時計は、外の背景は透明の塗りに縁の線だけで、
+     * 面は上の時刻の帯と下の都市の一覧が別々に持つ（外の縁の線の形にだけ透過効果を敷き、面は薄まらなかった。マスター指摘 2026-12-19）。
+     */
+    private fun tiles(v: android.view.View): List<android.view.View>? {
+        if (v !is android.view.ViewGroup) return null
+        val parts = (0 until v.childCount).map(v::getChildAt)
+            .filter { it.visibility == android.view.View.VISIBLE && it.background != null }
+        val area = parts.sumOf { it.width.toLong() * it.height }
+        return parts.takeIf { it.isNotEmpty() && area >= v.width.toLong() * v.height * TILE_FRACTION }
+    }
+
+    /**
+     * 背景を、全面の画像に描いた図形で持つ（Glance。Google のスナップショットは android:id/background の印も無い。マスター指摘 2026-12-19）。
+     * 写真（Bitmap）は中身なので背景とみなさない。
+     */
+    private fun paintedImage(v: android.view.View): Boolean = v is android.view.ViewGroup && (0 until v.childCount).any { i ->
+        val c = v.getChildAt(i)
+        c is android.widget.ImageView && c.width >= v.width - 1 && c.height >= v.height - 1 &&
+            c.drawable.let { it is android.graphics.drawable.GradientDrawable || it is android.graphics.drawable.ColorDrawable || it is android.graphics.drawable.ShapeDrawable }
+    }
+
+    /**
+     * [ref] のほぼ全面を覆うか。背景の絵を持つビューは枠で測る。図形の画像（Glance）だけは中身（ただ 1 つの子）で測る
+     * （スナップショットは中身が枠より小さく真ん中に置かれる。枠より小さい写真のウィジェットまで背景とみなさないよう、ほかは枠のまま。2026-12-19）。
+     */
+    private fun coversMost(v: android.view.View, ref: android.view.View): Boolean =
+        v.visibility == android.view.View.VISIBLE && v.width >= ref.width * COVER_FRACTION && v.height >= ref.height * COVER_FRACTION
 
     private fun backgroundSignature(bg: android.view.View): List<Any?> {
         val images = (bg as? android.view.ViewGroup)?.let { g ->
@@ -294,7 +325,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 .filter { it is android.widget.ImageView && it.width >= g.width - 1 && it.height >= g.height - 1 }
                 .map { (it as android.widget.ImageView).drawable }
         }.orEmpty()
-        return listOf(bg, bg.background, bg.width, bg.height) + images
+        return listOf(bg, bg.width, bg.height) + backgroundParts(bg).map { it.background } + images
     }
 
     private fun reportBackgroundBounds() {
@@ -314,7 +345,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
             onBackgroundBounds?.invoke(null)
             return
         }
-        val shape = if (signature != null) backgroundShape(bg) else BackingShape.Full
+        val shape = if (signature != null) backgroundShape(bg, backgroundParts(bg)) else BackingShape.Full
         shapeSignature = signature
         onBackgroundBounds?.invoke(WidgetBacking(rect, shape))
     }
@@ -323,15 +354,17 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         val bg = backgroundView() ?: return
         appliedTo = bg
         val target = if (translucent) translucentAlpha else -1
-        setDrawableAlpha(bg.background, bg, target)
+        backgroundParts(bg).forEach { setDrawableAlpha(it.background, it, target) }
         // Glance などは背景を、背景のビューいっぱいの画像として子に持つ
         if (bg is android.view.ViewGroup) {
             for (i in 0 until bg.childCount) {
                 val child = bg.getChildAt(i)
-                if (child is android.widget.ImageView && child.width >= bg.width - 1 && child.height >= bg.height - 1) {
-                    val original = child.getTag(TAG_ORIGINAL_ALPHA) as? Int ?: child.imageAlpha.also { child.setTag(TAG_ORIGINAL_ALPHA, it) }
-                    child.imageAlpha = if (target < 0) original else original * target / 255
-                }
+                if (child !is android.widget.ImageView) continue
+                // 写真（Bitmap）は中身なので薄めない。前に薄めていたら元に戻す（Google フォトのウィジェットが半透明になった。マスター指摘 2026-12-19）
+                val eligible = child.width >= bg.width - 1 && child.height >= bg.height - 1 && child.drawable !is android.graphics.drawable.BitmapDrawable
+                val original = child.getTag(TAG_ORIGINAL_ALPHA) as? Int
+                    ?: if (eligible) child.imageAlpha.also { child.setTag(TAG_ORIGINAL_ALPHA, it) } else continue
+                child.imageAlpha = if (target < 0 || !eligible) original else original * target / 255
             }
         }
         reportBackgroundBounds()
@@ -356,6 +389,8 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         /** 背景を探す深さと、背景とみなす覆い方（ウィジェットの幅・高さに対する割合）。 */
         private const val BACKGROUND_SEARCH_DEPTH = 3
         private const val COVER_FRACTION = 0.9f
+        /** 分けて持つ背景が、背景のビューの面積のこの割合以上を敷き詰めていれば背景とみなす。 */
+        private const val TILE_FRACTION = 0.9f
 
         /** 背景の不透明度の既定（50%）。 */
         private const val DEFAULT_TRANSLUCENT_ALPHA = 128
