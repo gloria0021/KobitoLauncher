@@ -1,10 +1,68 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- ランチャーのアイコン（Hugeicons Stroke Rounded: GridViewIcon, MIT）。108 の中央 48 に置く -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="30" android:translateY="30" android:scaleX="2" android:scaleY="2">
-        <path android:pathData="M3.88884 9.66294C4.39329 10 5.09552 10 6.49998 10C7.90445 10 8.60668 10 9.11113 9.66294C9.32951 9.51702 9.51701 9.32952 9.66292 9.11114C9.99998 8.60669 9.99998 7.90446 9.99998 6.5C9.99998 5.09554 9.99998 4.39331 9.66292 3.88886C9.51701 3.67048 9.32951 3.48298 9.11113 3.33706C8.60668 3 7.90445 3 6.49998 3C5.09552 3 4.39329 3 3.88884 3.33706C3.67046 3.48298 3.48296 3.67048 3.33705 3.88886C2.99998 4.39331 2.99998 5.09554 2.99998 6.5C2.99998 7.90446 2.99998 8.60669 3.33705 9.11114C3.48296 9.32952 3.67046 9.51702 3.88884 9.66294Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" />
-        <path android:pathData="M14.8888 9.66294C15.3933 10 16.0955 10 17.5 10C18.9044 10 19.6067 10 20.1111 9.66294C20.3295 9.51702 20.517 9.32952 20.6629 9.11114C21 8.60669 21 7.90446 21 6.5C21 5.09554 21 4.39331 20.6629 3.88886C20.517 3.67048 20.3295 3.48298 20.1111 3.33706C19.6067 3 18.9044 3 17.5 3C16.0955 3 15.3933 3 14.8888 3.33706C14.6705 3.48298 14.483 3.67048 14.337 3.88886C14 4.39331 14 5.09554 14 6.5C14 7.90446 14 8.60669 14.337 9.11114C14.483 9.32952 14.6705 9.51702 14.8888 9.66294Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" />
-        <path android:pathData="M3.88884 20.6629C4.39329 21 5.09552 21 6.49998 21C7.90445 21 8.60668 21 9.11113 20.6629C9.32951 20.517 9.51701 20.3295 9.66292 20.1111C9.99998 19.6067 9.99998 18.9045 9.99998 17.5C9.99998 16.0955 9.99998 15.3933 9.66292 14.8889C9.51701 14.6705 9.32951 14.483 9.11113 14.3371C8.60668 14 7.90445 14 6.49998 14C5.09552 14 4.39329 14 3.88884 14.3371C3.67046 14.483 3.48296 14.6705 3.33705 14.8889C2.99998 15.3933 2.99998 16.0955 2.99998 17.5C2.99998 18.9045 2.99998 19.6067 3.33705 20.1111C3.48296 20.3295 3.67046 20.517 3.88884 20.6629Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" />
-        <path android:pathData="M14.8888 20.6629C15.3933 21 16.0955 21 17.5 21C18.9044 21 19.6067 21 20.1111 20.6629C20.3295 20.517 20.517 20.3295 20.6629 20.1111C21 19.6067 21 18.9045 21 17.5C21 16.0955 21 15.3933 20.6629 14.8889C20.517 14.6705 20.3295 14.483 20.1111 14.3371C19.6067 14 18.9044 14 17.5 14C16.0955 14 15.3933 14 14.8888 14.3371C14.6705 14.483 14.483 14.6705 14.337 14.8889C14 15.3933 14 16.0955 14 17.5C14 18.9045 14 19.6067 14.337 20.1111C14.483 20.3295 14.6705 20.517 14.8888 20.6629Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="864" android:viewportHeight="864">
+    <group android:translateX="-445" android:translateY="-117">
+        <!-- ドックの周りの光 -->
+        <path android:pathData="M580,140 H1170 V750 H580 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="877" android:centerY="446" android:gradientRadius="289"
+                    android:startColor="#BAA19F35" android:centerColor="#508C8B32" android:endColor="#008C8B32" />
+            </aapt:attr>
+        </path>
+        <!-- 親子の帽子 -->
+        <path android:pathData="M702,431 C704,292 819,124 909,124 C990,124 999,205 953,207 C976,184 943,152 914,177 C880,204 903,258 923,303 Q950,357 953,431 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="815" android:startY="124" android:endX="872" android:endY="419"
+                    android:startColor="#879B40" android:centerColor="#A8B44F" android:endColor="#C9CF66" />
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#65F3EC90" android:pathData="M702,431 Q709,320 892,230 Q900,261 923,303 Q950,357 953,431 Z" />
+        <path android:fillColor="#A0A4AE43" android:pathData="M702,430 Q708,365 764,326 Q846,317 925,430 Z" />
+        <path android:pathData="M862,431 Q876,355 923,303 C948,277 980,259 1007,259 C1054,259 1065,306 1036,312 C1050,290 1018,279 1003,301 C979,338 1034,374 1041,431 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="976" android:startY="260" android:endX="930" android:endY="422"
+                    android:startColor="#E5B95C" android:centerColor="#F1CE71" android:endColor="#FFE79B" />
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#BFC055" android:pathData="M862,431 Q876,355 923,303 Q950,357 953,431 Z" />
+        <path android:pathData="M685,290 H980 V585 H685 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="832" android:centerY="437" android:gradientRadius="144"
+                    android:startColor="#FFFFF1" android:centerColor="#B0FFF58B" android:endColor="#00FFF58B" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M850,320 H1070 V550 H850 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="961" android:centerY="431" android:gradientRadius="104"
+                    android:startColor="#FFFFF6" android:centerColor="#AAFEF199" android:endColor="#00FEF199" />
+            </aapt:attr>
+        </path>
+        <!-- ドックの下端に沿って光を横に伸ばす -->
+        <group>
+            <clip-path android:pathData="M739,411 H1015 a46.5,46.5 0 0,1 0,93 H739 a46.5,46.5 0 0,1 0,-93 Z" />
+            <path android:pathData="M690,411 H1064 V504 H690 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:startX="877" android:startY="411" android:endX="877" android:endY="504">
+                        <item android:offset="0" android:color="#E1E899" />
+                        <item android:offset="0.06" android:color="#606B26" />
+                        <item android:offset="0.36" android:color="#384118" />
+                        <item android:offset="0.7" android:color="#788334" />
+                        <item android:offset="0.94" android:color="#D9E36D" />
+                        <item android:offset="1" android:color="#FFFFF0" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <group android:pivotY="502" android:scaleY="0.35">
+                <path android:pathData="M750,340 H1090 V520 H750 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:type="radial" android:centerX="925" android:centerY="502" android:gradientRadius="154"
+                            android:startColor="#FFFFFF" android:centerColor="#C6FFF598" android:endColor="#00FFE888" />
+                    </aapt:attr>
+                </path>
+            </group>
+        </group>
+        <path android:fillColor="#FFFFF7" android:pathData="M784,429 h22 q13,0 13,13 v22 q0,13 -13,13 h-22 q-13,0 -13,-13 v-22 q0,-13 13,-13 Z
+                M866,429 h22 q13,0 13,13 v22 q0,13 -13,13 h-22 q-13,0 -13,-13 v-22 q0,-13 13,-13 Z
+                M948,429 h22 q13,0 13,13 v22 q0,13 -13,13 h-22 q-13,0 -13,-13 v-22 q0,-13 13,-13 Z" />
     </group>
 </vector>
