@@ -49,6 +49,8 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     private var animationsRemoved by mutableStateOf(false)
     private var isDefaultHome by mutableStateOf(true)
     private var resumed = false
+    /** 見えている間（onStart〜onStop）。ホームのジェスチャーは onPause の後に届くので、resumed では判定できない。 */
+    private var started = false
     private var restoring = false
 
     /** ウィジェットを置く途中の状態（許可・設定画面から戻るまで）。 */
@@ -96,6 +98,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
 
     override fun onStart() {
         super.onStart()
+        started = true
         viewModel.setVisible(true)
         launcherApp.widgets.startListening()
         launcherApp.wallpaper.refresh()
@@ -162,6 +165,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     }
 
     override fun onStop() {
+        started = false
         viewModel.setVisible(false)
         launcherApp.widgets.stopListening()
         super.onStop()
@@ -171,7 +175,10 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         super.onNewIntent(intent)
         // ホームにいるときのホームボタン（AGENTS.md 2.8、contracts/ui.md）
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
-            if (resumed || hasWindowFocus()) homePressed.tryEmit(Unit)
+            // ホームの画面が見えている間に届いたら「ホームにいるときのホーム」。ジェスチャーでは onPause の後に届き、
+            // 検索欄に入力中（キーボードが出ている）だとフォーカスも外れていて、アプリ一覧が閉じなかった（マスター指摘 2026-12-20）。
+            // 別のアプリから戻ってきたときは、ランチャーは止まっている（onStop の後）ので、ここには入らない
+            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit)
         }
     }
 
