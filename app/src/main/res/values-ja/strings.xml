@@ -50,8 +50,6 @@
     <string name="menu_settings">ランチャーの設定</string>
     <!-- ホームの長押しのタイル（短い名前。読み上げは長い名前） -->
     <string name="menu_style_short">スタイル</string>
-    <string name="menu_swipe">スワイプ</string>
-    <string name="swipe_title">スワイプ設定</string>
     <string name="swipe_search">アプリを検索</string>
     <string name="swipe_from">%1$s から上へスワイプ</string>
     <string name="swipe_opens">で開く</string>
@@ -229,4 +227,16 @@
     <string name="bubble_vanished">このアプリはバブルで開けません（アプリが自分の画面で開き直すため）</string>
     <string name="bubble_settings">設定を開く</string>
     <string name="bubble_failed">バブルを開けませんでした</string>
+    <string name="menu_app_settings">アプリ設定</string>
+    <string name="app_settings_rename">名前を変更</string>
+    <string name="app_settings_reset_name">元の名前「%1$s」に戻す</string>
+    <string name="app_settings_swipe">スワイプで開く</string>
+    <string name="app_settings_swipe_target">%1$sを開く</string>
+    <string name="app_settings_swipe_none">今はアプリ一覧を開く</string>
+    <string name="app_settings_swipe_unset">なし</string>
+    <string name="app_settings_show">アプリ一覧に表示</string>
+    <string name="app_settings_show_on">オフにするとアプリ一覧とホームから外れる</string>
+    <string name="app_settings_show_off">隠し中。名前の頭を打てば検索には出る</string>
+    <string name="app_settings_info_summary">通知・権限・ストレージ</string>
+    <string name="app_settings_back">戻る</string>
 </resources>

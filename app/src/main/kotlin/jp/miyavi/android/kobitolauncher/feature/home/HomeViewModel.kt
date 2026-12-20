@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
+import jp.miyavi.android.kobitolauncher.core.apps.AppLabels
 import jp.miyavi.android.kobitolauncher.core.badges.BadgeRepository
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
@@ -123,9 +124,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /** アプリの索引と一覧。アプリか非表示が変わったときだけ、画面の処理の外で作る（通知の件数の変化では作り直さない）。 */
     private class AppIndex(val byComponent: Map<String, AppEntry>, val drawer: List<AppEntry>, val all: List<AppEntry>, val hidden: Set<String>, val loaded: Boolean)
 
-    private val appsFlow = combine(app.apps.apps, store.hidden) { apps, hidden ->
+    private val appsFlow = combine(
+        app.apps.apps,
+        store.hidden,
+        store.settings.map { it.appLabels }.distinctUntilChanged(),
+    ) { apps, hidden, labels ->
         val hiddenKeys = hidden.map { componentKey(it.packageName, it.className) }.toSet()
-        val list = apps.orEmpty()
+        // ランチャーで変えた名前はここで 1 回だけ当てる（ホーム・フォルダ・一覧・検索が同じ名前になる）
+        val list = AppLabels.apply(apps.orEmpty(), labels)
         AppIndex(list.associateBy { it.componentKey() }, list.filterNot { it.componentKey() in hiddenKeys }, list, hiddenKeys, apps != null)
     }.flowOn(Dispatchers.Default)
 
@@ -169,6 +175,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun setSwipeApp(source: AppKey, target: AppKey?) = updateSettings { s ->
         val key = componentKey(source.packageName, source.className)
         s.copy(swipeApps = if (target == null) s.swipeApps - key else s.swipeApps + (key to target))
+    }
+
+    /** ランチャーの中でのアプリの名前。空・元の名前と同じなら上書きを外す。 */
+    fun renameApp(entry: AppEntry, name: String) = updateSettings { s ->
+        val key = entry.componentKey()
+        val next = name.trim().take(LauncherSettings.APP_LABEL_MAX)
+        s.copy(appLabels = if (next.isEmpty() || next == entry.originalLabel) s.appLabels - key else s.appLabels + (key to next))
+    }
+
+    /** アプリ一覧に出すか。隠すとホーム・ドック・フォルダからも外れる（[hide]）。戻してもホームには置き直さない。 */
+    fun setShown(key: AppKey, shown: Boolean) {
+        if (!shown) hide(key)
+        else viewModelScope.launch { store.updateHidden { set -> set.filterNot { it.packageName == key.packageName && it.className == key.className }.toSet() } }
     }
 
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {

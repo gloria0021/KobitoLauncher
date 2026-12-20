@@ -242,19 +242,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val drawer = remember { DrawerController(scope, { hapticsRef.value }, { removed }) }
     var menu by remember { mutableStateOf<MenuRequest?>(null) }
     var bubble by remember { mutableStateOf<AppEntry?>(null) }
-    // スワイプ設定を開いているアプリ
-    var swipeSetting by remember { mutableStateOf<AppEntry?>(null) }
-    swipeSetting?.let { src ->
-        SwipeAppPicker(
-            source = src,
-            current = state.settings.swipeApps[componentKey(src.component.packageName, src.component.className)],
-            apps = state.drawerApps,
-            spec = rememberIconSpec(settings.iconShape, IconStyle.Normal),
-            // 選んでも閉じない（図が変わるのを見せる。閉じるのは外を押す・戻る）
-            onPick = { target -> viewModel.setSwipeApp(src.key, target) },
-            onDismiss = { swipeSetting = null },
-        )
-    }
+    // アプリ設定を開いているアプリ（シートはガラスの環境の中、ウィジェットの一覧の隣に置く）
+    var appSettings by remember { mutableStateOf<AppEntry?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val resources = androidx.compose.ui.platform.LocalResources.current
     // 依頼ごとに分ける（結果を待つ間に別のアプリを頼むと、前の依頼の終わりで次の依頼が消えていた。コードレビュー 2026-12-18）
@@ -596,7 +585,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker) return@awaitEachGesture
+                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null) return@awaitEachGesture
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
@@ -911,7 +900,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onResize = { item -> dismissMenu(); resizing = item.id },
                     onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pager.currentPage) },
                     onFolderRename = { id, name -> viewModel.renameFolder(id, name) },
-                    onSwipeSetting = { swipeSetting = it },
+                    onAppSettings = { appSettings = it },
                     onFolderSize = { id, large -> viewModel.setFolderLarge(id, large) },
                     onShortcutDrag = { info, bounds, pointer ->
                         val item = ShortcutItem(layoutRef.value.nextId, info.`package`, info.id, 0L)
@@ -935,6 +924,26 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     },
                     onDismiss = { showPicker = false },
                 )
+            }
+
+            // アプリ設定のシート（マスター選択 2026-12-20、案 A）。名前を変えても隠しても同じアプリを指し続けるよう、毎回今の索引から引く
+            appSettings?.let { opened ->
+                val live = state.appsByComponent[opened.componentKey()] ?: opened
+                key(opened.componentKey()) {
+                    AppSettingsSheet(
+                        entry = live,
+                        shown = live.componentKey() !in state.hidden,
+                        swipeTarget = state.settings.swipeApps[live.componentKey()],
+                        swipeApps = state.drawerApps,
+                        spec = rememberIconSpec(settings.iconShape, IconStyle.Normal),
+                        onRename = { viewModel.renameApp(live, it) },
+                        // 選んでも閉じない（図が変わるのを見せる。戻るのは「戻る」か左上の矢印）
+                        onSwipe = { target -> viewModel.setSwipeApp(live.key, target) },
+                        onShown = { viewModel.setShown(live.key, it) },
+                        onAppInfo = { bounds -> actions.openAppInfo(live, bounds) },
+                        onDismiss = { appSettings = null },
+                    )
+                }
             }
 
             // 持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）。アプリ一覧からは隠す・アプリ情報・アンインストール、
@@ -1278,7 +1287,7 @@ private fun MenuOverlay(
     onShortcutDrag: (android.content.pm.ShortcutInfo, Rect, Offset) -> Unit,
     onShortcutAdd: (android.content.pm.ShortcutInfo) -> Unit,
     onFolderRename: (Long, String) -> Unit,
-    onSwipeSetting: (AppEntry) -> Unit,
+    onAppSettings: (AppEntry) -> Unit,
     onFolderSize: (Long, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1313,18 +1322,15 @@ private fun MenuOverlay(
             val shortcuts by produceState(emptyList<android.content.pm.ShortcutInfo>(), entry) {
                 if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
             }
-            // アプリの長押し: 面の行はアプリ情報だけ。バブルとランチャーの設定は、メニューの一番下（ショートカットの下）に左から並ぶ丸いボタン（マスター指定 2026-12-18）。
-            // ホームから外すのは上端の × へドラッグ、隠すのはアプリ一覧の置き場から、壁紙はホームの何も無い所の長押しから
-            // アプリの長押し（マスター指定 2026-12-18）: 上の面にスワイプ設定とアプリ情報、真ん中にショートカット、下にバブル
-            val list = buildList {
-                if (entry != null) {
-                    add(MenuAction(R.drawable.ic_huge_touch, stringResource(R.string.menu_swipe)) { onDismiss(); onSwipeSetting(entry) })
-                    add(MenuAction(R.drawable.ic_huge_app_info, stringResource(R.string.menu_app_info)) { onDismiss(); actions.openAppInfo(entry, request.anchor) })
-                }
-            }
+            // アプリの長押し（マスター指定 2026-12-20）: 真ん中にショートカット、一番下にバブルと「アプリ設定」のピル（バブルの右）。
+            // スワイプ・名前・表示・アプリ情報はアプリ設定のシートにまとめる。ホームから外すのは上端の × へドラッグ
+            val list = emptyList<MenuAction>()
             val quick = buildList {
                 if (entry != null && entry.user == android.os.Process.myUserHandle() && entry.component.packageName != context.packageName) {
                     add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_bubble)) { onDismiss(); onBubble(entry) })
+                }
+                if (entry != null) {
+                    add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_app_settings)) { onDismiss(); onAppSettings(entry) })
                 }
             }
             GlassMenu(
@@ -1332,7 +1338,6 @@ private fun MenuOverlay(
                 visible = visible,
                 onDismiss = onDismiss,
                 actions = list,
-                actionsInRow = true,
                 quickActions = quick,
                 shortcuts = shortcuts,
                 shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.kobitolauncher.core.model.IconShape.Circle, themed = false, glass = false),

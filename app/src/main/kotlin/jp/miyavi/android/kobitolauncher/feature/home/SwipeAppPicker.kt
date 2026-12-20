@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
@@ -60,18 +59,19 @@ import jp.miyavi.android.kobitolauncher.core.search.SearchMatcher
 import jp.miyavi.android.kobitolauncher.feature.drawer.SearchField
 
 /**
- * スワイプ設定（マスター指定 2026-12-18）: [source] のアイコンを上へスワイプしたときに開くアプリを選ぶ。
+ * スワイプの選択（マスター指定 2026-12-18。2026-12-20 からアプリ設定のシートの中のページ）: [source] のアイコンを上へスワイプしたときに開くアプリを選ぶ。
  * 一番上に今の割り当てを図で見せる（上に開くアプリ、矢印、下に元のアプリ。上へスワイプするという動きそのもの）。
- * その下に検索欄と一覧。選んでいるアプリは丸い面とチェックで示す（色と形の両方）。選ぶとその場で図が変わり、そのまま閉じない。
+ * その下に検索欄と一覧。選んでいるアプリは丸い面とチェックで示す（色と形の両方）。選ぶとその場で図が変わり、ページは戻らない。
  */
 @Composable
-fun SwipeAppPicker(
+fun SwipePickerPage(
     source: AppEntry,
     current: AppKey?,
     apps: List<AppEntry>,
     spec: IconSpec,
     onPick: (AppKey?) -> Unit,
-    onDismiss: () -> Unit,
+    listMaxHeight: Dp,
+    under: androidx.compose.ui.graphics.Color? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selected by remember(current) { mutableStateOf(current) }
@@ -80,7 +80,6 @@ fun SwipeAppPicker(
     val list = remember(apps, q, source) {
         apps.filter { it.key != source.key && (q.isEmpty() || it.searchKey.contains(q)) }
     }
-    val plain = remember(spec) { spec.copy(glass = false, themed = false) }
     val target = selected?.let { key -> apps.firstOrNull { it.key == key } }
     val toggle = withToggleHaptics { }
     fun choose(key: AppKey?) {
@@ -89,29 +88,20 @@ fun SwipeAppPicker(
         selected = key
         onPick(key)
     }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(SHEET_CORNER), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.padding(vertical = Spacing.l)) {
-                Text(
-                    stringResource(R.string.swipe_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(horizontal = Spacing.xl),
-                )
-                Spacer(Modifier.height(Spacing.m))
-                Hero(source, target, plain, onClear = { choose(null) })
-                SearchField(
-                    query = query,
-                    onQuery = { query = it },
-                    focus = focus,
-                    onSubmit = { list.firstOrNull()?.let { choose(it.key) } },
-                    hint = stringResource(R.string.swipe_search),
-                    modifier = Modifier.padding(horizontal = Spacing.l, vertical = Spacing.m),
-                )
-                LazyColumn(Modifier.heightIn(max = PICKER_LIST_MAX)) {
-                    items(list, key = { it.key.toString() }) { app ->
-                        PickerRow(app, plain, selected = app.key == selected) { choose(app.key) }
-                    }
-                }
+    Column {
+        Hero(source, target, spec, onClear = { choose(null) })
+        SearchField(
+            query = query,
+            onQuery = { query = it },
+            focus = focus,
+            onSubmit = { list.firstOrNull()?.let { choose(it.key) } },
+            hint = stringResource(R.string.swipe_search),
+            modifier = Modifier.padding(horizontal = Spacing.l, vertical = Spacing.m),
+            under = under,
+        )
+        LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
+            items(list, key = { it.key.toString() }) { app ->
+                PickerRow(app, spec, selected = app.key == selected) { choose(app.key) }
             }
         }
     }
@@ -226,7 +216,6 @@ private fun PickerRow(app: AppEntry, spec: IconSpec, selected: Boolean, onClick:
     }
 }
 
-private val SHEET_CORNER = 32.dp
 private val HERO_CORNER = 28.dp
 private val HERO_ICON = 52.dp
 private val SOURCE_ICON = 40.dp
@@ -235,4 +224,3 @@ private val EMPTY_BORDER = 1.5.dp
 private val PICKER_ICON = 40.dp
 private val ROW_HEIGHT = 56.dp
 private val ROW_CORNER = 16.dp
-private val PICKER_LIST_MAX = 360.dp

@@ -52,8 +52,6 @@
     <string name="menu_settings">Launcher settings</string>
     <!-- Short tile labels on the home long-press menu (screen readers use the long names) -->
     <string name="menu_style_short">Style</string>
-    <string name="menu_swipe">Swipe</string>
-    <string name="swipe_title">Swipe settings</string>
     <string name="swipe_search">Search apps</string>
     <string name="swipe_from">Swipe up on %1$s</string>
     <string name="swipe_opens">opens</string>
@@ -234,4 +232,16 @@
     <string name="bubble_vanished">This app can’t open as a bubble (it reopens in its own window)</string>
     <string name="bubble_settings">Open settings</string>
     <string name="bubble_failed">Couldn’t open the bubble</string>
+    <string name="menu_app_settings">App settings</string>
+    <string name="app_settings_rename">Rename</string>
+    <string name="app_settings_reset_name">Restore “%1$s”</string>
+    <string name="app_settings_swipe">Swipe up to open</string>
+    <string name="app_settings_swipe_target">Opens %1$s</string>
+    <string name="app_settings_swipe_none">Opens All apps for now</string>
+    <string name="app_settings_swipe_unset">None</string>
+    <string name="app_settings_show">Show in All apps</string>
+    <string name="app_settings_show_on">Turn off to remove it from All apps and Home</string>
+    <string name="app_settings_show_off">Hidden. It still appears in search when you type the start of its name</string>
+    <string name="app_settings_info_summary">Notifications, permissions, storage</string>
+    <string name="app_settings_back">Back</string>
 </resources>

@@ -204,6 +204,11 @@ data class LauncherSettings(
      * 割り当てたアイコンは、上へのスワイプでアプリ一覧ではなくそのアプリを開く。
      */
     val swipeApps: Map<String, AppKey> = emptyMap(),
+    /**
+     * アプリの名前の上書き（キーは「パッケージ名/クラス名」。マスター指定 2026-12-20）。ランチャーの中だけで変わり、
+     * ホーム・ドック・フォルダ・アプリ一覧・検索の全部に効く。元の名前でも検索できる（[jp.miyavi.android.kobitolauncher.core.apps.AppLabels]）。
+     */
+    val appLabels: Map<String, String> = emptyMap(),
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {
@@ -227,6 +232,8 @@ data class LauncherSettings(
         const val DEFAULT_BLUR_KIND_STRENGTH = 5
         val WALLPAPER_DIM = 0..60
         val WALLPAPER_BLUR = 0..10
+        /** アプリの名前の上書きの長さの上限。 */
+        const val APP_LABEL_MAX = 40
     }
 
     /** 範囲の外の値（古いバックアップなど）を丸める。 */
@@ -257,6 +264,7 @@ data class LauncherSettings(
         drawerSurface = drawerSurface.sanitized(allowNone = false),
         wallpaperDim = wallpaperDim.coerceIn(WALLPAPER_DIM),
         wallpaperBlur = wallpaperBlur.coerceIn(WALLPAPER_BLUR),
+        appLabels = appLabels.mapValues { it.value.trim().take(APP_LABEL_MAX) }.filterValues { it.isNotEmpty() },
     )
 }
 

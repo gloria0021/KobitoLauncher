@@ -588,7 +588,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                     SettingsPage.HiddenApps -> {
                         item { Note(stringResource(R.string.hidden_grid_summary)) }
-                        val all = apps.orEmpty()
+                        // ランチャーで変えた名前で並べる（ホームと同じ名前）
+                        val all = jp.miyavi.android.kobitolauncher.core.apps.AppLabels.apply(apps.orEmpty(), s.appLabels)
                         val hiddenNames = hidden.map { it.packageName to it.className }.toSet()
                         items(all.chunked(HIDDEN_GRID_COLUMNS), key = { row -> "hidden:" + row.first().componentKeyString() }) { row ->
                             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.m), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {

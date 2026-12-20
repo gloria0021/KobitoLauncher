@@ -38,7 +38,11 @@ data class AppEntry(
     /** スクロールバーの頭の文字。 */
     val indexLetter: String,
     val versionStamp: Long,
-)
+    /** アプリの元の名前（[label] はランチャーで変えた名前のことがある。[AppLabels]）。 */
+    val originalLabel: String = label,
+) {
+    val renamed: Boolean get() = label != originalLabel
+}
 
 /**
  * LauncherApps から一覧を作り、追加・削除・変更を Callback で受けて作り直す（research R4）。

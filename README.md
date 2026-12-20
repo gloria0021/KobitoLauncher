@@ -40,7 +40,7 @@ Long-press for widgets, wallpaper and style. Open an app in a bubble, or swipe u
 
 <p>
   <img src="docs/media/home-menu.jpg" width="220" alt="Home screen long-press menu">
-  <img src="docs/media/app-menu.jpg" width="220" alt="App long-press menu with shortcuts, swipe settings and bubble">
+  <img src="docs/media/app-menu.jpg" width="220" alt="App long-press menu with shortcuts, bubble and app settings">
   <img src="docs/media/search.jpg" width="220" alt="Searching apps">
 </p>
 

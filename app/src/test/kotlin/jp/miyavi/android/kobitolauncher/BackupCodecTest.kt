@@ -77,6 +77,13 @@ class BackupCodecTest {
         assertEquals(settings.swipeApps, result.settings.swipeApps)
     }
 
+    @Test fun keepsAppLabels() {
+        val settings = LauncherSettings(appLabels = mapOf("a/a.Main" to "ブラウザ"))
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), settings, 1)
+        val result = BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok
+        assertEquals(settings.appLabels, result.settings.appLabels)
+    }
+
     @Test fun rejectsDuplicateIdsBadSpansAndDockWidgets() {
         fun text(layout: HomeLayout) = BackupCodec.encode(layout, emptySet(), LauncherSettings(), 1)
         val dup = HomeLayout(pages = listOf(Page(1, listOf(app(1, "a", 0), app(1, "b", 1)))))

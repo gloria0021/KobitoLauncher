@@ -40,7 +40,7 @@ KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と
 
 <p>
   <img src="docs/media/home-menu.jpg" width="220" alt="ホームの長押しのメニュー">
-  <img src="docs/media/app-menu.jpg" width="220" alt="ショートカット・スワイプ設定・バブルのあるアプリの長押しのメニュー">
+  <img src="docs/media/app-menu.jpg" width="220" alt="ショートカット・バブル・アプリ設定のあるアプリの長押しのメニュー">
   <img src="docs/media/search.jpg" width="220" alt="アプリの検索">
 </p>
 
