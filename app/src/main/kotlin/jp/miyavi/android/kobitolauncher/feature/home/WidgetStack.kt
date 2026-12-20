@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -77,10 +78,11 @@ import kotlin.math.sign
 
 /** 置いたスタックの場所（ホームの上下のスワイプを、スタックの上ではスタックに渡す）。メインスレッドだけで触る。 */
 object WidgetStacks {
-    private val areas = mutableMapOf<Long, Rect>()
-    fun contains(p: Offset): Boolean = areas.values.any { it.contains(p) }
-    fun area(id: Long): Rect? = areas[id]
-    internal fun put(id: Long, r: Rect) { areas[id] = r }
+    // 座標系を持ち、使うときに測る（ホームの拡大率が変わっても古い矩形を返さない）
+    private val areas = mutableMapOf<Long, LayoutCoordinates>()
+    fun contains(p: Offset): Boolean = areas.keys.any { area(it)?.contains(p) == true }
+    fun area(id: Long): Rect? = areas[id]?.takeIf { it.isAttached }?.boundsInRoot()
+    internal fun put(id: Long, c: LayoutCoordinates) { areas[id] = c }
     internal fun remove(id: Long) { areas.remove(id) }
 }
 
@@ -126,7 +128,7 @@ fun WidgetStack(
     val haptics = LocalLauncherHaptics.current
     val removed = rememberAnimationsRemoved()
     val motion = MaterialTheme.motionScheme
-    val boundsRef = remember { arrayOf(Rect.Zero) }
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var onScreen by remember { mutableStateOf(true) }
 
     var lastDetent by remember(item.id) { mutableIntStateOf(saved) }
@@ -180,9 +182,9 @@ fun WidgetStack(
         Modifier
             .fillMaxSize()
             .onGloballyPositioned {
-                boundsRef[0] = it.boundsInRoot()
-                onScreen = !boundsRef[0].isEmpty
-                if (n > 1) WidgetStacks.put(item.id, boundsRef[0]) else WidgetStacks.remove(item.id)
+                coordsRef[0] = it
+                onScreen = !it.boundsInRoot().isEmpty
+                if (n > 1) WidgetStacks.put(item.id, it) else WidgetStacks.remove(item.id)
             }
             .semantics {
                 if (n > 1) customActions = listOf(
@@ -228,7 +230,7 @@ fun WidgetStack(
                             return@awaitEachGesture
                         }
                         if (abs(total.y) > slop) {
-                            val root = boundsRef[0].topLeft + down.position
+                            val root = coordsRef[0]?.takeIf { it.isAttached }?.localToRoot(down.position) ?: down.position
                             if (!caught && LauncherAppWidgetHostView.anyScrollsAt(root.x, root.y, if (total.y < 0f) 1 else -1)) return@awaitEachGesture
                             change.consume()
                             break
