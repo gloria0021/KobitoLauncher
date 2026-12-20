@@ -19,6 +19,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -74,10 +76,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import jp.miyavi.android.kobitolauncher.BuildConfig
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -158,6 +165,7 @@ import androidx.compose.animation.core.Animatable
 import jp.miyavi.android.kobitolauncher.core.designsystem.WIDGET_LAUNCH_WINDOW_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_SETTLE_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_WIDGET_PULL
+import jp.miyavi.android.kobitolauncher.core.designsystem.STACK_TARGET_SCALE
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_WIDGET_SCALE
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_DEPTH_FADE
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_DEPTH_SCALE
@@ -201,7 +209,8 @@ private sealed interface MenuRequest {
     val anchor: Rect
     data class Item(val item: HomeItem, val entry: AppEntry?, val origin: DragOrigin, override val anchor: Rect) : MenuRequest
     data class Home(override val anchor: Rect) : MenuRequest
-    data class Widget(val item: WidgetItem, override val anchor: Rect) : MenuRequest
+    /** [member] はスタックの中で見えていたウィジェット（スタックでなければ [item]）。 */
+    data class Widget(val item: WidgetItem, override val anchor: Rect, val member: WidgetItem = item) : MenuRequest
 }
 
 private data class OpenFolder(val id: Long, val origin: Rect, val open: Boolean)
@@ -218,7 +227,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val haptics = LocalLauncherHaptics.current
     val hapticsRef = rememberUpdatedState(haptics)
     val scope = rememberCoroutineScope()
-    val removed = rememberAnimationsRemoved()
+    val removed by rememberUpdatedState(rememberAnimationsRemoved())
     val motion = MaterialTheme.motionScheme
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -256,6 +265,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     }
     var folder by remember { mutableStateOf<OpenFolder?>(null) }
     var resizing by remember { mutableStateOf<Long?>(null) }
+    /** 編集しているスタックの中のウィジェットの ID と、広がり始める場所（並べ替えで先頭の ID が変わっても追えるように中の ID で持つ）。 */
+    var stackEdit by remember { mutableStateOf<Pair<Set<Long>, Rect>?>(null) }
     var showPicker by remember { mutableStateOf(false) }
 
     val menuVisible = rememberMenuVisibility(menu) { menu = null }
@@ -280,7 +291,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 if (target == DropTarget.Action(DragAction.Remove)) {
                     // × の置き場: ホームから外す（ウィジェットは番号も返す。ピン留めのショートカットは外す）
                     viewModel.unpinIfShortcut(item)
-                    if (item is WidgetItem) context.launcherApp.widgets.deleteId(item.appWidgetId)
+                    if (item is WidgetItem) item.members.forEach { if (!it.unbound) context.launcherApp.widgets.deleteId(it.appWidgetId) }
                     optimistic = GridPlacement.trimEmptyPages(GridPlacement.removeItem(layoutRef.value, item.id))
                     viewModel.removeItem(item.id)
                     true
@@ -382,7 +393,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     WindowBehindBlur(
         base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         max = drawerBackdropRadius(settings.commonStrength),
-        enabled = windowBlur && wallpaperImage == null,
+        enabled = windowBlur && !state.powerSave && wallpaperImage == null,
         depth = { maxOf(drawer.progress.value, windowDepth.value()) },
     )
 
@@ -564,6 +575,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
+                .then(if (BuildConfig.BUILD_TYPE == "benchmarkRelease") Modifier.semantics { testTagsAsResourceId = true } else Modifier)
                 .onSizeChanged { drawer.heightPx = it.height.toFloat().coerceAtLeast(1f) }
                 // ドラッグ中の指: 子より先に見て、ページをまたいでも追い続ける
                 .pointerInput(drag) {
@@ -590,7 +602,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null) return@awaitEachGesture
+                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null) return@awaitEachGesture
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
@@ -616,7 +628,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             }
                             if (kotlin.math.abs(total.y) > slop) {
                                 val direction = if (total.y < 0f) 1 else -1
-                                if (jp.miyavi.android.kobitolauncher.core.widgets.LauncherAppWidgetHostView.anyScrollsAt(down.position.x, down.position.y, direction)) {
+                                // スタックの上の縦のスワイプはスタックの切り替え（マスター指定 2026-12-20）
+                                if (jp.miyavi.android.kobitolauncher.core.widgets.LauncherAppWidgetHostView.anyScrollsAt(down.position.x, down.position.y, direction) ||
+                                    WidgetStacks.contains(down.position)
+                                ) {
                                     return@awaitEachGesture
                                 }
                                 change.consume()
@@ -662,7 +677,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     revealKey = (state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id,
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
-                state.wallpaperDepth?.let { depth ->
+                state.wallpaperDepth?.takeIf { !state.powerSave && settings.commonStrength > 0 }?.let { depth ->
                     WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { drawer.progress.value })
                 }
             } else if (dim > 0f) {
@@ -736,7 +751,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     cellH = cellH,
                                     // 運んでいる間と、離してセルへ吸い込まれる間は、置いた側を隠す（一覧・メニューから来たものも。二重に見えない）
                                     // 開いているフォルダは、開いた面がそのフォルダ自身なので元の場所には出さない（分身に見えていた。マスター指摘 2026-12-19）
-                                    hidden = drag.item?.id == item.id || flight.itemId == item.id || folder?.id == item.id,
+                                    // ウィジェットは動かし始めるまで元の場所に見せたまま
+                                    hidden = (drag.item?.id == item.id && !(item is WidgetItem && drag.pending)) || flight.itemId == item.id || folder?.id == item.id ||
+                                        (item is WidgetItem && stackEdit?.first?.let { ids -> item.members.any { it.id in ids } } == true),
                                     mergeTarget = drag.mergeTargetId() == item.id,
                                     onTap = { bounds ->
                                         when (item) {
@@ -758,10 +775,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     lift = { liftOf(item.id) },
                                     onWidgetTap = { widgetTapId = item.id; widgetTapAt = SystemClock.uptimeMillis() },
                                     launching = { if (launchingWidget == item.id) launchDepth.value else 0f },
-                                    onWidgetLongPress = { bounds, pointer ->
+                                    onWidgetLongPress = { bounds, pointer, member ->
                                         haptics.grab()
                                         drag.start(item, DragOrigin.Page(index, item.cell), bounds, pointer) { dismissMenu() }
-                                        menu = MenuRequest.Widget(item as WidgetItem, bounds)
+                                        menu = MenuRequest.Widget(item as WidgetItem, bounds, member)
                                     },
                                 )
                             }
@@ -813,11 +830,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
-            if (drawerVisible && (if (wallpaperImage != null) !state.glassReal else !windowBlur)) {
+            if (drawerVisible && (state.powerSave || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = drawer.progress.value * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
-            Box(
+            if (drawerVisible || drawerOpen) Box(
                 Modifier
                     .fillMaxSize()
                     .offset { IntOffset(0, ((1f - drawer.progress.value) * drawer.heightPx).roundToInt()) }
@@ -887,6 +904,24 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 }
             }
 
+            // スタックを編集（その場で広がるカードの束）
+            stackEdit?.let { (ids, from) ->
+                val stack = layout.pages.asSequence().flatMap { it.items }.filterIsInstance<WidgetItem>()
+                    .firstOrNull { it.stack.isNotEmpty() && it.members.any { m -> m.id in ids } }
+                if (stack == null) {
+                    LaunchedEffect(ids) { stackEdit = null }
+                } else {
+                    StackEditor(
+                        stack = stack,
+                        from = from,
+                        onReorder = { viewModel.reorderStack(it) },
+                        onDelete = { viewModel.deleteStackMember(it) },
+                        onUnstack = { viewModel.unstackWidget(it.id) },
+                        onDismiss = { stackEdit = null },
+                    )
+                }
+            }
+
             // メニュー
             menu?.let { request ->
                 MenuOverlay(
@@ -902,6 +937,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onWidgets = { dismissMenu(); showPicker = true },
                     onPickWallpaper = { dismissMenu(); wallpaperPicker.pick() },
                     onWidgetSettings = { item -> dismissMenu(); actions.reconfigureWidget(item.appWidgetId) },
+                    onEditStack = { item, anchor ->
+                        dismissMenu()
+                        stackEdit = item.members.map { it.id }.toSet() to (WidgetStacks.area(item.id) ?: anchor)
+                    },
                     onResize = { item -> dismissMenu(); resizing = item.id },
                     onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pager.currentPage) },
                     onFolderRename = { id, name -> viewModel.renameFolder(id, name) },
@@ -999,7 +1038,7 @@ private fun HomeItemView(
     mergeTarget: Boolean,
     onTap: (Rect) -> Unit,
     onLongPress: (Rect, Offset) -> Unit,
-    onWidgetLongPress: (Rect, Offset) -> Unit = { _, _ -> },
+    onWidgetLongPress: (Rect, Offset, WidgetItem) -> Unit = { _, _, _ -> },
     onWidgetTap: () -> Unit = {},
     /** アプリを開くとき、このウィジェットが手前へ迫る割合（0〜1）。毎フレームの値なのでラムダ。 */
     launching: () -> Float = { 0f },
@@ -1033,7 +1072,7 @@ private fun HomeItemView(
                 vertical = ((cellH - block) / 2).coerceAtLeast(Spacing.xs),
             )
         }
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }) {
+        Box(Modifier.fillMaxSize().benchmarkTag("largeFolder").graphicsLayer { alpha = if (hidden) 0f else 1f }) {
             LargeFolder(
                 folder = item,
                 state = state,
@@ -1054,26 +1093,40 @@ private fun HomeItemView(
     }
     if (item is WidgetItem) {
         val screen = LocalWindowInfo.current.containerSize
+        val stackTarget = androidx.compose.animation.core.animateFloatAsState(
+            if (mergeTarget) STACK_TARGET_SCALE else 1f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "stackTarget",
+        )
         var widgetBounds by remember { mutableStateOf(Rect.Zero) }
         Box(
             Modifier
                 .fillMaxSize()
+                .benchmarkTag(if (item.stack.isEmpty()) "widget" else "stack")
                 .onGloballyPositioned { widgetBounds = it.boundsInRoot() }
                 .graphicsLayer {
                     alpha = if (hidden) 0f else 1f
+                    // 同じ大きさのウィジェットを重ねて待ったら、スタックの台として少し沈む（置ける所を形で見せる）
+                    val m = stackTarget.value
+                    scaleX = m
+                    scaleY = m
                     // 押したウィジェットは、ホームが奥へ下がる中で手前へ迫り、画面の真ん中へ寄る（アプリの画面へ変わっていく）
                     val l = launching()
                     if (l > 0f) {
                         val s = 1f + (LAUNCH_WIDGET_SCALE / LAUNCH_DEPTH_SCALE - 1f) * l
-                        scaleX = s
-                        scaleY = s
+                        scaleX = s * m
+                        scaleY = s * m
                         translationX = (screen.width / 2f - widgetBounds.center.x) * LAUNCH_WIDGET_PULL * l
                         translationY = (screen.height / 2f - widgetBounds.center.y) * LAUNCH_WIDGET_PULL * l
                     }
                 },
         ) {
-            WidgetFrame(item, cellW * item.span.w, cellH * item.span.h, translucent = state.settings.widgetTranslucent, opacityPercent = state.settings.widgetOpacity, onLongPress = onWidgetLongPress, onTap = onWidgetTap,
-                fontName = state.settings.fontFamily?.takeIf { state.settings.widgetCustomFont })
+            WidgetStack(
+                item, cellW * item.span.w, cellH * item.span.h,
+                translucent = state.settings.widgetTranslucent,
+                opacityPercent = state.settings.widgetOpacity,
+                fontName = state.settings.fontFamily?.takeIf { state.settings.widgetCustomFont },
+                onLongPress = { member, b, p -> onWidgetLongPress(b, p, member) },
+                onTap = onWidgetTap,
+            )
         }
         return
     }
@@ -1132,6 +1185,7 @@ private fun HomeItemView(
                 alpha = if (hidden) 0f else 1f
                 translationY = -lift() * SWIPE_BOUNCE_HEIGHT.toPx()
             }
+            .benchmarkTag(if (item is FolderItem) "folder" else "app")
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .pointerInput(item.id) {
                 detectTapGestures(
@@ -1247,6 +1301,12 @@ private fun DefaultHomeBanner(onClick: () -> Unit) {
 /** ドラッグ中の項目。位置と大きさは graphicsLayer / offset のラムダで読む（AGENTS.md 2.8）。 */
 @Composable
 private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag: DragController) {
+    // ウィジェットの絵は長押しの間に作っておく（動かし始めた瞬間に運べるように。元のページが画面から外れても残る）
+    val snapshot by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item.id) {
+        if (item is WidgetItem) value = WidgetSnapshots[item.id]?.let { runCatching { it.toImageBitmap() }.getOrNull() }
+    }
+    // ウィジェットは長押しの間（メニューが出ている間）は浮かせない
+    if (item is WidgetItem && drag.pending) return
     val density = LocalDensity.current
     val w = with(density) { drag.visualSize.width.toDp() }
     val h = with(density) { drag.visualSize.height.toDp() }
@@ -1258,7 +1318,13 @@ private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag
         contentAlignment = Alignment.Center,
     ) {
         if (item is WidgetItem) {
-            Box(Modifier.fillMaxSize().padding(Spacing.xs).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f), RoundedCornerShape(24.dp)))
+            // 置いてあったときの描画をそのまま運ぶ（同じウィジェットのビューは 2 つ作れないので、最後に描いた絵）。絵が無ければ板
+            val image = snapshot
+            if (image != null) {
+                Box(Modifier.fillMaxSize().drawBehind { val pad = Spacing.xs.toPx(); drawImage(image, topLeft = Offset(-pad, -pad)) })
+            } else {
+                Box(Modifier.fillMaxSize().padding(Spacing.xs).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f), RoundedCornerShape(24.dp)))
+            }
         } else {
             HomeItemView(
                 item = item,
@@ -1291,6 +1357,7 @@ private fun MenuOverlay(
     onWidgets: () -> Unit,
     onPickWallpaper: () -> Unit,
     onWidgetSettings: (WidgetItem) -> Unit,
+    onEditStack: (WidgetItem, Rect) -> Unit,
     onResize: (WidgetItem) -> Unit,
     onShortcutDrag: (android.content.pm.ShortcutInfo, Rect, Offset) -> Unit,
     onShortcutAdd: (android.content.pm.ShortcutInfo) -> Unit,
@@ -1376,13 +1443,20 @@ private fun MenuOverlay(
         }
         is MenuRequest.Widget -> {
             // ウィジェット側の設定画面（configure を持つものだけ。Pixel のランチャーと同じくランチャーの長押しから開く）
-            val configurable = remember(request.item.appWidgetId) { context.launcherApp.widgets.info(request.item.appWidgetId)?.configure != null }
+            // 設定と「スタックから外す」は、スタックの中で見えていたウィジェットに
+            val configurable = remember(request.member.appWidgetId) { context.launcherApp.widgets.info(request.member.appWidgetId)?.configure != null }
             val list = buildList {
-                if (configurable) add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_widget_settings)) { onWidgetSettings(request.item) })
+                if (configurable) add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_widget_settings)) { onWidgetSettings(request.member) })
                 if (LayoutLock.allows(locked, LayoutLock.Action.Resize)) add(MenuAction(R.drawable.ic_huge_resize, stringResource(R.string.menu_resize)) { onResize(request.item) })
                 // 外すのは上端の × へドラッグ（アイコンと同じ。マスター指定 2026-12-18）
             }
-            GlassMenu(anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = list)
+            // スタックだけ、一番上にバブルと同じピルで「スタックを編集」（マスター指定 2026-12-20）
+            val quick = buildList {
+                if (request.item.stack.isNotEmpty() && LayoutLock.allows(locked, LayoutLock.Action.Move)) {
+                    add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_edit_stack)) { onEditStack(request.item, request.anchor) })
+                }
+            }
+            GlassMenu(anchor = request.anchor, visible = visible, onDismiss = onDismiss, actions = list, quickActions = quick, quickActionsOnTop = true)
         }
     }
 }
@@ -1409,14 +1483,23 @@ private fun ResizeFrame(
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onExit() } }) {
         val tl = geometry.cellTopLeft(cell)
+        // つまみは枠の縁の上（半分外へ出る。縁を触るので。マスター指摘 2026-12-20）。指を拾えるよう、全体をつまみの半分だけ外へ広げる
+        val reach = Dimens.minTouchTarget / 2 - Spacing.xxs
         Box(
             Modifier
-                .offset { IntOffset(tl.x.roundToInt(), tl.y.roundToInt()) }
-                .size(with(density) { (cw * span.w).toDp() }, with(density) { (ch * span.h).toDp() })
-                .padding(Spacing.xxs)
-                .background(colors.primary.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
-                .then(Modifier.padding(0.dp)),
+                .offset { IntOffset((tl.x - reach.toPx()).roundToInt(), (tl.y - reach.toPx()).roundToInt()) }
+                // 画面の幅いっぱいのウィジェットでは、広げた分が画面からはみ出す。縮めずに左上から置く（縮んで右と下の縁がずれた。マスター指摘 2026-12-20）
+                .wrapContentSize(Alignment.TopStart, unbounded = true)
+                .size(with(density) { (cw * span.w).toDp() } + reach * 2, with(density) { (ch * span.h).toDp() } + reach * 2),
         ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(Dimens.minTouchTarget / 2)
+                    .background(colors.primary.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
+                    // 縁を線で見せる（つまみが縁の上にあると分かる。マスター指摘 2026-12-20）
+                    .border(Dimens.resizeFrameStroke, colors.primary, RoundedCornerShape(24.dp)),
+            )
             listOf(Alignment.CenterStart, Alignment.CenterEnd, Alignment.TopCenter, Alignment.BottomCenter).forEach { edge ->
                 Box(
                     Modifier
@@ -1477,3 +1560,7 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.con
         if (!change.pressed) return
     }
 }
+
+
+private fun Modifier.benchmarkTag(name: String): Modifier =
+    if (BuildConfig.BUILD_TYPE == "benchmarkRelease") semantics { testTag = name } else this

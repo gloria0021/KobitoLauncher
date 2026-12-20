@@ -13,8 +13,8 @@ class BaselineProfileGenerator {
     val rule = BaselineProfileRule()
 
     @Test
-    fun generate() = rule.collect(packageName = TARGET_PACKAGE) {
-        openHome()
+    fun generate() = rule.collect(packageName = LAUNCHER) {
+        openHome(LAUNCHER)
         swipePages()
         openAndScrollDrawer()
     }

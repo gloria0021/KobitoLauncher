@@ -7,7 +7,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
 import jp.miyavi.android.kobitolauncher.core.apps.AppLabels
-import jp.miyavi.android.kobitolauncher.core.badges.BadgeRepository
+import jp.miyavi.android.kobitolauncher.core.badges.BadgeListenerService
+import jp.miyavi.android.kobitolauncher.core.model.BadgeStyle
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
 import jp.miyavi.android.kobitolauncher.core.model.Cell
@@ -20,6 +23,7 @@ import jp.miyavi.android.kobitolauncher.core.model.ShortcutItem
 import jp.miyavi.android.kobitolauncher.core.model.Span
 import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
 import jp.miyavi.android.kobitolauncher.launcherApp
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -35,6 +39,7 @@ import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperSource
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState
 import jp.miyavi.android.kobitolauncher.core.designsystem.drawerBackdropRadius
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 
 /** ホームの UI 状態（不変。AGENTS.md 1）。 */
@@ -79,32 +84,44 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.launcherApp
     private val store = app.store
 
+    private val latestSettings = store.settings.shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
     init {
         // 初めての起動: アプリの一覧ができたら、最初の配置を入れる（空のホームから始めない）
         viewModelScope.launch(Dispatchers.Default) {
             val apps = app.apps.apps.filterNotNull().first()
-            val s = store.settings.first()
+            val s = latestSettings.first()
             store.seedLayout { DefaultLayout.build(application, apps.map { it.key }, s.columns, s.rows, s.dockSize) }
         }
     }
 
+    private val visible = MutableStateFlow(false)
+    fun setVisible(value: Boolean) { visible.value = value }
+
+    // 非表示中の変更は復帰時にまとめる。同じ入力なら保持している画像を再利用する。
     private val blurredWallpaper = combine(
         app.wallpaper.state,
-        store.settings.map { it.wallpaperBlur }.distinctUntilChanged(),
-    ) { state, blur ->
-        (state as? WallpaperState.Ready)?.let { WallpaperSource.blurred(it.bitmap, blur) }
-    }.flowOn(Dispatchers.Default)
+        latestSettings.map { it.wallpaperBlur }.distinctUntilChanged(),
+        visible,
+    ) { state, blur, active -> if (active || state == WallpaperState.Unknown) state to blur else null }
+        .filterNotNull().distinctUntilChanged().map { (state, blur) ->
+            (state as? WallpaperState.Ready)?.let { WallpaperSource.blurred(it.bitmap, blur) }
+        }.flowOn(Dispatchers.Default)
         // 1 回作ったものを、表示・奥行き・下の色の 3 か所で分け合う（別々に作っていて、約 45MB を 3 回使っていた。コードレビュー 2026-12-19）。
         // ホームが見えていない間も覚えておき、戻ったときに作り直さない
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val depthWallpaper = combine(
         blurredWallpaper,
-        store.settings.map { it.commonStrength }.distinctUntilChanged(),
-    ) { image, strength ->
-        val density = application.resources.displayMetrics.density
-        image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * density) }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        combine(latestSettings, app.powerSave.powerSave) { settings, saving ->
+            if (saving) 0 else settings.commonStrength
+        }.distinctUntilChanged(),
+        visible,
+    ) { image, strength, active -> if (active || strength == 0 || image == null) image to strength else null }
+        .filterNotNull().distinctUntilChanged().map { (image, strength) ->
+            val density = application.resources.displayMetrics.density
+            if (strength == 0) null else image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * density) }
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** 壁紙の一番下 [BOTTOM_FRACTION] の平均の色（1 回だけ数える）。 */
     private val wallpaperBottom = blurredWallpaper.map { image ->
@@ -127,7 +144,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val appsFlow = combine(
         app.apps.apps,
         store.hidden,
-        store.settings.map { it.appLabels }.distinctUntilChanged(),
+        latestSettings.map { it.appLabels }.distinctUntilChanged(),
     ) { apps, hidden, labels ->
         val hiddenKeys = hidden.map { componentKey(it.packageName, it.className) }.toSet()
         // ランチャーで変えた名前はここで 1 回だけ当てる（ホーム・フォルダ・一覧・検索が同じ名前になる）
@@ -135,7 +152,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         AppIndex(list.associateBy { it.componentKey() }, list.filterNot { it.componentKey() in hiddenKeys }, list, hiddenKeys, apps != null)
     }.flowOn(Dispatchers.Default)
 
-    private val base = combine(store.layout, store.settings, appsFlow, BadgeRepository.counts, app.shortcuts.version) { layout, settings, apps, badges, sv ->
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val badgeCounts = combine(visible, latestSettings) { active, settings ->
+        active && settings.badgeStyle != BadgeStyle.None
+    }.distinctUntilChanged()
+        .flatMapLatest { if (it) BadgeListenerService.counts else flowOf(emptyMap()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyMap())
+
+    private val base = combine(store.layout, latestSettings, appsFlow, badgeCounts, app.shortcuts.version) { layout, settings, apps, badges, sv ->
         HomeUiState(
             layout = layout,
             settings = settings,
@@ -162,8 +186,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_KEEP_MS), HomeUiState())
 
     /** 保存に使う設定（画面が見えていなくても最新。state は見えている間だけ作る）。 */
-    private val latestSettings = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, LauncherSettings())
-    private val settings get() = latestSettings.value
+    private val settings get() = latestSettings.replayCache.firstOrNull() ?: LauncherSettings()
 
     // ---- 配置の変更（離したときに 1 回だけ。AGENTS.md 2.8） ----
 
@@ -248,7 +271,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         layout.copy(pages = layout.pages.map { p ->
             val item = p.items.firstOrNull { it.id == id } as? WidgetItem ?: return@map p
             if (!GridPlacement.canPlace(p.items, cell, span, settings.columns, settings.rows, ignoreId = id)) return@map p
-            p.copy(items = p.items.map { if (it.id == id) item.copy(cell = cell, span = span) else it })
+            p.copy(items = p.items.map { if (it.id == id) item.copy(cell = cell).resized(span) else it })
         })
     }
 
@@ -261,16 +284,39 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /** バックアップから戻したウィジェット（未接続）に、結び付けた ID を入れる。項目が無くなっていれば ID を返す。 */
     /** バックアップから戻したウィジェットの結び直しの結果を保存し終えるまで待つ（次の項目を、保存の前の古い配置で選ばない）。 */
     suspend fun bindRestoredWidgetNow(itemId: Long, appWidgetId: Int) = store.updateLayout { layout ->
-        val found = layout.pages.any { p -> p.items.any { it.id == itemId && it is WidgetItem && it.unbound } }
+        val found = layout.widgets().any { it.id == itemId && it.unbound }
         if (!found) {
             app.widgets.deleteId(appWidgetId)
             layout
-        } else layout.copy(pages = layout.pages.map { p ->
-            p.copy(items = p.items.map { if (it.id == itemId && it is WidgetItem) it.copy(appWidgetId = appWidgetId) else it })
+        } else GridPlacement.mapWidget(layout, itemId) { it.copy(appWidgetId = appWidgetId) }
+    }
+
+    /** 戻したウィジェットの 1 つを外す（スタックの中なら、そのウィジェットだけ）。 */
+    suspend fun removeWidgetNow(id: Long) = store.updateLayout { GridPlacement.trimEmptyPages(GridPlacement.mapWidget(it, id) { null }) }
+
+    /** スタックの並びを [order]（中のウィジェットの ID）にする。 */
+    fun reorderStack(order: List<Long>) = updateLayout { layout ->
+        layout.copy(pages = layout.pages.map { p ->
+            p.copy(items = p.items.map { item ->
+                if (item !is WidgetItem || item.members.none { it.id == order.firstOrNull() }) item
+                else {
+                    val byId = item.members.associateBy { it.id }
+                    // 並びに無いもの（その間に増えた）は後ろに残す
+                    val sorted = order.mapNotNull { byId[it] } + item.members.filter { it.id !in order }
+                    WidgetItem.stackOf(sorted, item) ?: item
+                }
+            })
         })
     }
 
-    suspend fun removeItemNow(id: Long) = store.updateLayout { GridPlacement.trimEmptyPages(GridPlacement.removeItem(it, id)) }
+    /** スタックの中の 1 つを消す（ウィジェットの番号も返す）。 */
+    fun deleteStackMember(member: WidgetItem) {
+        if (!member.unbound) app.widgets.deleteId(member.appWidgetId)
+        updateLayout { GridPlacement.mapWidget(it, member.id) { null } }
+    }
+
+    /** スタックから外して、空いている所へ置く。 */
+    fun unstackWidget(memberId: Long) = updateLayout { GridPlacement.unstack(it, memberId, settings.columns, settings.rows) }
 
 
     fun renameFolder(id: Long, name: String) = updateLayout { layout ->
@@ -280,7 +326,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** フォルダの大きさ（小・大）。大にする場所が無ければ変えない。 */
     fun setFolderLarge(id: Long, large: Boolean) = updateLayout { layout ->
-        val s = latestSettings.value
+        val s = settings
         FolderRules.resize(layout, id, large, s.columns, s.rows) ?: layout
     }
 

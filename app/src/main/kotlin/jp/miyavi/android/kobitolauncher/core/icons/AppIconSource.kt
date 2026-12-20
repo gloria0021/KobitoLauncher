@@ -101,7 +101,7 @@ class AppIconSource(
         IconSourceState(packName?.let(loaded::get), overrides, loaded, imageDir)
     }.distinctUntilChanged { a, b -> a.signature == b.signature }
         .flowOn(Dispatchers.IO)
-        .stateIn(scope, SharingStarted.Eagerly, null)
+        .stateIn(scope, SharingStarted.WhileSubscribed(), null)
 
     /**
      * 写真から選んだ絵を、正方形に切り取って手元に保存する（ランチャーの中だけ。外へは出さない）。

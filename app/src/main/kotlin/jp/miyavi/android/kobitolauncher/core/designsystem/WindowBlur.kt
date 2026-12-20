@@ -28,7 +28,9 @@ import kotlin.math.roundToInt
 
 // 壁紙のぼかし（AGENTS.md 2.7、research R1・R3）。
 // ランチャーは壁紙の絵を読まない（読めるのは「すべてのファイルへのアクセス」だけで、その許可があると決済アプリが開かなかった。
-// マスター指摘 2026-12-18）。代わりに、ホームの窓の後ろ＝壁紙を OS にぼかしてもらう（FLAG_BLUR_BEHIND。Android 12 から、許可は要らない）。
+// マスター指摘 2026-12-18）。代わりに、ホームの窓の後ろ＝壁紙を OS にぼかしてもらう（窓の背景のぼかし。Android 12 から、許可は要らない）。
+// FLAG_BLUR_BEHIND は窓の四角でぼかすので、OS が窓を角丸にして縮める間（アプリの切り替え）、角のとがった四角が残った（マスター指摘 2026-12-20）。
+// 窓の背景のぼかしは、ぼかす所の大きさと角の丸みを窓の背景の形に合わせるので、背景を画面の角と同じ丸みの透明な角丸にする。
 // ぼけるのは窓の後ろ全体だけ。面ごとに壁紙をぼかすことはできない（それができる API は公開されていない）。
 
 /** 「壁紙をぼかす」の 1 段あたりの半径。 */
@@ -104,24 +106,17 @@ fun WindowBehindBlur(base: Dp, max: Dp, enabled: Boolean, depth: () -> Float) {
                 val radius = basePx + (maxPx - basePx) * currentDepth()
                 (radius / WINDOW_BLUR_STEP_PX).roundToInt() * WINDOW_BLUR_STEP_PX
             }
-        }.distinctUntilChanged().collect { window.setBlurBehind(it) }
+        }.distinctUntilChanged().collect { window.setBackgroundBlurRadius(it) }
     }
-    DisposableEffect(window) { onDispose { window.setBlurBehind(0) } }
-}
-
-private fun Window.setBlurBehind(radius: Int) {
-    val attrs = attributes
-    val flagged = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND != 0
-    if (radius <= 0) {
-        if (!flagged) return
-        attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-        attrs.blurBehindRadius = 0
-    } else {
-        if (flagged && attrs.blurBehindRadius == radius) return
-        attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-        attrs.blurBehindRadius = radius
+    val view = LocalView.current
+    DisposableEffect(window) {
+        val corner = view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+        window.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
+            setColor(android.graphics.Color.TRANSPARENT)
+            cornerRadius = corner.toFloat()
+        })
+        onDispose { window.setBackgroundBlurRadius(0) }
     }
-    attributes = attrs
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

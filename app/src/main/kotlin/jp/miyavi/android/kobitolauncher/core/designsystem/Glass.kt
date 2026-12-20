@@ -476,11 +476,12 @@ private fun Modifier.refractSurface(state: HazeState, spec: SurfaceSpec, shape: 
  * 呼び出し側が ReportWindowDepth で OS にぼかしてもらう。強さは固定で描き、開く割合は呼び出し側が
  * `graphicsLayer { alpha }` で掛ける（毎フレームの再構成を起こさない。AGENTS.md 2.8）。
  */
-fun Modifier.backdropBlur(strength: Int): Modifier = composed {
+fun Modifier.backdropBlur(): Modifier = composed {
     val env = LocalGlass.current
+    val strength = env.commonStrength.coerceAtMost(BACKDROP_STRENGTH_MAX)
     val state = env.hazeState
     val scrim = MaterialTheme.colorScheme.scrim
-    if (!env.real || state == null) {
+    if (!env.real || state == null || strength <= 0) {
         this.background(scrim.copy(alpha = 0.35f))
     } else {
         val radius = BLUR_RADIUS_MAX * (strength.coerceIn(1, 10) / 10f)
@@ -511,7 +512,7 @@ fun searchBarColor(): Color {
 }
 
 /** アプリ一覧の後ろ（壁紙）のぼかしの最大の半径。透過効果の強さで決まる（4 未満は 4 の値）。 */
-fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = BLUR_RADIUS_MAX * (strength.coerceIn(4, 10) / 10f)
+fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = if (strength <= 0) 0.dp else BLUR_RADIUS_MAX * (strength.coerceIn(4, 10) / 10f)
 
 /**
  * メニュー・ポップアップの面。後ろのアイコン・ウィジェットも映す（映さないと後ろが透けず穴に見えた）。
@@ -521,3 +522,6 @@ fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = BLUR_RADI
 fun menuSpec(): SurfaceSpec {
     return commonSpec(CommonOpacity.menu, source = GlassSource.All)
 }
+
+/** シート背後の文字が読めなくなる程度で止める。 */
+private const val BACKDROP_STRENGTH_MAX = 6

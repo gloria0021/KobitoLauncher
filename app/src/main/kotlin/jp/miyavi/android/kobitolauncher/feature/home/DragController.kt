@@ -25,6 +25,8 @@ import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -180,6 +182,7 @@ class DragController(
         private set
 
     val offset = Animatable(Offset.Zero, Offset.VectorConverter)
+    private var pointerUpdates: Channel<Offset>? = null
     val scale = Animatable(1f)
     /** 持ち上げた絵の不透明度（フォルダへ入れたときだけ薄れて消える。フォルダの中の絵と二重に見えないように）。 */
     val alpha = Animatable(1f)
@@ -189,6 +192,8 @@ class DragController(
     private var hoverJob: Job? = null
     private var reorderJob: Job? = null
     /** 待っている並べ替え（待ち時間の間に離したら、これで置く）。 */
+    private data class RejectedCell(val items: List<HomeItem>, val page: Int, val cell: Cell, val cols: Int, val rows: Int)
+    private var rejectedCell: RejectedCell? = null
     private var pendingTarget: DropTarget? = null
     /** 待っている重ねる相手（ページと相手の要素。大のフォルダの中でセルが変わっても同じ相手として待ち続ける）。 */
     private var hoverKey: Pair<Int, Long>? = null
@@ -209,6 +214,7 @@ class DragController(
      */
     fun start(item: HomeItem, origin: DragOrigin, visual: Rect, pointer: Offset, onLeavePending: () -> Unit) {
         if (settling) return
+        rejectedCell = null
         this.item = item
         this.origin = origin
         visualSize = visual.size
@@ -220,9 +226,16 @@ class DragController(
         target = DropTarget.Invalid
         lastPlace = DropTarget.Invalid
         lastPointer = pointer
-        scope.launch { offset.snapTo(visual.topLeft) }
+        val updates = Channel<Offset>(Channel.CONFLATED)
+        pointerUpdates?.cancel()
+        pointerUpdates = updates
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            offset.snapTo(visual.topLeft)
+            for (position in updates) offset.snapTo(position)
+        }
         scope.launch { alpha.snapTo(1f) }
-        scope.launch { scale.animateTo(DRAG_LIFT_SCALE, fastScale()) }
+        // ウィジェットは長押しではメニューだけ（見た目はそのまま）。動かし始めたら持ち上がる（マスター指摘 2026-12-20）
+        scope.launch { if (item is WidgetItem) scale.snapTo(1f) else scale.animateTo(DRAG_LIFT_SCALE, fastScale()) }
     }
 
     fun move(pointer: Offset, slopPx: Float) {
@@ -238,8 +251,9 @@ class DragController(
             pending = false
             extraPage = true
             onMoveBeyondSlop?.invoke()
+            if (current is WidgetItem) scope.launch { scale.animateTo(DRAG_LIFT_SCALE, fastScale()) }
         }
-        scope.launch { offset.snapTo(pointer - grab) }
+        pointerUpdates?.trySend(pointer - grab)
         lastPointer = pointer
         updateTarget(current, pointer)
         // フォルダの中ではホームのページを送らない（フォルダのページを送る）
@@ -292,6 +306,23 @@ class DragController(
         val dragCenter = pointer - grab + Offset(visualSize.width / 2, visualSize.height / 2)
         val under = g.cellUnder(dragCenter)
         val shown = displacedFor(page)
+        // 同じ大きさのウィジェットの真ん中に、持ち上げた絵の中心を重ねて少し待つと、スタックの台になる（マスター指定 2026-12-20）。
+        // 重ねている間は場所を空けない（空けると相手が逃げて、いつまでも重ならなかった。マスター指摘 2026-12-20）
+        if (current is WidgetItem) {
+            val host = pageItems.firstOrNull { o ->
+                if (o !is WidgetItem || o.id == current.id || o.span != current.span) return@firstOrNull false
+                val tl = g.cellTopLeft(shown[o.id] ?: o.cell)
+                val w = g.cellSize.width * o.span.w
+                val h = g.cellSize.height * o.span.h
+                Rect(tl.x + w * STACK_EDGE, tl.y + h * STACK_EDGE, tl.x + w * (1 - STACK_EDGE), tl.y + h * (1 - STACK_EDGE)).contains(dragCenter)
+            }
+            if (host != null) {
+                reorderJob?.cancel()
+                pendingTarget = null
+                hoverMerge(page, host.id, shown)
+                return
+            }
+        }
         if (under != null && current is LeafItem) {
             // 大のフォルダ（2×2）は、どこに重ねても入る（並べ替えでどかせないので、置き場ではなく入れる先）
             val largeFolder = pageItems.firstOrNull { o ->
@@ -299,33 +330,28 @@ class DragController(
             }
             val occupant = largeFolder ?: pageItems.firstOrNull { (shown[it.id] ?: it.cell) == under && it.span == Span() && it.id != current.id }
             if (occupant != null && (occupant is LeafItem || occupant is FolderItem) && (largeFolder != null || g.nearCellCenter(dragCenter, under, MERGE_ZONE))) {
-                // ②: 相手が変わったら、前の相手への重ねを取り消す（隣へ移ってすぐ離すと、前のフォルダに入っていた。コードレビュー 2026-12-18）
-                val merge = target as? DropTarget.Merge
-                if (merge != null && merge.targetId != occupant.id) target = lastPlace
-                if (hoverKey != page to occupant.id) {
-                    cancelHover()
-                    hoverKey = page to occupant.id
-                    hoverJob = scope.launch {
-                        delay(FOLDER_HOVER_MS)
-                        target = DropTarget.Merge(page, null, occupant.id, shown)
-                        haptics().detent()
-                    }
-                }
-                // 待っている間は今の置き先のまま（Invalid にすると、ここで離したとき元へ戻されていた）
+                hoverMerge(page, occupant.id, shown)
                 return
             }
         }
-        cancelHover()
-        val cell = g.cellFor(pointer - grab, current.span) ?: run { target = DropTarget.Invalid; return }
+        val cell = g.cellFor(pointer - grab, current.span) ?: run { cancelHover(); target = DropTarget.Invalid; return }
         val current0 = target as? DropTarget.Grid
-        if (current0 != null && current0.page == page && current0.cell == cell) { reorderJob?.cancel(); pendingTarget = null; return }
+        if (current0 != null && current0.page == page && current0.cell == cell) { cancelHover(); pendingTarget = null; return }
         // ③: 同じセルへ場所を空けるのを待っている途中なら、指がぶれても待ちと計算をやり直さない（コードレビュー 2026-12-18）
         val waiting = pendingTarget as? DropTarget.Grid
         if (waiting != null && reorderJob?.isActive == true && waiting.page == page && waiting.cell == cell) return
+        cancelHover()
         val originCell = (origin as? DragOrigin.Page)?.takeIf { it.page == page }?.cell
-        val displaced = GridPlacement.makeRoom(pageItems, current.id, cell, current.span, g.cols, g.rows, originCell)
+        // 置けない場所でも指の微動で同じ空き探索を繰り返さない。
+        val rejected = rejectedCell
+        val displaced = if (rejected != null && rejected.items === pageItems && rejected.page == page &&
+            rejected.cell == cell && rejected.cols == g.cols && rejected.rows == g.rows
+        ) null else {
+            GridPlacement.makeRoom(pageItems, current.id, cell, current.span, g.cols, g.rows, originCell).also {
+                if (it == null) rejectedCell = RejectedCell(pageItems, page, cell, g.cols, g.rows)
+            }
+        }
         val next = if (displaced == null) DropTarget.Invalid else DropTarget.Grid(page, cell, displaced)
-        reorderJob?.cancel()
         pendingTarget = null
         if (displaced.isNullOrEmpty()) {
             // 空いたセル（どかす物が無い）・置けない所はすぐ反映する
@@ -429,6 +455,8 @@ class DragController(
 
     /** 指を離した。 */
     fun end() {
+        pointerUpdates?.cancel()
+        pointerUpdates = null
         val current = item ?: return
         if (reorderJob?.isActive == true) pendingTarget?.let { target = it }
         // ①: フォルダのページ送りの途中で離しても、行き先のページの位置で置く
@@ -472,6 +500,7 @@ class DragController(
                 // フォルダへ入れた: フォルダの中にはもう入れたアプリの絵が出ているので、吸い込まれながら薄れて消える
                 if (accepted && goal is DropTarget.Merge) launch { alpha.animateTo(0f, fadeOut()) }
                 launch { scale.animateTo(if (shrink) (if (goal is DropTarget.Merge) 0.4f else 0f) else 1f, fastScale()) }
+                offset.snapTo(lastPointer - grab)
                 offset.animateTo(dest, spatial())
             }
             clear()
@@ -487,12 +516,15 @@ class DragController(
     }
 
     fun cancel() {
+        pointerUpdates?.cancel()
+        pointerUpdates = null
         cancelHover(); flipJob?.cancel(); folderFlipJob?.cancel()
         clear()
     }
 
     private fun clear() {
         item = null
+        rejectedCell = null
         origin = null
         pending = false
         settling = false
@@ -508,6 +540,23 @@ class DragController(
         else -> null
     }.orEmpty()
 
+    /** [targetId] の上で少し待ったら重ねる先にする（フォルダ・スタックの台）。 */
+    private fun hoverMerge(page: Int, targetId: Long, shown: Map<Long, Cell>) {
+        // ②: 相手が変わったら、前の相手への重ねを取り消す（隣へ移ってすぐ離すと、前のフォルダに入っていた。コードレビュー 2026-12-18）
+        val merge = target as? DropTarget.Merge
+        if (merge != null && merge.targetId != targetId) target = lastPlace
+        if (hoverKey != page to targetId) {
+            cancelHover()
+            hoverKey = page to targetId
+            hoverJob = scope.launch {
+                delay(FOLDER_HOVER_MS)
+                target = DropTarget.Merge(page, null, targetId, shown)
+                haptics().detent()
+            }
+        }
+        // 待っている間は今の置き先のまま（Invalid にすると、ここで離したとき元へ戻されていた）
+    }
+
     fun mergeTargetId(): Long? = (target as? DropTarget.Merge)?.targetId
 
     companion object {
@@ -515,6 +564,8 @@ class DragController(
          * フォルダの台になる範囲（セルの中心の 40%。持ち上げた絵の中心で見る）。広いと、並べ替えたいのにフォルダ待ちで止まっていた（マスター指摘 2026-12-18）。
          */
         const val MERGE_ZONE = 0.4f
+        /** スタックの台になる範囲（相手の各辺からこの割合を除いた真ん中）。 */
+        const val STACK_EDGE = 0.25f
         /** 指が止まってから、ほかのアイコンをずらすまでの時間。 */
         const val REORDER_DELAY_MS = 150L
         /** 端でページを送る幅（格子の幅に対する割合）。 */

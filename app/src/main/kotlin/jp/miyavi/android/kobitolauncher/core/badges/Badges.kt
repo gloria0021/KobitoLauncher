@@ -4,7 +4,10 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
 
 /** 件数を数えるための通知の写し。中身（タイトル・本文・送り主）は持たない（FR-034）。 */
 data class NotificationSnapshot(
@@ -26,45 +29,51 @@ object BadgeCounter {
             .filterValues { it > 0 }
 }
 
-/** 今の件数（同じプロセスの通知リスナーが書き、ホームが読む）。保存しない。 */
-object BadgeRepository {
-    private val _counts = MutableStateFlow<Map<String, Int>>(emptyMap())
-    val counts: StateFlow<Map<String, Int>> = _counts
-    private val _connected = MutableStateFlow(false)
-    val connected: StateFlow<Boolean> = _connected
-
-    internal fun publish(counts: Map<String, Int>) { _counts.value = counts }
-    internal fun setConnected(value: Boolean) {
-        _connected.value = value
-        if (!value) _counts.value = emptyMap()
-    }
-}
-
 /** OS がバブルの通知をどう判定したか（[BadgeListenerService.bubbleVerdict]）。 */
 data class BubbleVerdict(val isConversation: Boolean, val canBubble: Boolean)
 
 /** 通知へのアクセス（FR-029）。件数だけを数え、中身は読まずに捨てる。ログにも出さない。 */
 class BadgeListenerService : NotificationListenerService() {
+    private var countedVersion = -1L
+    private var lastCounts: Map<String, Int> = emptyMap()
+
     override fun onListenerConnected() {
         current = this
-        BadgeRepository.setConnected(true)
-        recount()
+        invalidate()
     }
 
-    override fun onListenerDisconnected() {
-        current = null
-        handler.removeCallbacks(recountTask)
-        BadgeRepository.setConnected(false)
-    }
+    override fun onListenerDisconnected() = disconnect()
 
     override fun onDestroy() {
-        if (current === this) current = null
-        handler.removeCallbacks(recountTask)
+        disconnect()
         super.onDestroy()
+    }
+
+    private fun disconnect() {
+        if (current === this) {
+            current = null
+            invalidate()
+        }
     }
 
     companion object {
         @Volatile private var current: BadgeListenerService? = null
+        private val changes = MutableStateFlow(0L)
+        private fun invalidate() { changes.value++ }
+
+        // 購読のない間は変更番号だけを進める。連続通知でも集計を先送りし続けない。
+        val counts = changes.mapNotNull {
+            val service = current ?: return@mapNotNull emptyMap<String, Int>()
+            if (it == service.countedVersion) return@mapNotNull service.lastCounts
+            delay(RECOUNT_DEBOUNCE_MS)
+            if (service !== current) return@mapNotNull null
+            val version = changes.value
+            val counts = service.recount() ?: return@mapNotNull null
+            if (service !== current) return@mapNotNull null
+            service.lastCounts = counts
+            service.countedVersion = version
+            counts
+        }.flowOn(Dispatchers.IO)
 
         /**
          * 自分の通知（バブル）を OS がどう判定したか。会話として扱われたか・バブルが許されたか。
@@ -78,24 +87,12 @@ class BadgeListenerService : NotificationListenerService() {
             return BubbleVerdict(isConversation = r.isConversation, canBubble = r.canBubble())
         }
     }
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = scheduleRecount()
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = scheduleRecount()
-    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = scheduleRecount()
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = invalidate()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = invalidate()
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = invalidate()
 
-    /**
-     * 続けて届いた変化（投稿・削除・順位の更新が 1 回の通知で何度も来る）をまとめて 1 回だけ数え直す。毎回すべての通知を
-     * 取り直していた（コードレビュー 2026-12-18）。件数への反映は 1 秒以内（FR-031）に収まる。
-     */
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val recountTask = Runnable { recount() }
-
-    private fun scheduleRecount() {
-        handler.removeCallbacks(recountTask)
-        handler.postDelayed(recountTask, RECOUNT_DEBOUNCE_MS)
-    }
-
-    private fun recount() {
-        val active = runCatching { activeNotifications }.getOrNull() ?: return
+    private fun recount(): Map<String, Int>? {
+        val active = runCatching { activeNotifications }.getOrNull() ?: return null
         val ranking = runCatching { currentRanking }.getOrNull()
         val snapshots = active.map { sbn ->
             val n = sbn.notification
@@ -112,7 +109,7 @@ class BadgeListenerService : NotificationListenerService() {
                     !extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank(),
             )
         }
-        BadgeRepository.publish(BadgeCounter.count(snapshots))
+        return BadgeCounter.count(snapshots)
     }
 }
 

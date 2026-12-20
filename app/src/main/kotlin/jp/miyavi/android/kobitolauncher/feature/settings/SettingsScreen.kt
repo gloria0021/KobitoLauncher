@@ -719,8 +719,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         message = if (old == null) {
                             resources.getString(R.string.backup_invalid)
                         } else {
-                            (old.pages.flatMap { it.items } + old.dock.filterNotNull())
-                                .filterIsInstance<jp.miyavi.android.kobitolauncher.core.model.WidgetItem>()
+                            old.widgets()
                                 .forEach { if (!it.unbound) app.widgets.deleteId(it.appWidgetId) }
                             resources.getString(R.string.backup_import_done, result.skipped, result.widgets)
                         }

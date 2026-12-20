@@ -386,6 +386,19 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         /** 窓の座標の下に、その向きにスクロールできるウィジェットの部品があるか。 */
         fun anyScrollsAt(x: Float, y: Float, direction: Int): Boolean = attached.any { it.scrollsAt(x, y, direction) }
 
+        /**
+         * 置いてあるウィジェットの今の見た目を写す（スタックを編集するときのカード。隠している後ろのものも写せる）。
+         * 同じウィジェットのビューは 2 つ作れないので、描画の記録を借りる。メインスレッドで呼ぶ。
+         */
+        fun record(appWidgetId: Int): android.graphics.RenderNode? {
+            val view = attached.firstOrNull { it.appWidgetId == appWidgetId && it.width > 0 && it.height > 0 } ?: return null
+            val node = android.graphics.RenderNode("widgetStackCard")
+            node.setPosition(0, 0, view.width, view.height)
+            val canvas = node.beginRecording()
+            try { view.draw(canvas) } finally { node.endRecording() }
+            return node
+        }
+
         /** 背景を探す深さと、背景とみなす覆い方（ウィジェットの幅・高さに対する割合）。 */
         private const val BACKGROUND_SEARCH_DEPTH = 3
         private const val COVER_FRACTION = 0.9f

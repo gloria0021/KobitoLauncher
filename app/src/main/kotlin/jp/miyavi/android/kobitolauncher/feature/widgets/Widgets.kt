@@ -70,6 +70,8 @@ fun WidgetFrame(
     onTap: () -> Unit = {},
     /** 「カスタムフォントを適用」のときのフォント名（Google Fonts）。null なら元のフォント。 */
     fontName: String? = null,
+    /** スタックの後ろのウィジェット（画面から外さずに隠す。外すと一覧のウィジェットの中身の取得が止まり、指も取らない）。 */
+    visible: Boolean = true,
 ) {
     val context = LocalContext.current
     // フォントは裏で取り、取れたら当てる（取れるまで・取れないときは元のフォント）
@@ -111,6 +113,7 @@ fun WidgetFrame(
             factory = { ctx -> host.createView(ctx, item.appWidgetId) ?: android.view.View(ctx) },
             modifier = Modifier.fillMaxSize(),
             update = { view ->
+                view.visibility = if (visible) android.view.View.VISIBLE else android.view.View.INVISIBLE
                 (view as? jp.miyavi.android.kobitolauncher.core.widgets.LauncherAppWidgetHostView)?.let { hv ->
                     hv.onBackgroundBounds = { background = it }
                     hv.translucentAlpha = (opacityPercent * 255 + 50) / 100

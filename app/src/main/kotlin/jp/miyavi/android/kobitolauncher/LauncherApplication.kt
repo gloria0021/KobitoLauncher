@@ -25,14 +25,24 @@ class LauncherApplication : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store by lazy { LauncherStore(this) }
     val apps by lazy { AppRepository(this, scope) }
-    val icons by lazy { IconCache(this) }
+    private val iconCache = lazy { IconCache(this) }
+    val icons by iconCache
     val iconPacks by lazy { jp.miyavi.android.kobitolauncher.core.icons.IconPackRepository(this) }
     /** アイコンの出どころ（差し替え → アイコンパック → アプリの絵。マスター指定 2026-12-20）。 */
     val iconSource by lazy { jp.miyavi.android.kobitolauncher.core.icons.AppIconSource(this, scope, store, apps, iconPacks) }
-    val wallpaper by lazy { WallpaperSource(this, scope) }
+    private val wallpaperSource = lazy { WallpaperSource(this, scope) }
+    val wallpaper by wallpaperSource
     val powerSave by lazy { PowerSaveMonitor(this) }
     val widgets by lazy { LauncherWidgetHost(this) }
     val shortcuts by lazy { ShortcutRepository(this) }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            if (iconCache.isInitialized()) icons.trimMemory()
+            if (wallpaperSource.isInitialized()) wallpaper.trimMemory()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -72,7 +82,7 @@ class LauncherApplication : Application() {
                     GridPlacement.removePackage(layout, pkg) { w: WidgetItem ->
                         val owner = widgets.info(w.appWidgetId)?.provider?.packageName
                             ?: android.content.ComponentName.unflattenFromString(w.provider)?.packageName
-                        if (owner == pkg) removedWidgets += w.appWidgetId
+                        if (owner == pkg && !w.unbound) removedWidgets += w.appWidgetId
                         owner
                     }
                 }

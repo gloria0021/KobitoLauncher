@@ -25,6 +25,12 @@ object Dimens {
     val searchPillHeight = 56.dp
     val searchPillToDock = 12.dp
     val minTouchTarget = 48.dp
+    val actionIcon = 18.dp
+    val smallIcon = 16.dp
+    val checkIcon = 12.dp
+    val cornerBadge = 28.dp
+    val chevronRadius = 20.dp
+    val drawerCellPadding = 28.dp
     /** 件数の文字はアイコンの大きさで変えない（AGENTS.md 2.9）。 */
     /** アプリ一覧の持ち手の上の余白。 */
     val sheetHandleArea = 24.dp
@@ -33,6 +39,8 @@ object Dimens {
     val folderTileGap = 2.dp
     /** ウィジェットの大きさを変える取っ手。 */
     val resizeHandle = 20.dp
+    /** 大きさを変える枠の縁の線。 */
+    val resizeFrameStroke = 2.dp
     /** ドラッグ中に端で隣のページへ送る幅。 */
     val pageEdgeZone = 28.dp
 }

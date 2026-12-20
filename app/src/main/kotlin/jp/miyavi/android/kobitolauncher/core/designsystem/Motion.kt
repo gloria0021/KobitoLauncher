@@ -1,11 +1,8 @@
 package jp.miyavi.android.kobitolauncher.core.designsystem
 
 import androidx.compose.ui.unit.dp
-import android.content.Context
-import android.provider.Settings
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.compositionLocalOf
 
 /**
  * アプリ一覧を開ききったときのホームの奥行き（Pixel と同じく、少し縮んで奥へ下がり、ぼけながら薄くなる）。
@@ -28,6 +25,8 @@ const val LAUNCH_DEPTH_FADE = 0.4f
 /** 押したウィジェットが手前へ迫る大きさと、画面の真ん中へ寄る割合。 */
 const val LAUNCH_WIDGET_SCALE = 1.12f
 const val LAUNCH_WIDGET_PULL = 0.35f
+/** ウィジェットを重ねてスタックの台になったとき、台が沈む大きさ。 */
+const val STACK_TARGET_SCALE = 0.94f
 /** 押してから、アプリが開かなかったとみなすまでの時間（ホームを元へ戻す）。 */
 const val LAUNCH_SETTLE_MS = 700L
 /**
@@ -84,11 +83,7 @@ const val PAGE_FLIP_DELAY_MS = 600L
 const val SWIPE_DOWN_DP = 48f
 
 /** 端末の「アニメーションを削除」（再生時間スケール 0）か。移動の動きを省く（FR-047）。 */
-fun Context.animationsRemoved(): Boolean =
-    Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+val LocalAnimationsRemoved = compositionLocalOf { false }
 
 @Composable
-fun rememberAnimationsRemoved(): Boolean {
-    val context = LocalContext.current
-    return remember(context) { context.animationsRemoved() }
-}
+fun rememberAnimationsRemoved(): Boolean = LocalAnimationsRemoved.current

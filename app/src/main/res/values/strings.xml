@@ -60,6 +60,13 @@
     <string name="swipe_clear">Clear</string>
     <string name="menu_settings_short">Home settings</string>
     <string name="menu_widget_settings">Widget settings</string>
+    <string name="menu_edit_stack">Edit stack</string>
+    <string name="widget_stack_delete">Delete %1$s</string>
+    <string name="widget_stack_unstack">Move %1$s out of the stack</string>
+    <string name="widget_stack_next">Next widget</string>
+    <string name="widget_move_up">Move up</string>
+    <string name="widget_move_down">Move down</string>
+    <string name="widget_stack_previous">Previous widget</string>
     <string name="menu_resize">Resize</string>
     <string name="shortcut_disabled">This shortcut isn’t available</string>
 

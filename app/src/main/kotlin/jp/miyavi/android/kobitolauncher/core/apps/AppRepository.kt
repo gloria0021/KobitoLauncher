@@ -15,7 +15,10 @@ import jp.miyavi.android.kobitolauncher.core.model.AppKey
 import jp.miyavi.android.kobitolauncher.core.search.SearchMatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +65,7 @@ class AppRepository(context: Context, private val scope: CoroutineScope) {
     /** アンインストールされたパッケージ（ホーム・非表示の掃除に使う）。 */
     val removedPackages: SharedFlow<String> = _removed
 
-    private var reloadJob: Job? = null
+    private val changes = MutableStateFlow(0L)
 
     private val callback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String, user: UserHandle) {
@@ -77,17 +80,20 @@ class AppRepository(context: Context, private val scope: CoroutineScope) {
 
     init {
         launcherApps.registerCallback(callback, Handler(Looper.getMainLooper()))
-        reload(immediate = true)
-    }
-
-    /** 連続した通知はまとめて 1 回だけ作り直す。 */
-    fun reload(immediate: Boolean = false) {
-        reloadJob?.cancel()
-        reloadJob = scope.launch {
-            if (!immediate) delay(RELOAD_DEBOUNCE_MS)
-            _apps.value = withContext(Dispatchers.Default) { load() }
+        scope.launch {
+            var loaded = -1L
+            val visible = _apps.subscriptionCount.map { it > 0 }.distinctUntilChanged()
+            combine(visible, changes) { active, version -> if (active) version else null }
+                .distinctUntilChanged().collectLatest { version ->
+                    if (version == null || loaded == version) return@collectLatest
+                    if (loaded >= 0) delay(RELOAD_DEBOUNCE_MS)
+                    _apps.value = withContext(Dispatchers.Default) { load() }
+                    loaded = version
+                }
         }
     }
+
+    private fun reload() { changes.value++ }
 
     private fun load(): List<AppEntry> {
         val collator = Collator.getInstance(Locale.JAPANESE)

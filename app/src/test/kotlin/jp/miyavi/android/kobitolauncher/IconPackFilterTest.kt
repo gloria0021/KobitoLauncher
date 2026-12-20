@@ -1,6 +1,10 @@
 package jp.miyavi.android.kobitolauncher
 
 import android.util.Xml
+import android.content.ComponentName
+import android.content.res.Resources
+import jp.miyavi.android.kobitolauncher.core.icons.IconPack
+import jp.miyavi.android.kobitolauncher.core.icons.IconPackInfo
 import jp.miyavi.android.kobitolauncher.core.designsystem.SystemIconMask
 import jp.miyavi.android.kobitolauncher.core.icons.IconPackFilter
 import org.junit.Assert.assertEquals
@@ -14,6 +18,16 @@ import org.xmlpull.v1.XmlPullParser
 @RunWith(RobolectricTestRunner::class)
 class IconPackFilterTest {
     private fun parser(xml: String): XmlPullParser = Xml.newPullParser().apply { setInput(xml.reader()) }
+
+    @Test
+    fun searchKeepsOnlyMatchingNamesAndPromotesSuggestionOnce() {
+        val filter = IconPackFilter.parse(parser("""<resources><item component="ComponentInfo{pkg/.Main}" drawable="my_app"/></resources>"""))
+        val pack = IconPack(IconPackInfo("test", "Test"), 1, Resources.getSystem(), filter, listOf("other", "my_app"))
+        val app = ComponentName("pkg", "pkg.Main")
+        assertEquals(listOf("my_app", "other"), pack.searchDrawables(app, ""))
+        assertEquals(listOf("my_app"), pack.searchDrawables(app, "ＭＹ app"))
+        assertEquals(listOf("other"), pack.searchDrawables(app, "other"))
+    }
 
     @Test
     fun parsesComponentsAndComposeRules() {

@@ -114,3 +114,11 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+// 普段使いのホームと保存領域を共有しない実機計測用。通常のリリースとプロファイル生成には影響させない。
+androidComponents.onVariants(androidComponents.selector().withBuildType("benchmarkRelease")) {
+    it.applicationId.set("jp.miyavi.android.kobitolauncher.measure")
+}
+androidComponents.finalizeDsl {
+    it.sourceSets.getByName("benchmarkRelease").manifest.srcFile("src/benchmarkRelease/AndroidManifest.xml")
+}

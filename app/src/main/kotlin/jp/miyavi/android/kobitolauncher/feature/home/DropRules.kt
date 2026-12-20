@@ -57,7 +57,7 @@ object DropRules {
                 next.copy(dock = dock)
             }
             is DropTarget.Merge -> {
-                if (item !is LeafItem) return null
+                if (item !is LeafItem && item !is WidgetItem) return null
                 // 重ねる前に場所を空けていた要素は、そのままの位置で確定する
                 if (target.page != null && target.displaced.isNotEmpty()) {
                     next = next.copy(pages = next.pages.mapIndexed { i, p ->
@@ -65,6 +65,12 @@ object DropRules {
                     })
                 }
                 val host = GridPlacement.findItem(next, target.targetId) ?: return null
+                // 同じ大きさのウィジェットに重ねるとスタック（重ねた方が後ろに入る。ホームが新しい方を見せる。マスター指定 2026-12-20）
+                if (item is WidgetItem) {
+                    if (host !is WidgetItem || host.span != item.span) return null
+                    return FolderRules.replace(next, host.id, WidgetItem.stackOf(listOf(host, item), host))
+                }
+                if (item !is LeafItem) return null
                 val merged: HomeItem = when (host) {
                     is FolderItem -> FolderRules.add(host, item)
                     is LeafItem -> FolderRules.create(next.nextId, host, item).also { next = next.copy(nextId = next.nextId + 1) }

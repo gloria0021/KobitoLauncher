@@ -58,6 +58,13 @@
     <string name="swipe_clear">外す</string>
     <string name="menu_settings_short">ホーム設定</string>
     <string name="menu_widget_settings">ウィジェットの設定</string>
+    <string name="menu_edit_stack">スタックを編集</string>
+    <string name="widget_stack_delete">%1$s を消す</string>
+    <string name="widget_stack_unstack">%1$s をスタックから外す</string>
+    <string name="widget_stack_next">次のウィジェット</string>
+    <string name="widget_move_up">上へ移動</string>
+    <string name="widget_move_down">下へ移動</string>
+    <string name="widget_stack_previous">前のウィジェット</string>
     <string name="menu_resize">大きさを変える</string>
     <string name="shortcut_disabled">このショートカットは使えません</string>
 

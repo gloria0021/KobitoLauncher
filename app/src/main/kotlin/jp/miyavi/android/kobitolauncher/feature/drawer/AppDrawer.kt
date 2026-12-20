@@ -23,6 +23,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.OnWallpaper
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
@@ -230,15 +231,10 @@ fun AppDrawerSheet(
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
 
-    // 閉じたら検索を消し、一覧を先頭へ（位置の復元は動かさない）
-    LaunchedEffect(drawer) {
-        snapshotFlow { drawer.progress.value == 0f }.collect { closed ->
-            if (closed) {
-                query = ""
-                focusManager.clearFocus()
-                keyboard?.hide()
-                gridState.scrollToItem(0)
-            }
+    androidx.compose.runtime.DisposableEffect(drawer) {
+        onDispose {
+            focusManager.clearFocus()
+            keyboard?.hide()
         }
     }
     LaunchedEffect(drawer) {
@@ -333,14 +329,29 @@ fun AppDrawerSheet(
                 val cellW = maxWidth / columns
                 val style = labelStyle(settings.home, shadow = shadowLabels)
                 val labelH = labelHeightFor(style)
-                val cellH = Dimens.iconBase * (settings.home.iconScale / 100f) + labelH + 28.dp
+                val cellH = Dimens.iconBase * (settings.home.iconScale / 100f) + labelH + Dimens.drawerCellPadding
                 val iconSize = iconSizeFor(settings.home, cellW, cellH, labelH)
                 val showing = if (query.isBlank()) state.drawerApps else results
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = gridState,
-                    modifier = Modifier.fillMaxSize().nestedScroll(nested).imePadding(),
-                    contentPadding = PaddingValues(start = Spacing.s, end = Dimens.fastScrollerWidth, bottom = Spacing.xxl),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(nested)
+                        .imePadding()
+                        // 上端を検索欄の下で柔らかく消す（一直線に切ると、スクロールしたアイコンの頭が途切れて見えた。Pixel と同じ。マスター指摘 2026-12-20）
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithCache {
+                            val mask = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black), endY = DRAWER_TOP_FADE.toPx(),
+                            )
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(mask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                            }
+                        },
+                    // 止まっているときは 1 行目が薄くならないよう、消える幅だけ上を空ける
+                    contentPadding = PaddingValues(start = Spacing.s, top = DRAWER_TOP_FADE, end = Dimens.fastScrollerWidth, bottom = Spacing.xxl),
                 ) {
                     items(showing, key = { it.componentKey() }) { entry ->
                         DrawerTile(entry, state, iconSpec, iconSize, style, cellH, onLaunch, onLongPress)
@@ -581,7 +592,7 @@ private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Mo
         Box(
             Modifier
                 .align(Alignment.Center)
-                .width(4.dp)
+                .width(Spacing.xs)
                 .fillMaxHeight(0.6f)
                 .background(OnWallpaper.copy(alpha = 0.35f), CircleShape),
         )
@@ -589,8 +600,8 @@ private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Mo
             val y = (active + 0.5f) / letters.size
             Box(
                 Modifier
-                    .offset { IntOffset(-(56.dp).roundToPx(), (heightPx * y - 24.dp.toPx()).toInt()) }
-                    .size(48.dp)
+                    .offset { IntOffset(-(Dimens.minTouchTarget + Spacing.s).roundToPx(), (heightPx * y - Dimens.minTouchTarget.toPx() / 2).toInt()) }
+                    .size(Dimens.minTouchTarget)
                     .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -622,3 +633,6 @@ private fun WebSearchRow(query: String, onClick: () -> Unit) {
         Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow), color = OnWallpaper, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
+
+/** アプリ一覧の上端を消す幅。 */
+private val DRAWER_TOP_FADE = Spacing.l

@@ -55,8 +55,16 @@ data class WidgetItem(
     override val span: Span,
     /** 使っていない（台は常に敷く。2026-12-18）。古い保存・バックアップを読めるように残す。 */
     val glassPlate: Boolean = true,
+    /** 重ねたほかのウィジェット（スタック。上下のスワイプで切り替え、最後の次は最初に戻る。同じ大きさだけ。マスター指定 2026-12-20）。 */
+    val stack: List<WidgetItem> = emptyList(),
 ) : HomeItem {
     override fun moved(to: Cell) = copy(cell = to)
+
+    /** スタックの全部（先頭が自分）。1 つだけならスタックではない。 */
+    val members: List<WidgetItem> get() = if (stack.isEmpty()) listOf(this) else listOf(copy(stack = emptyList())) + stack
+
+    /** 大きさを変える（スタックは全部そろえる）。 */
+    fun resized(span: Span) = copy(span = span, stack = stack.map { it.copy(span = span) })
 
     /** まだ結び付けていない（バックアップから戻した）か。ホームに戻ったときに結び直す。 */
     val unbound: Boolean get() = appWidgetId < 0
@@ -64,6 +72,13 @@ data class WidgetItem(
     companion object {
         /** 結び付ける前の ID（バックアップから戻した直後）。 */
         const val UNBOUND = -1
+
+        /** [members] を 1 つのスタックにまとめる（場所と大きさは [at] のもの）。空なら null、1 つならただのウィジェット。 */
+        fun stackOf(members: List<WidgetItem>, at: WidgetItem): WidgetItem? {
+            val flat = members.flatMap { it.members }
+            val head = flat.firstOrNull() ?: return null
+            return head.copy(cell = at.cell, span = at.span, stack = flat.drop(1).map { it.copy(cell = at.cell, span = at.span) })
+        }
     }
 }
 
@@ -98,6 +113,9 @@ data class HomeLayout(
     val nextId: Long = 2,
 ) {
     fun allItems(): Sequence<HomeItem> = pages.asSequence().flatMap { it.items } + dock.asSequence().filterNotNull()
+
+    /** ページのウィジェットを、スタックの中も含めて 1 つずつ。 */
+    fun widgets(): Sequence<WidgetItem> = pages.asSequence().flatMap { it.items }.filterIsInstance<WidgetItem>().flatMap { it.members }
 }
 
 enum class SurfaceKind { None, Blur, Glass }

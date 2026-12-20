@@ -103,6 +103,8 @@ fun GlassMenu(
     actions: List<MenuAction>,
     /** メニューの一番下に、左から並べる丸いボタン（印だけ。マスター指定 2026-12-18）。 */
     quickActions: List<MenuAction> = emptyList(),
+    /** 丸いボタンを一番上に出す（ウィジェットの「スタックを編集」。マスター指定 2026-12-20）。 */
+    quickActionsOnTop: Boolean = false,
     shortcuts: List<ShortcutInfo> = emptyList(),
     shortcutSpec: IconSpec? = null,
     onShortcut: (ShortcutInfo, Rect) -> Unit = { _, _ -> },
@@ -158,9 +160,10 @@ fun GlassMenu(
                     }
                     // ショートカットの面をアイコンの近くに（上に出すときは下、下に出すときは上）
                     Column(Modifier.width(MENU_WIDTH), verticalArrangement = Arrangement.spacedBy(MENU_CARD_GAP)) {
+                        if (quickActionsOnTop) quickRow()
                         if (above) { actionCard(); shortcutCard() } else { shortcutCard(); actionCard() }
                         // 丸いボタンは、どちらに出すときもメニューの一番下（ショートカットの下。マスター指定 2026-12-18）
-                        quickRow()
+                        if (!quickActionsOnTop) quickRow()
                     }
                 }
             }

@@ -140,7 +140,7 @@ fun FolderSheet(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = progress.value }
-                .backdropBlur(6)
+                .backdropBlur()
                 .pointerInput(Unit) { detectTapGestures { onRename(name); onDismiss() } },
         )
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

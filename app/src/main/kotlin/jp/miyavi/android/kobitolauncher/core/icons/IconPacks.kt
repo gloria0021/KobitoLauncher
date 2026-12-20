@@ -1,6 +1,7 @@
 package jp.miyavi.android.kobitolauncher.core.icons
 
 import android.annotation.SuppressLint
+import jp.miyavi.android.kobitolauncher.core.search.SearchMatcher
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -97,6 +98,18 @@ class IconPack(
     /** 選べる絵の名前（drawable.xml。無ければ appfilter の絵）。 */
     val drawableNames: List<String>,
 ) {
+    private val searchKeys by lazy {
+        drawableNames.map { SearchMatcher.normalize(it.replace('_', ' ')) }
+    }
+
+    fun searchDrawables(component: ComponentName, query: String): List<String> {
+        val suggested = drawableNameFor(component)
+        val q = SearchMatcher.normalize(query)
+        val matches = if (q.isEmpty()) drawableNames else drawableNames.filterIndexed { i, _ -> searchKeys[i].contains(q) }
+        if (suggested == null || (q.isNotEmpty() && suggested !in matches)) return matches
+        return listOf(suggested) + matches.filterNot { it == suggested }
+    }
+
     fun hasIcon(component: ComponentName): Boolean = componentKey(component) in filter.components
 
     fun drawableNameFor(component: ComponentName): String? = filter.components[componentKey(component)]

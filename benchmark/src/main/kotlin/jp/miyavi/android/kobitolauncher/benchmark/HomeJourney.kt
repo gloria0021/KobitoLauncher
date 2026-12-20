@@ -2,20 +2,22 @@ package jp.miyavi.android.kobitolauncher.benchmark
 
 import android.content.Intent
 import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Until
 
-const val TARGET_PACKAGE = "jp.miyavi.android.kobitolauncher"
+const val LAUNCHER = "jp.miyavi.android.kobitolauncher"
+const val TARGET_PACKAGE = "$LAUNCHER.measure"
 
 /** ホームを前に出す（既定のホームでなくても直接開く）。 */
-fun MacrobenchmarkScope.openHome() {
+fun MacrobenchmarkScope.openHome(pkg: String = TARGET_PACKAGE) {
     startActivityAndWait(
         Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_HOME)
-            .setClassName(TARGET_PACKAGE, "$TARGET_PACKAGE.LauncherActivity")
+            .setClassName(pkg, "$LAUNCHER.LauncherActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
-    device.wait(Until.hasObject(androidx.test.uiautomator.By.pkg(TARGET_PACKAGE)), 3_000)
+    check(device.wait(Until.hasObject(androidx.test.uiautomator.By.pkg(pkg)), 3_000))
 }
 
 /** ページ送り（左右）。 */
@@ -36,7 +38,9 @@ fun MacrobenchmarkScope.openAndScrollDrawer() {
     val h = device.displayHeight
     device.swipe(w / 2, (h * 0.75f).toInt(), w / 2, (h * 0.2f).toInt(), 15)
     device.waitForIdle()
-    device.findObject(androidx.test.uiautomator.By.scrollable(true))?.let {
+    val sheet = By.pkg(packageName).clazz("android.widget.EditText")
+    check(device.wait(Until.hasObject(sheet), 3_000))
+    requireNotNull(device.findObjects(By.pkg(packageName).scrollable(true)).firstOrNull { it.isScrollable && it.visibleBounds.top > h / 10 }).let {
         it.fling(Direction.DOWN)
         device.waitForIdle()
         it.fling(Direction.UP)

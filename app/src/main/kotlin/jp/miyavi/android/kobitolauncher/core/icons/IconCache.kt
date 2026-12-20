@@ -142,6 +142,8 @@ class IconCache(context: Context) {
         }
     }
 
+    fun trimMemory() = memory.evictAll()
+
     /** 形・テーマが変わったら古い絵を捨てる。 */
     fun clear() {
         memory.evictAll()

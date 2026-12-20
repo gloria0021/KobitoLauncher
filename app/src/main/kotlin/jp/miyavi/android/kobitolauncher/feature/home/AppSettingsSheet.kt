@@ -218,7 +218,7 @@ fun AppSettingsSheet(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = progress.value }
-                .backdropBlur(6)
+                .backdropBlur()
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { close() },
         )
         val shape = RoundedCornerShape(topStart = SHEET_CORNER, topEnd = SHEET_CORNER)

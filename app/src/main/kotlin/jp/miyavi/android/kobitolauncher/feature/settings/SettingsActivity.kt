@@ -13,6 +13,11 @@ import jp.miyavi.android.kobitolauncher.launcherApp
 
 /** ランチャーの設定（contracts/ui.md の設定の表）。 */
 class SettingsActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        launcherApp.wallpaper.refresh()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

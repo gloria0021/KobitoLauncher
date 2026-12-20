@@ -143,6 +143,7 @@ object GridPlacement {
         fun HomeItem.without(): HomeItem? = when {
             this.id == id -> null
             this is FolderItem && contents.any { it.id == id } -> FolderRules.normalize(copy(contents = contents.filterNot { it.id == id }))
+            this is WidgetItem && stack.any { it.id == id } -> WidgetItem.stackOf(members.filterNot { it.id == id }, this)
             else -> this
         }
         return layout.copy(
@@ -152,6 +153,25 @@ object GridPlacement {
     }
 
     fun findItem(layout: HomeLayout, id: Long): HomeItem? = layout.allItems().firstOrNull { it.id == id }
+
+    /** ページのウィジェット（スタックの中も）の 1 つを差し替える。null なら外す（スタックが 1 つになればただのウィジェットに戻す）。 */
+    fun mapWidget(layout: HomeLayout, id: Long, f: (WidgetItem) -> WidgetItem?): HomeLayout = layout.copy(
+        pages = layout.pages.map { p ->
+            p.copy(items = p.items.mapNotNull { item ->
+                if (item !is WidgetItem || item.members.none { it.id == id }) item
+                else WidgetItem.stackOf(item.members.mapNotNull { if (it.id == id) f(it) else it }, item)
+            })
+        },
+    )
+
+    /** スタックから [memberId] を外し、同じページの空き（無ければ後ろのページ）へ置く。 */
+    fun unstack(layout: HomeLayout, memberId: Long, cols: Int, rows: Int): HomeLayout {
+        val pageIndex = layout.pages.indexOfFirst { p -> p.items.any { it is WidgetItem && it.stack.isNotEmpty() && it.members.any { m -> m.id == memberId } } }
+        if (pageIndex < 0) return layout
+        val stack = layout.pages[pageIndex].items.first { it is WidgetItem && it.members.any { m -> m.id == memberId } } as WidgetItem
+        val member = stack.members.first { it.id == memberId }
+        return addToHome(mapWidget(layout, memberId) { null }, member.copy(stack = emptyList()), pageIndex, cols, rows)
+    }
 
     /** 先頭以外の空のページを消す（ドラッグを離したとき）。 */
     fun trimEmptyPages(layout: HomeLayout): HomeLayout {
@@ -163,7 +183,9 @@ object GridPlacement {
      * 格子とドックの数を変えたとき（FR-040）。入らなくなった要素は消さずに、同じページの空き → 後ろのページ → 新しいページへ移す。
      * 幅が入らないウィジェットは、提供元の最小の大きさ（[minSpan]）まで縮めてから探す。ドックからあふれた要素はホームへ。
      */
-    fun reflow(layout: HomeLayout, cols: Int, rows: Int, dockSize: Int, minSpan: (WidgetItem) -> Span = { Span() }): HomeLayout {
+    fun reflow(layout: HomeLayout, cols: Int, rows: Int, dockSize: Int, minSpan0: (WidgetItem) -> Span = { Span() }): HomeLayout {
+        // スタックは中のどれも入る大きさ（一番大きい最小）
+        val minSpan: (WidgetItem) -> Span = { w -> w.members.map(minSpan0).let { m -> Span(m.maxOf { it.w }, m.maxOf { it.h }) } }
         var next = layout
         val overflow = mutableListOf<Pair<Int, HomeItem>>()
         next = next.copy(
@@ -184,7 +206,7 @@ object GridPlacement {
         next = next.copy(dock = dockItems + List((dockSize - dockItems.size).coerceAtLeast(0)) { null })
         for ((page, item) in overflow) {
             val span = (item as? WidgetItem)?.let { clampSpan(minSpan(it), cols, rows) } ?: item.span
-            val sized = (item as? WidgetItem)?.copy(span = span) ?: item
+            val sized = (item as? WidgetItem)?.resized(span) ?: item
             next = addToHome(next, sized, page, cols, rows)
         }
         for (item in dockOverflow) next = addToHome(next, item, 0, cols, rows)
@@ -200,7 +222,7 @@ object GridPlacement {
         val min = minSpan(item)
         val w = (cols - item.cell.x).coerceAtMost(item.span.w)
         val h = (rows - item.cell.y).coerceAtMost(item.span.h)
-        return if (w >= min.w && h >= min.h && w >= 1 && h >= 1) item.copy(span = Span(w, h)) else null
+        return if (w >= min.w && h >= min.h && w >= 1 && h >= 1) item.resized(Span(w, h)) else null
     }
 
     /** アンインストールされたパッケージの要素を、ページ・ドック・フォルダから取り除く（FR-007・FR-023・FR-051）。 */
@@ -213,6 +235,7 @@ object GridPlacement {
         }
         fun HomeItem.cleaned(): HomeItem? = when (this) {
             is FolderItem -> FolderRules.normalize(copy(contents = contents.filterNot { it.belongs() }))
+            is WidgetItem -> WidgetItem.stackOf(members.filterNot { it.belongs() }, this)
             else -> if (belongs()) null else this
         }
         return layout.copy(

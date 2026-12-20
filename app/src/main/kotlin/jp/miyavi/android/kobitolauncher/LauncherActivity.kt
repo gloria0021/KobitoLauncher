@@ -16,7 +16,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalAnimationsRemoved
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,8 +46,10 @@ import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
 class LauncherActivity : ComponentActivity(), LauncherActions {
     private val viewModel: HomeViewModel by viewModels()
     private val homePressed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private var animationsRemoved by mutableStateOf(false)
     private var isDefaultHome by mutableStateOf(true)
     private var resumed = false
+    private var restoring = false
 
     /** ウィジェットを置く途中の状態（許可・設定画面から戻るまで）。 */
     private var pendingWidget: PendingWidget? = null
@@ -82,7 +86,9 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             val state by viewModel.state.collectAsStateWithLifecycle()
             LauncherTheme(state.settings.colorTheme, state.settings.customSeedArgb, state.settings.fontFamily) {
                 ProvideLauncherHaptics(state.settings.haptics) {
-                    HomeScreen(viewModel, this, homePressed, isDefaultHome)
+                    CompositionLocalProvider(LocalAnimationsRemoved provides animationsRemoved) {
+                        HomeScreen(viewModel, this, homePressed, isDefaultHome)
+                    }
                 }
             }
         }
@@ -90,6 +96,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
 
     override fun onStart() {
         super.onStart()
+        viewModel.setVisible(true)
         launcherApp.widgets.startListening()
         launcherApp.wallpaper.refresh()
         refreshDefaultHome()
@@ -97,6 +104,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
 
     override fun onResume() {
         super.onResume()
+        animationsRemoved = !android.animation.ValueAnimator.areAnimatorsEnabled()
         resumed = true
         restoreNextWidget()
     }
@@ -106,20 +114,28 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
      * 許可（ACTION_APPWIDGET_BIND）と設定の画面を通す。取り消したら、その項目はホームから外す。
      */
     private fun restoreNextWidget() {
-        if (pendingWidget != null) return
+        if (!resumed || restoring || pendingWidget != null) return
+        restoring = true
         lifecycleScope.launch {
             val layout = launcherApp.store.layout.first()
-            val item = layout.pages.flatMap { it.items }.filterIsInstance<WidgetItem>()
-                .firstOrNull { it.unbound } ?: return@launch
-            if (pendingWidget != null) return@launch
+            val item = layout.widgets().firstOrNull { it.unbound }
+            if (item == null || !resumed || pendingWidget != null) {
+                restoring = false
+                return@launch
+            }
             val provider = ComponentName.unflattenFromString(item.provider)
             val info = provider?.let { p ->
                 withContext(Dispatchers.IO) {
                     AppWidgetManager.getInstance(this@LauncherActivity).getInstalledProvidersForProfile(Process.myUserHandle()).firstOrNull { it.provider == p }
                 }
             }
+            if (!resumed || pendingWidget != null) {
+                restoring = false
+                return@launch
+            }
             if (info == null) {
-                viewModel.removeItemNow(item.id)
+                viewModel.removeWidgetNow(item.id)
+                restoring = false
                 restoreNextWidget()
                 return@launch
             }
@@ -127,6 +143,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             val id = host.allocateId()
             val pending = PendingWidget(id, info, item.span, 0, restoreItem = item.id)
             pendingWidget = pending
+            restoring = false
             if (host.bindIfAllowed(id, info.provider)) {
                 configureOrPlace(pending)
             } else {
@@ -145,6 +162,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     }
 
     override fun onStop() {
+        viewModel.setVisible(false)
         launcherApp.widgets.stopListening()
         super.onStop()
     }
@@ -235,6 +253,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     }
 
     override fun addWidget(info: AppWidgetProviderInfo, cellWidthPx: Float, cellHeightPx: Float, page: Int) {
+        if (pendingWidget != null) return
         val settings = viewModel.state.value.settings
         val (w, h) = spanFor(info, cellWidthPx, cellHeightPx, settings.columns, settings.rows)
         val host = launcherApp.widgets
@@ -284,8 +303,10 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     private fun placeWidget(p: PendingWidget) {
         pendingWidget = null
         if (p.restoreItem != null) {
+            restoring = true
             lifecycleScope.launch {
                 viewModel.bindRestoredWidgetNow(p.restoreItem, p.id)
+                restoring = false
                 restoreNextWidget()
             }
         } else {
@@ -298,8 +319,10 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         pendingWidget = null
         p?.let { launcherApp.widgets.deleteId(it.id) }
         if (p?.restoreItem != null) {
+            restoring = true
             lifecycleScope.launch {
-                viewModel.removeItemNow(p.restoreItem)
+                viewModel.removeWidgetNow(p.restoreItem)
+                restoring = false
                 restoreNextWidget()
             }
         }

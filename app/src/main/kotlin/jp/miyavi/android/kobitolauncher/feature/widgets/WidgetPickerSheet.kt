@@ -180,7 +180,7 @@ fun WidgetPickerSheet(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = progress.value }
-                .backdropBlur(6)
+                .backdropBlur()
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { close() },
         )
         val shape = RoundedCornerShape(topStart = SEGMENT_OUTER + 4.dp, topEnd = SEGMENT_OUTER + 4.dp)
@@ -326,7 +326,7 @@ private fun AppRow(
     val gap by animateDpAsState(if (expanded) Spacing.s else 0.dp, motion.defaultSpatialSpec(), label = "widgetRowGap")
     val container by animateColorAsState(if (expanded) colors.surfaceContainerHighest else colors.surfaceContainerHigh, motion.defaultEffectsSpec(), label = "widgetRowColor")
     val turn by animateFloatAsState(if (expanded) 90f else 0f, motion.defaultSpatialSpec(), label = "widgetRowChevron")
-    val chevronCorner by animateDpAsState(if (expanded) 12.dp else 20.dp, motion.defaultSpatialSpec(), label = "widgetRowChevronShape")
+    val chevronCorner by animateDpAsState(if (expanded) Spacing.m else Dimens.chevronRadius, motion.defaultSpatialSpec(), label = "widgetRowChevronShape")
     val chevronColor by animateColorAsState(if (expanded) colors.primary else colors.surfaceContainerHighest, motion.defaultEffectsSpec(), label = "widgetRowChevronColor")
     val chevronContent by animateColorAsState(if (expanded) colors.onPrimary else colors.onSurfaceVariant, motion.defaultEffectsSpec(), label = "widgetRowChevronContent")
     val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)

@@ -95,6 +95,13 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
         refresh(force = true)
     }
 
+    // 描画中の参照を壊さないよう recycle せず、次の onStart で読み直す。
+    fun trimMemory() {
+        job?.cancel()
+        checkedId = null
+        _state.value = WallpaperState.Unknown
+    }
+
     /** 前に調べたシステムの壁紙の ID。 */
     private var checkedId: Int? = null
 

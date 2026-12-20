@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -138,7 +138,7 @@ fun rememberAppIcon(entry: AppEntry?, spec: IconSpec): ImageBitmap? {
     val cache = app.icons
     val dpi = context.resources.displayMetrics.densityDpi
     // 出どころ（差し替え・アイコンパック）を読み終えるまでは描かない（アプリの絵が出てからパックの絵に入れ替わるのを避ける）
-    val source by app.iconSource.state.collectAsState()
+    val source by app.iconSource.state.collectAsStateWithLifecycle()
     val src = source
     val key = if (entry != null && src != null) src.keyFor(entry) else null
     val image by produceState(initialValue = key?.let { cache.peek(it, spec) }, key, spec) {

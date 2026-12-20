@@ -58,12 +58,12 @@ import androidx.compose.ui.focus.FocusRequester
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.withToggleHaptics
 import jp.miyavi.android.kobitolauncher.core.icons.IconPack
 import jp.miyavi.android.kobitolauncher.core.icons.IconPackInfo
 import jp.miyavi.android.kobitolauncher.core.icons.IconSpec
 import jp.miyavi.android.kobitolauncher.core.model.IconOverride
-import jp.miyavi.android.kobitolauncher.core.search.SearchMatcher
 import jp.miyavi.android.kobitolauncher.feature.drawer.SearchField
 import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.Dispatchers
@@ -104,13 +104,12 @@ fun IconPickerPage(
             if (stamp != null) { toggle(true); onPick(IconOverride(image = stamp)) }
         }
     }
-    val p = pack
-    val names = remember(p, query) {
-        if (p == null) emptyList() else {
-            val suggested = p.drawableNameFor(entry.component)
-            val q = SearchMatcher.normalize(query)
-            val all = if (q.isEmpty()) p.drawableNames else p.drawableNames.filter { SearchMatcher.normalize(it.replace('_', ' ')).contains(q) }
-            listOfNotNull(suggested?.takeIf { q.isEmpty() || it in all }) + all.filter { it != suggested }
+    val p = pack?.takeIf { it.info.packageName == browse }
+    val names by androidx.compose.runtime.key(p, entry.component) {
+        produceState(emptyList<String>(), query) {
+            if (p != null) value = withContext(Dispatchers.Default) {
+                p.searchDrawables(entry.component, query)
+            }
         }
     }
     Column {
@@ -154,7 +153,12 @@ fun IconPickerPage(
                         modifier = Modifier.padding(top = Spacing.m),
                     ) {
                         items(list, key = { it.packageName }) { info ->
-                            PackChip(info.label, selected = info.packageName == browse) { browsing = info.packageName }
+                            PackChip(info.label, selected = info.packageName == browse) {
+                                if (info.packageName != browse) {
+                                    toggle(true)
+                                    browsing = info.packageName
+                                }
+                            }
                         }
                     }
                 }
@@ -206,7 +210,7 @@ private fun PillButton(icon: Int, label: String, emphasized: Boolean, onClick: (
     val content = if (emphasized) colors.onPrimaryContainer else colors.onSurface
     Row(
         Modifier
-            .heightIn(min = PILL_HEIGHT)
+            .heightIn(min = Dimens.minTouchTarget)
             .clip(CircleShape)
             .background(container)
             .clickable(role = Role.Button, onClick = onClick)
@@ -214,7 +218,7 @@ private fun PillButton(icon: Int, label: String, emphasized: Boolean, onClick: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
+        Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(Dimens.actionIcon))
         Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
     }
 }
@@ -224,12 +228,12 @@ private fun PillButton(icon: Int, label: String, emphasized: Boolean, onClick: (
 private fun PackChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    val corner by animateDpAsState(if (selected) CHIP_HEIGHT / 2 else CHIP_CORNER, motion.fastSpatialSpec(), label = "packChipCorner")
+    val corner by animateDpAsState(if (selected) Dimens.minTouchTarget / 2 else CHIP_CORNER, motion.fastSpatialSpec(), label = "packChipCorner")
     val container by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, motion.defaultEffectsSpec(), label = "packChipColor")
     Row(
         Modifier
             .minimumInteractiveComponentSize()
-            .heightIn(min = CHIP_HEIGHT)
+            .heightIn(min = Dimens.minTouchTarget)
             .clip(RoundedCornerShape(corner))
             .background(container)
             .clickable(role = Role.RadioButton, onClick = onClick)
@@ -238,7 +242,7 @@ private fun PackChip(label: String, selected: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        if (selected) Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(16.dp))
+        if (selected) Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(Dimens.smallIcon))
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) colors.onSecondaryContainer else colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -280,14 +284,12 @@ private fun PackIconCell(pack: IconPack, name: String, spec: IconSpec, selected:
                 Modifier.align(Alignment.BottomEnd).size(CHECK_SIZE).background(colors.primary, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(12.dp))
+                Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(Dimens.checkIcon))
             }
         }
     }
 }
 
-private val PILL_HEIGHT = 48.dp
-private val CHIP_HEIGHT = 40.dp
 private val CHIP_CORNER = 10.dp
 private val GRID_CELL = 64.dp
 private val CELL_CORNER = 20.dp

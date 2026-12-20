@@ -47,7 +47,13 @@ object BackupCodec {
         val layout = backup.layout
         if (layout.pages.size > MAX_PAGES || layout.dock.size > MAX_PAGES) return false
         if (layout.pages.map { it.id }.toSet().size != layout.pages.size) return false
-        val all = layout.allItems().flatMap { if (it is FolderItem) sequenceOf(it) + it.contents else sequenceOf(it) }.toList()
+        val all = layout.allItems().flatMap {
+            when (it) {
+                is FolderItem -> sequenceOf(it) + it.contents
+                is WidgetItem -> it.members.asSequence()
+                else -> sequenceOf(it)
+            }
+        }.toList()
         if (all.size > MAX_ITEMS) return false
         if (all.map { it.id }.toSet().size != all.size) return false
         if (all.any { it.span.w < 1 || it.span.h < 1 || it.cell.x < 0 || it.cell.y < 0 }) return false
@@ -74,7 +80,7 @@ object BackupCodec {
     fun encode(layout: HomeLayout, hidden: Set<AppKey>, settings: LauncherSettings, now: Long): String {
         // ウィジェットの ID は端末ごとなので書かない（提供元・位置・大きさだけ）
         val stripped = layout.copy(
-            pages = layout.pages.map { p -> p.copy(items = p.items.map { if (it is WidgetItem) it.copy(appWidgetId = WidgetItem.UNBOUND) else it }) },
+            pages = layout.pages.map { p -> p.copy(items = p.items.map { if (it is WidgetItem) it.copy(appWidgetId = WidgetItem.UNBOUND, stack = it.stack.map { s -> s.copy(appWidgetId = WidgetItem.UNBOUND) }) else it }) },
         )
         // 写真から選んだアイコンの絵は手元のファイルなので書かない（アイコンパックの差し替えは書く）
         val portable = settings.copy(iconOverrides = settings.iconOverrides.filterValues { it.image == null })
@@ -97,7 +103,10 @@ object BackupCodec {
         fun keep(item: HomeItem): HomeItem? = when (item) {
             is AppItem -> if (isInstalled(item.app.packageName, item.app.className)) item.copy(app = item.app.copy(user = userSerial)) else { skipped++; null }
             is ShortcutItem -> if (isInstalled(item.packageName, null)) item.copy(user = userSerial) else { skipped++; null }
-            is WidgetItem -> if (hasWidgetProvider(item.provider)) { widgets++; item.copy(appWidgetId = WidgetItem.UNBOUND) } else { skipped++; null }
+            is WidgetItem -> WidgetItem.stackOf(
+                item.members.mapNotNull { if (hasWidgetProvider(it.provider)) { widgets++; it.copy(appWidgetId = WidgetItem.UNBOUND) } else { skipped++; null } },
+                item,
+            )
             is FolderItem -> FolderRules.normalize(item.copy(contents = item.contents.mapNotNull { keep(it) as? jp.miyavi.android.kobitolauncher.core.model.LeafItem }))
         }
         val settings = backup.settings.sanitized()
@@ -106,7 +115,7 @@ object BackupCodec {
             dock = backup.layout.dock.map { it?.let(::keep) },
         )
         layout = GridPlacement.trimEmptyPages(GridPlacement.reflow(layout, settings.columns, settings.rows, settings.dockSize))
-        val maxId = layout.allItems().flatMap { if (it is FolderItem) sequenceOf(it) + it.contents else sequenceOf(it) }.maxOfOrNull { it.id } ?: 0
+        val maxId = (layout.allItems().flatMap { if (it is FolderItem) sequenceOf(it) + it.contents else sequenceOf(it) } + layout.widgets()).maxOfOrNull { it.id } ?: 0
         layout = layout.copy(nextId = maxOf(layout.nextId, maxId + 1))
         val hidden = backup.hidden.filter { isInstalled(it.packageName, it.className) }.map { it.copy(user = userSerial) }.toSet()
         return Result.Ok(layout, hidden, settings, skipped, widgets)
