@@ -86,6 +86,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -211,7 +212,7 @@ class DrawerController(
 /**
  * アプリ一覧（US1）。持ち手・検索欄・50 音順の格子・スクロールバー。面はドックとは別の個別の設定（FR-039）。
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AppDrawerSheet(
     state: HomeUiState,
@@ -244,6 +245,28 @@ fun AppDrawerSheet(
                 keyboard?.show()
                 drawer.focusSearch = false
             }
+        }
+    }
+
+    // 閉じ始めたら（ホームのジェスチャー・「戻る」・下へ引く）、検索欄のフォーカスと入力を消す（Pixel と同じ。次に開いたときは空から）
+    LaunchedEffect(drawer) {
+        snapshotFlow { drawer.progress.targetValue == 0f }.collect { closing ->
+            if (closing) {
+                focusManager.clearFocus()
+                keyboard?.hide()
+                query = ""
+            }
+        }
+    }
+    // キーボードを閉じたら検索欄のフォーカスも外す（フォーカスが残ると入力欄が「戻る」を取り続け、
+    // 入力中にホームへ戻れなかった。マスター指摘 2026-12-20）
+    val imeVisible = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    var imeWasVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) imeWasVisible = true
+        else if (imeWasVisible) {
+            imeWasVisible = false
+            focusManager.clearFocus()
         }
     }
 
