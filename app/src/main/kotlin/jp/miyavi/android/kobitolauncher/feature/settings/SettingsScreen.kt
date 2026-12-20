@@ -429,6 +429,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                             page = SettingsPage.Licenses
                         }
                     }
+                    // 版の表示（オープンソースのライセンスの下。押す所ではないので印も矢印も出さない。マスター指定 2026-12-20）
+                    item { VersionRow() }
                     }
                     SettingsPage.Licenses -> {
                         licensesList(licenses) { openedLicense = it }
@@ -1273,6 +1275,25 @@ private fun ActionRow(
             painterResource(if (external) R.drawable.ic_huge_arrow_up_right else R.drawable.ic_huge_chevron_right),
             contentDescription = null, tint = content.copy(alpha = 0.75f), modifier = Modifier.size(20.dp),
         )
+    }
+}
+
+/** アプリの版（versionName と versionCode）。読むだけの行。 */
+@Composable
+private fun VersionRow() {
+    val colors = MaterialTheme.colorScheme
+    val version = stringResource(R.string.version_value, jp.miyavi.android.kobitolauncher.BuildConfig.VERSION_NAME, jp.miyavi.android.kobitolauncher.BuildConfig.VERSION_CODE)
+    Row(
+        Modifier
+            .padding(horizontal = Spacing.l, vertical = Spacing.xs)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics(mergeDescendants = true) { }
+            .padding(horizontal = Spacing.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.version_label), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(version, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
     }
 }
 

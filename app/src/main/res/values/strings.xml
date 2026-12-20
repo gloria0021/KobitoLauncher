@@ -267,4 +267,6 @@
     <string name="app_settings_icon_no_pack">No icon packs installed. You can still pick a photo.</string>
     <string name="app_settings_icon_suggested">Pack’s icon for this app</string>
     <string name="app_settings_icon_photo_failed">Couldn’t read that image</string>
+    <string name="version_label">Version</string>
+    <string name="version_value">%1$s (%2$d)</string>
 </resources>
