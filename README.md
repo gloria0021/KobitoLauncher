@@ -26,22 +26,31 @@ Choose from two kinds of translucency: Glass and Blur. It applies to widgets too
   <img src="docs/media/folder-open.jpg" width="220" alt="An open folder">
 </p>
 
-### Look
+### Widget stacks
 
-Three themes: Dynamic, Standard and Custom. Icons come in Normal, Minimal or Translucent, and you can use fonts from Google Fonts.
-
-### Folders
-
-Two sizes, small and large. Open apps straight from a large folder.
-
-### Menus, shortcuts and search
-
-Long-press for widgets, wallpaper and style. Open an app in a bubble, or swipe up on an icon to open another app. Find apps by name, and search the web right from there.
+Stack widgets of the same size by dropping one onto another. Swipe up or down to switch between them. Long-press and choose Edit stack to spread them out as cards, where you can reorder them, remove one, or move one back to the home screen.
 
 <p>
-  <img src="docs/media/home-menu.jpg" width="220" alt="Home screen long-press menu">
+  <img src="docs/media/widget-stack.jpg" width="220" alt="Scrolling through a widget stack, with its widgets shown as cards">
+  <img src="docs/media/widget-stack-edit.jpg" width="220" alt="Editing a widget stack, with buttons to remove a widget or move it to the home screen">
+</p>
+
+### Custom app settings
+
+Edit each app's label, icon, swipe-up shortcut and visibility.
+
+<p>
+  <img src="docs/media/app-settings.jpg" width="220" alt="App settings with the app's icon and name, Swipe up to open, Show in All apps and App info">
+  <img src="docs/media/app-settings-swipe.jpg" width="220" alt="Choosing the app that opens when you swipe up on an icon">
+</p>
+
+### Bubbles
+
+Long-press an app and tap Bubble to open it in a small floating window. It stays on top of the screen while you use other apps.
+
+<p>
   <img src="docs/media/app-menu.jpg" width="220" alt="App long-press menu with shortcuts, bubble and app settings">
-  <img src="docs/media/search.jpg" width="220" alt="Searching apps">
+  <img src="docs/media/bubble.jpg" width="220" alt="A maps app open in a small window, with bubbles lined up above it">
 </p>
 
 ## Permissions

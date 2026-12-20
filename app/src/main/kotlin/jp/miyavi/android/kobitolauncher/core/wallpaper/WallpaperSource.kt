@@ -325,29 +325,17 @@ class PowerSaveMonitor(context: Context) {
 }
 
 /**
- * 端末の「壁紙とスタイル」を開く。標準の ACTION_SET_WALLPAPER を、受け手を 1 つに絞って送る（ホームの長押しのメニューと設定から）。
- * 1. Pixel・AOSP の壁紙アプリ（com.google.android.apps.wallpaper → com.android.wallpaper）
- * 2. それ以外の端末は、受け手のうち端末に初めから入っているアプリ（Galaxy・Xiaomi などのメーカーの壁紙／テーマのアプリ）。
- *    ライブ壁紙の一覧（livepicker）は壁紙全体の画面ではないので除く。名前に wallpaper・theme を含むアプリを先に取る
- *    （ColorOS は先にギャラリーの「壁紙に設定」が見つかり、壁紙とスタイル com.oplus.wallpapers が開かなかった。マスター指摘 2026-12-19）
- * 3. それも無ければ選ぶ画面
+ * 端末の「壁紙とスタイル」（色・ロック画面・時計）を開く。Pixel・AOSP の壁紙アプリだけ（Launcher3 と同じ ACTION_SET_WALLPAPER）。
+ * ほかのメーカーは同じ呼び出しで壁紙を選ぶだけの画面が開き、ランチャーの壁紙と入り口が 2 系統になるので null（出さない。
+ * ColorOS で壁紙の選択が開いた。マスター指摘 2026-12-20）。
  */
-fun Context.wallpaperPickerIntent(): Intent {
+fun Context.styleIntent(): Intent? {
     val base = Intent(Intent.ACTION_SET_WALLPAPER)
         // Launcher3 と同じ。ピッカーが「ランチャーから開いた」と分かるようにする
         .putExtra("com.android.wallpaper.LAUNCH_SOURCE", "app_launched_launcher")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val pm = packageManager
-    val picker = WALLPAPER_PICKER_PACKAGES.firstOrNull { pkg ->
-        pm.queryIntentActivities(Intent(base).setPackage(pkg), 0).isNotEmpty()
-    }
-        ?: pm.queryIntentActivities(base, 0).filter { info ->
-            val app = info.activityInfo.applicationInfo
-            app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 && info.activityInfo.packageName != LIVE_PICKER_PACKAGE
-        }.minByOrNull { info -> if (STYLE_HINTS.any { it in info.activityInfo.packageName }) 0 else 1 }?.activityInfo?.packageName
-    return if (picker != null) base.setPackage(picker) else Intent.createChooser(base, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return STYLE_PICKER_PACKAGES.firstOrNull { pkg -> packageManager.queryIntentActivities(Intent(base).setPackage(pkg), 0).isNotEmpty() }
+        ?.let { base.setPackage(it) }
 }
 
-private val WALLPAPER_PICKER_PACKAGES = listOf("com.google.android.apps.wallpaper", "com.android.wallpaper")
-private val STYLE_HINTS = listOf("wallpaper", "theme")
-private const val LIVE_PICKER_PACKAGE = "com.android.wallpaper.livepicker"
+private val STYLE_PICKER_PACKAGES = listOf("com.google.android.apps.wallpaper", "com.android.wallpaper")

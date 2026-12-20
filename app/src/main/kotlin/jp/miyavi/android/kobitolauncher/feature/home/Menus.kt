@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -534,7 +535,7 @@ fun HomeMenuCards(
     canAddWidgets: Boolean,
     onWidgets: () -> Unit,
     onWallpaper: () -> Unit,
-    onStyle: () -> Unit,
+    onStyle: (() -> Unit)?,
     onSettings: () -> Unit,
     onLock: (Boolean) -> Unit,
 ) {
@@ -553,8 +554,15 @@ fun HomeMenuCards(
             onClick = onWallpaper, modifier = Modifier.weight(1f),
         )
     }
+    val toggle = withToggleHaptics { on -> onLock(on) }
     Row(horizontalArrangement = Arrangement.spacedBy(MENU_CARD_GAP)) {
-        HomeTile(
+        // スタイルが無い端末（Pixel・AOSP の壁紙とスタイルが無い）では、その場所にロックをスイッチ付きのタイルで置き、帯を省く（マスター指定 2026-12-20）
+        if (onStyle == null) HomeTile(
+            if (locked) R.drawable.ic_huge_lock else R.drawable.ic_huge_unlock, stringResource(R.string.menu_lock), null,
+            androidx.compose.material3.MaterialShapes.SoftBurst,
+            container = null, onContainer = null, badge = colors.secondaryContainer, onBadge = colors.onSecondaryContainer,
+            onClick = { toggle(!locked) }, modifier = Modifier.weight(1f), checked = locked,
+        ) else HomeTile(
             R.drawable.ic_huge_paint, stringResource(R.string.menu_style_short), stringResource(R.string.wallpaper_change),
             androidx.compose.material3.MaterialShapes.SoftBurst,
             container = null, onContainer = null, badge = colors.secondaryContainer, onBadge = colors.onSecondaryContainer,
@@ -567,10 +575,10 @@ fun HomeMenuCards(
             onClick = onSettings, modifier = Modifier.weight(1f),
         )
     }
+    if (onStyle == null) return
     // ロックはその場で切り替える（閉じない）。スイッチのつまみに錠の印
     val spec = menuSpec()
     val band = rememberGlassBand()
-    val toggle = withToggleHaptics { on -> onLock(on) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -612,6 +620,8 @@ private fun HomeTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** null でなければ切り替えのタイル（右上にスイッチ。押してもメニューを閉じない）。 */
+    checked: Boolean? = null,
 ) {
     val motion = MaterialTheme.motionScheme
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -643,12 +653,16 @@ private fun HomeTile(
                     drawRoundRect(pressLayer, cornerRadius = radius, alpha = k.coerceIn(0f, 1f))
                 }
             }
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .then(
+                if (checked != null) Modifier.toggleable(checked, interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Switch) { onClick() }
+                else Modifier.clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+            )
             .semantics(mergeDescendants = true) { contentDescription = description ?: label }
             .padding(HOME_TILE_PADDING),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         val content: @Composable () -> Unit = {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Box(
                 Modifier
                     .size(HOME_BADGE)
@@ -658,6 +672,15 @@ private fun HomeTile(
             ) {
                 Icon(painterResource(icon), contentDescription = null, tint = onBadge, modifier = Modifier.size(HOME_BADGE_ICON).graphicsLayer { rotationZ = -turn })
             }
+            if (checked != null) {
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = checked,
+                    onCheckedChange = null,
+                    thumbContent = if (checked) ({ Icon(painterResource(R.drawable.ic_huge_lock), contentDescription = null, modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize)) }) else null,
+                )
+            }
+          }
             Text(
                 label,
                 style = MenuTextStyle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),

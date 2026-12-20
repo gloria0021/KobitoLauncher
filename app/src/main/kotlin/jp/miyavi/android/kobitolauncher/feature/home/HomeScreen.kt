@@ -11,7 +11,7 @@ import androidx.compose.runtime.key
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_LEAD_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_BOUNCE_HEIGHT
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
-import jp.miyavi.android.kobitolauncher.core.wallpaper.wallpaperPickerIntent
+import jp.miyavi.android.kobitolauncher.core.wallpaper.styleIntent
 import jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetProviderInfo
@@ -1431,9 +1431,11 @@ private fun MenuOverlay(
                         canAddWidgets = LayoutLock.allows(locked, LayoutLock.Action.Add),
                         onWidgets = onWidgets,
                         onWallpaper = onPickWallpaper,
-                        onStyle = {
-                            onDismiss()
-                            runCatching { context.startActivity(context.wallpaperPickerIntent()) }
+                        onStyle = remember { context.styleIntent() }?.let { intent ->
+                            {
+                                onDismiss()
+                                runCatching { context.startActivity(intent) }
+                            }
                         },
                         onSettings = { onDismiss(); actions.openSettings() },
                         onLock = { onLockSet(it) },

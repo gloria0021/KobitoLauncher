@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -71,7 +74,7 @@ fun SwipePickerPage(
     spec: IconSpec,
     onPick: (AppKey?) -> Unit,
     listMaxHeight: Dp,
-    under: androidx.compose.ui.graphics.Color? = null,
+    under: androidx.compose.ui.graphics.Color,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selected by remember(current) { mutableStateOf(current) }
@@ -99,9 +102,13 @@ fun SwipePickerPage(
             modifier = Modifier.padding(horizontal = Spacing.l, vertical = Spacing.m),
             under = under,
         )
-        LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
-            items(list, key = { it.key.toString() }) { app ->
-                PickerRow(app, spec, selected = app.key == selected) { choose(app.key) }
+        // 行の文字は面の後ろに実際に見える色で明暗を決める（ライトで暗い壁紙のとき黒い名前が沈んだ。マスター指摘 2026-12-20）
+        val band = rememberGlassBand()
+        GlassInk(under, band) {
+            LazyColumn(Modifier.heightIn(max = listMaxHeight).glassBand(band)) {
+                items(list, key = { it.key.toString() }) { app ->
+                    PickerRow(app, spec, selected = app.key == selected) { choose(app.key) }
+                }
             }
         }
     }

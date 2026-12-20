@@ -162,7 +162,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import jp.miyavi.android.kobitolauncher.R
-import jp.miyavi.android.kobitolauncher.core.wallpaper.wallpaperPickerIntent
+import jp.miyavi.android.kobitolauncher.core.wallpaper.styleIntent
 import jp.miyavi.android.kobitolauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassEnvironment
@@ -212,6 +212,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val wallpaper = remember(wallpaperLook, wallpaperState) { PreviewBackdrop(wallpaperLook, (wallpaperState as? WallpaperState.Ready)?.bitmap) }
     var pickFailed by remember { mutableStateOf(false) }
     val wallpaperPicker = rememberWallpaperPicker { ok -> if (!ok) pickFailed = true }
+    val styleIntent = remember { context.styleIntent() }
     // 壁紙のぼかしは OS に任せる。OS が切っているとき（省電力モードなど）は、透過効果を色の面で見せる
     val windowBlur = rememberCrossWindowBlurEnabled()
     val powerSave by app.powerSave.powerSave.collectAsStateWithLifecycle()
@@ -496,7 +497,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     // 壁紙を選ぶ場所は設定ではここ 1 つ（マスター指定 2026-12-18。2026-12-19 に透過効果のページへ移した）。ランチャーで選んだ壁紙だけ透過効果が壁紙まで届く（案 A）。
                     // 状態をカードで見せ、その場で選べる。端末の画面は壁紙ではなく色・ロック画面のための「端末のスタイル」として置く
                     item { WallpaperCard(wallpaperState, wallpaperPicker.busy, pickFailed, wallpaperPicker::pick) }
-                    item { ActionRow(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action), external = true) { runCatching { context.startActivity(context.wallpaperPickerIntent()) } } }
+                    // 端末のスタイルは Pixel・AOSP の「壁紙とスタイル」があるときだけ（ほかの端末では壁紙の選択が開き、入り口が 2 系統になる）
+                    styleIntent?.let { intent -> item { ActionRow(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action), external = true) { runCatching { context.startActivity(intent) } } } }
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
                     // 壁紙のぼかし。ランチャーで選んだ壁紙は自前でぼかし、それ以外は OS のぼかし（ライブ壁紙もぼける）。
                     // どちらもできないとき（OS がぼかしを切っている）は触れなくし、理由を出す

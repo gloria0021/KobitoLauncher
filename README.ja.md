@@ -26,22 +26,31 @@ KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と
   <img src="docs/media/folder-open.jpg" width="220" alt="開いたフォルダ">
 </p>
 
-### 見た目
+### ウィジェットのスタック
 
-テーマはダイナミック・標準・カスタムの 3 種。アイコンは通常・ミニマル・透過効果から選べて、Google Fonts のフォントも使えます。
-
-### フォルダ
-
-小と大の 2 サイズ。大のフォルダからはそのままアプリを開けます。
-
-### メニュー・ショートカット・検索
-
-長押しでウィジェット・壁紙・スタイルへ。アプリはバブルで開いたり、アイコンを上へスワイプして別のアプリを開いたりできます。検索はアプリを名前で探せて、そのまま Web 検索もできます。
+同じ大きさのウィジェットは重ねるとスタックできます。上下にスワイプして切り替えが可能。長押しの「スタックを編集」でカードに広げて、並べ替え・削除・ホームへ戻すができます。
 
 <p>
-  <img src="docs/media/home-menu.jpg" width="220" alt="ホームの長押しのメニュー">
+  <img src="docs/media/widget-stack.jpg" width="220" alt="スクロール中のウィジェットのスタック。中のウィジェットがカードになって並ぶ">
+  <img src="docs/media/widget-stack-edit.jpg" width="220" alt="スタックの編集。ウィジェットを消すボタンとホームへ戻すボタン">
+</p>
+
+### アプリのカスタム設定
+
+ラベル名、アイコン画像、スワイプによるアプリ呼び出し、アプリ非表示を個別に編集できます。
+
+<p>
+  <img src="docs/media/app-settings.jpg" width="220" alt="アプリ設定。アイコンと名前、上へスワイプで開く、アプリ一覧に表示、アプリ情報">
+  <img src="docs/media/app-settings-swipe.jpg" width="220" alt="アイコンを上へスワイプしたときに開くアプリを選ぶ画面">
+</p>
+
+### バブル
+
+アプリを長押しして「バブル」を押すと、そのアプリを小窓で開けます。ほかのアプリを使いながら、画面の上に浮かべておけます。
+
+<p>
   <img src="docs/media/app-menu.jpg" width="220" alt="ショートカット・バブル・アプリ設定のあるアプリの長押しのメニュー">
-  <img src="docs/media/search.jpg" width="220" alt="アプリの検索">
+  <img src="docs/media/bubble.jpg" width="220" alt="小窓で開いた地図アプリと、上に並んだバブル">
 </p>
 
 ## 権限
