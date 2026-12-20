@@ -79,7 +79,7 @@ private val HIT_SLOP_BELOW = 28.dp
  * 持ち上げたときの置き場（案 B「浮かぶツールバー」。マスター選択 2026-12-18）。M3 Expressive のつながったボタンの群れが上から弾んで降り、
  * ふだんは印だけ。指が乗ったボタンだけが横へ伸びて名前を出し、丸い形と強い色に変わる（形と色で置ける位置を示す。AGENTS.md 2.2）。
  * 色の役割: 非表示は primary、アプリ設定は tertiary、アンインストールと「ホームから外す」は error（危ない操作）。
- * アプリ一覧から: 隠す・アプリ設定（2026-12-20。以前はアプリ情報）・アンインストール。ホーム・ドック・フォルダから: 「ホームから外す」の × だけ（ロック中は出さない）。
+ * アプリ一覧から: 隠す・アプリ設定（2026-12-20。以前はアプリ情報）・アンインストール、群れの右に独立したキャンセル。ホーム・ドック・フォルダから: 「ホームから外す」の × だけ（ロック中は出さない）。
  * 指の位置は DragController が見て、ここは見た目と位置の報告だけ。
  */
 @Composable
@@ -97,6 +97,8 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
             if (uninstallable) add(DragAction.Uninstall)
         }
     }
+    // アプリ一覧から持ち出したときだけ、群れの右に独立したキャンセルのピル（何もせずにやめる。マスター指定 2026-12-20）
+    val cancelable = fromDrawer
     LaunchedEffect(show) { if (!show) drag.geometry.actionTargets = emptyMap() }
     // 置き場を出している間はステータスバーを隠し、その場所を使う（時計やアイコンと重ならない。マスター指摘 2026-12-18）
     val view = LocalView.current
@@ -116,7 +118,11 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
         exit = slideOutVertically(motion.fastSpatialSpec()) { -it } + fadeOut(motion.fastEffectsSpec()),
         label = "dragActionBar",
     ) {
-        Box(Modifier.fillMaxWidth().padding(top = TOOLBAR_TOP), contentAlignment = Alignment.TopCenter) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = TOOLBAR_TOP),
+            horizontalArrangement = Arrangement.spacedBy(CANCEL_GAP, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.Top,
+        ) {
             val barSpec = menuSpec()
             val band = rememberGlassBand()
             Row(
@@ -140,12 +146,39 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
                             if (!showing) return@onGloballyPositioned
                             // 指の当たりは、ボタンの間の半分ずつと、下へ少し広げる（隣と隙間なく、狙いやすく）
                             val b = coords.boundsInRoot()
+                            // 端の外側は面の余白まで（キャンセルのピルとの間には広げない）
                             val half = with(density) { (BUTTON_GAP / 2).toPx() + TOOLBAR_PADDING.toPx() * if (index == 0 || index == actions.lastIndex) 1 else 0 }
                             val hit = Rect(b.left - half, 0f, b.right + half, b.bottom + with(density) { HIT_SLOP_BELOW.toPx() })
                             drag.geometry.actionTargets = drag.geometry.actionTargets + (action to hit)
                         },
                     )
                 }
+                }
+            }
+            if (cancelable) {
+                val cancelBand = rememberGlassBand()
+                Box(
+                    Modifier
+                        .glassPanel(barSpec, RoundedCornerShape(OUTER_CORNER + TOOLBAR_PADDING), cancelBand)
+                        .padding(TOOLBAR_PADDING)
+                        .animateContentSize(motion.defaultSpatialSpec()),
+                ) {
+                    GlassInk(barSpec, cancelBand) {
+                        ToolbarSlot(
+                            action = DragAction.Cancel,
+                            active = drag.target == DropTarget.Action(DragAction.Cancel),
+                            first = true,
+                            last = true,
+                            solo = false,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                if (!showing) return@onGloballyPositioned
+                                val b = coords.boundsInRoot()
+                                val half = with(density) { TOOLBAR_PADDING.toPx() }
+                                val hit = Rect(b.left - half, 0f, b.right + half, b.bottom + with(density) { HIT_SLOP_BELOW.toPx() })
+                                drag.geometry.actionTargets = drag.geometry.actionTargets + (DragAction.Cancel to hit)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -162,11 +195,14 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
         DragAction.AppSettings -> R.drawable.ic_huge_settings to R.string.menu_app_settings
         DragAction.Uninstall -> R.drawable.ic_huge_delete to R.string.menu_uninstall
         DragAction.Remove -> R.drawable.ic_huge_close to R.string.menu_remove
+        DragAction.Cancel -> R.drawable.ic_huge_close to R.string.cancel
     }
     val (hot, onHot) = when (action) {
         DragAction.Hide -> colors.primary to colors.onPrimary
         DragAction.AppSettings -> colors.tertiary to colors.onTertiary
         DragAction.Uninstall, DragAction.Remove -> colors.error to colors.onError
+        // キャンセルは何も起きないので、役割の色ではなく中立の強い色
+        DragAction.Cancel -> colors.inverseSurface to colors.inverseOnSurface
     }
     // 1 つだけ（ホームから削除）のときは、何の置き場か初めから分かるよう、役割の色の淡い面に印と名前を出しておく。
     // 指が乗ると強い色に変わり、少し膨らんで × が回る（ただの文字に見えていた。マスター指摘 2026-12-19）
@@ -174,7 +210,8 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
     val onIdle = if (solo) colors.onErrorContainer else colors.onSurface
     val container by animateColorAsState(if (active) hot else idle, motion.defaultEffectsSpec(), label = "toolbarSlotContainer")
     val content by animateColorAsState(if (active) onHot else onIdle, motion.defaultEffectsSpec(), label = "toolbarSlotContent")
-    val grow by animateFloatAsState(if (solo && active) SOLO_ACTIVE_SCALE else 1f, motion.fastSpatialSpec(), label = "toolbarSlotGrow")
+    // 膨らみは拡大ではなく大きさで（拡大すると面の切り抜きから端がはみ出して切れた。マスター指摘 2026-12-20）
+    val grow by animateDpAsState(if (solo && active) SOLO_ACTIVE_GROW else 0.dp, motion.fastSpatialSpec(), label = "toolbarSlotGrow")
     val spin by animateFloatAsState(if (solo && active) SOLO_ICON_TURN else 0f, motion.defaultSpatialSpec(), label = "toolbarSlotSpin")
     // つながった形: 両端の外側は丸く、内側は小さな角。乗ったボタンは全部丸くなる（形の変化で示す）
     val start by animateDpAsState(if (active || first) OUTER_CORNER else INNER_CORNER, motion.fastSpatialSpec(), label = "toolbarSlotStart")
@@ -183,12 +220,11 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
     val shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)
     Row(
         modifier
-            .height(BUTTON_HEIGHT)
+            .height(BUTTON_HEIGHT + grow.coerceAtLeast(0.dp))
             .widthIn(min = BUTTON_HEIGHT)
-            .graphicsLayer { scaleX = grow; scaleY = grow }
             .clip(shape)
             .background(container)
-            .padding(horizontal = pad.coerceAtLeast(0.dp)),
+            .padding(horizontal = (pad + grow).coerceAtLeast(0.dp)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -213,8 +249,10 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
 /** ふだんのボタンの面の濃さ（onSurface を薄く重ねる）。 */
 private const val IDLE_ALPHA = 0.08f
 private val ICON_SIZE = 20.dp
-/** 1 つだけの置き場に指が乗ったときの膨らみと、× の回る角度。 */
-private const val SOLO_ACTIVE_SCALE = 1.08f
+/** 1 つだけの置き場に指が乗ったときの膨らみ（高さと左右の余白に足す）と、× の回る角度。 */
+private val SOLO_ACTIVE_GROW = 4.dp
+/** 群れとキャンセルのピルの間。 */
+private val CANCEL_GAP = 8.dp
 private const val SOLO_ICON_TURN = 90f
 private val IDLE_PADDING: Dp = 16.dp
 private val ACTIVE_PADDING: Dp = 20.dp

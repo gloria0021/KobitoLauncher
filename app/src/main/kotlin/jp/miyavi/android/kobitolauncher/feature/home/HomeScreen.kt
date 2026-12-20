@@ -284,6 +284,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     optimistic = GridPlacement.trimEmptyPages(GridPlacement.removeItem(layoutRef.value, item.id))
                     viewModel.removeItem(item.id)
                     true
+                } else if (target == DropTarget.Action(DragAction.Cancel)) {
+                    // キャンセル: 何もしない（アプリ一覧から持ち出したのをやめる。マスター指定 2026-12-20）
+                    true
                 } else if (target is DropTarget.Action) {
                     // 上端の置き場: 配置は変えずに、そのアプリへの操作だけ行う
                     val entry = (item as? AppItem)?.let { stateRef.value.app(it.app) }
@@ -293,7 +296,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             // アプリ設定のシートを開く（アプリ情報はシートの中から。マスター指定 2026-12-20）
                             DragAction.AppSettings -> { drawer.close(); appSettings = entry }
                             DragAction.Uninstall -> actions.uninstall(entry.component.packageName)
-                            DragAction.Remove -> Unit
+                            DragAction.Remove, DragAction.Cancel -> Unit
                         }
                         true
                     }
