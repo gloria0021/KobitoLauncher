@@ -639,8 +639,10 @@ private fun HomeTile(
     val pressLayer = MaterialTheme.colorScheme.onSurface.copy(alpha = HOME_TILE_PRESS_ALPHA)
     // 透過効果を切っていれば、色の付いたタイルも透かさない（後ろのウィジェットが透けて見えた。マスター指摘 2026-12-21）
     val plain = jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain
+    // 色の付いたタイルも、ほかのタイルと同じ透過効果の面に、テーマの色を重ねた色付きのガラスにする（色だけを 92% で塗っていて、
+    // 後ろの時計がぼけずにうっすら透け、透過効果が効いていないように見えた。マスター指摘 2026-12-21）
     val fill = container?.copy(alpha = if (plain) 1f else HOME_TILE_ALPHA)
-    val surface = if (fill != null) Modifier else Modifier.glassPanel(spec, HOME_TILE_SHAPE, band)
+    val surface = if (fill != null && plain) Modifier else Modifier.glassPanel(spec, HOME_TILE_SHAPE, band)
     Column(
         modifier
             .heightIn(min = HOME_TILE_HEIGHT)
@@ -707,7 +709,7 @@ private val HOME_TILE_PADDING = 10.dp
 private val HOME_BADGE = 30.dp
 private val HOME_BADGE_ICON = 18.dp
 private val HOME_LOCK_HEIGHT = 48.dp
-/** テーマの色のタイルの不透明度（壁紙がわずかに透ける）。 */
-private const val HOME_TILE_ALPHA = 0.92f
+/** テーマの色のタイルで、透過効果の面に重ねる色の不透明度（後ろはガラスでぼけて、色の付いたガラスに見える）。 */
+private const val HOME_TILE_ALPHA = 0.72f
 /** 押したときに印の台が回る角度。 */
 private const val HOME_BADGE_TURN = 30f

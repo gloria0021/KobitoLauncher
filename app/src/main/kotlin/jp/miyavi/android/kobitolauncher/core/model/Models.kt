@@ -230,7 +230,10 @@ data class LauncherSettings(
     val dockSize: Int = 4,
     val dock: ItemAppearance = ItemAppearance(showLabel = false),
     val dockSurface: SurfaceStyle = SurfaceStyle(SurfaceKind.Glass, strength = 6, cornerDp = 28, opacity = 20),
-    /** ドックの背景（面）を描くか。オフならアイコンを壁紙の上にそのまま並べる。検索のピルの面は残す（マスター指定 2026-12-21）。 */
+    /**
+     * ドックの背景（面）を描くか。オフならアイコンを壁紙の上にそのまま並べる。検索のピルの面は残す（マスター指定 2026-12-21）。
+     * 新しく入れたときはオフ（[FRESH_INSTALL]）。ここの既定（オン）は、項目の無い前の版の保存を読むためのもの。
+     */
     val dockBackground: Boolean = true,
     val drawerSurface: SurfaceStyle = SurfaceStyle(SurfaceKind.Blur, strength = 8, cornerDp = 28, opacity = 60),
     val layoutLocked: Boolean = false,
@@ -266,8 +269,11 @@ data class LauncherSettings(
     val gestureDoubleTapLock: Boolean = false,
 ) {
     companion object {
-        /** 新しく入れたときの設定（透過効果オフ。オンにして初めて使う。マスター指定 2026-12-21）。 */
-        val FRESH_INSTALL = LauncherSettings(translucency = false)
+        /**
+         * 新しく入れたときの設定（透過効果オフ。オンにして初めて使う。ドックの背景もオフ。マスター指定 2026-12-21）。
+         * 前の版から上げた人は、保存に無い項目をクラスの既定（どちらもオン）で読むので見た目が変わらない。
+         */
+        val FRESH_INSTALL = LauncherSettings(translucency = false, dockBackground = false)
         /** 以前 APK に入れていたフォントの名前（保存に残っていたら端末のフォントに戻す）。 */
         const val REMOVED_BUILTIN_FONT = "LINE Seed JP"
         val COLUMNS = 4..6
