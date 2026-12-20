@@ -2,6 +2,7 @@ package jp.miyavi.android.kobitolauncher
 
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
+import jp.miyavi.android.kobitolauncher.core.model.IconOverride
 import jp.miyavi.android.kobitolauncher.core.model.Cell
 import jp.miyavi.android.kobitolauncher.core.model.FolderItem
 import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
@@ -75,6 +76,15 @@ class BackupCodecTest {
         val text = BackupCodec.encode(HomeLayout(), emptySet(), settings, 1)
         val result = BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok
         assertEquals(settings.swipeApps, result.settings.swipeApps)
+    }
+
+    @Test fun keepsIconPackOverridesButNotPhotos() {
+        val pack = IconOverride(pack = "p", drawable = "d")
+        val settings = LauncherSettings(iconPack = "p", iconOverrides = mapOf("a/a.Main" to pack, "b/b.Main" to IconOverride(image = 1L)))
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), settings, 1)
+        val result = BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok
+        assertEquals("p", result.settings.iconPack)
+        assertEquals(mapOf("a/a.Main" to pack), result.settings.iconOverrides)
     }
 
     @Test fun keepsAppLabels() {

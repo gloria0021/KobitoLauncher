@@ -76,7 +76,9 @@ object BackupCodec {
         val stripped = layout.copy(
             pages = layout.pages.map { p -> p.copy(items = p.items.map { if (it is WidgetItem) it.copy(appWidgetId = WidgetItem.UNBOUND) else it }) },
         )
-        return LauncherJson.encodeToString(Backup(exportedAt = now, layout = stripped, hidden = hidden.toList(), settings = settings))
+        // 写真から選んだアイコンの絵は手元のファイルなので書かない（アイコンパックの差し替えは書く）
+        val portable = settings.copy(iconOverrides = settings.iconOverrides.filterValues { it.image == null })
+        return LauncherJson.encodeToString(Backup(exportedAt = now, layout = stripped, hidden = hidden.toList(), settings = portable))
     }
 
     /**

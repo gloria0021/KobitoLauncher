@@ -102,7 +102,18 @@ data class HomeLayout(
 
 enum class SurfaceKind { None, Blur, Glass }
 enum class GlassKind { Glass, Blur }
-enum class IconShape { Circle, Square }
+/**
+ * アプリのアイコンの形（マスター指定 2026-12-20）。通常はアプリの絵のまま（アダプティブアイコンは端末の形、
+ * 形を持たない絵やアイコンパックの絵は切り抜かずにそのまま）。サークル・スクエアはその形にそろえる。
+ */
+enum class IconShape { Normal, Circle, Square }
+
+/**
+ * 1 つのアプリのアイコンの差し替え（マスター指定 2026-12-20）。[pack] と [drawable] ならアイコンパックの中の絵、
+ * [image] なら写真から選んだ絵（手元のファイル。値は保存した時刻で、絵が変わったことの印。バックアップには入れない）。
+ */
+@Serializable
+data class IconOverride(val pack: String? = null, val drawable: String? = null, val image: Long? = null)
 
 /** アイコンの見た目（マスター指定 2026-12-18）。通常はアプリの色、ミニマルはテーマの色、透過効果はガラスの台に印だけを載せる。 */
 enum class IconStyle { Normal, Minimal, Glass }
@@ -209,6 +220,10 @@ data class LauncherSettings(
      * ホーム・ドック・フォルダ・アプリ一覧・検索の全部に効く。元の名前でも検索できる（[jp.miyavi.android.kobitolauncher.core.apps.AppLabels]）。
      */
     val appLabels: Map<String, String> = emptyMap(),
+    /** 全部のアイコンに当てるアイコンパック（パッケージ名。null はアプリのアイコン。マスター指定 2026-12-20）。 */
+    val iconPack: String? = null,
+    /** アプリごとのアイコンの差し替え（キーは「パッケージ名/クラス名」）。全体のパックより先に当てる。 */
+    val iconOverrides: Map<String, IconOverride> = emptyMap(),
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {

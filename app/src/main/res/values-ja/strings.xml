@@ -239,4 +239,20 @@
     <string name="app_settings_show_off">隠し中。名前の頭を打てば検索には出る</string>
     <string name="app_settings_info_summary">通知・権限・ストレージ</string>
     <string name="app_settings_back">戻る</string>
+    <string name="icon_shape_normal">通常</string>
+    <string name="icon_pack">アイコンパック</string>
+    <string name="icon_pack_page_summary">入れたアイコンパックの絵を使う</string>
+    <string name="icon_pack_none">なし（アプリのアイコン）</string>
+    <string name="icon_pack_note">パックの絵をそのまま見るなら、アイコンの形と見た目を「通常」に。ミニマル・透過効果はパックの絵にもかかる。1 つのアプリだけ変えるなら、そのアプリのアプリ設定から。</string>
+    <string name="icon_pack_empty">アイコンパックが入っていない</string>
+    <string name="icon_pack_find">アイコンパックを探す</string>
+    <string name="icon_pack_find_summary">Google Play で検索</string>
+    <string name="app_settings_icon">アイコン</string>
+    <string name="app_settings_change_icon">アイコンを変更</string>
+    <string name="app_settings_icon_photo">写真から選ぶ</string>
+    <string name="app_settings_icon_reset">元のアイコンに戻す</string>
+    <string name="app_settings_icon_search">アイコンを検索</string>
+    <string name="app_settings_icon_no_pack">アイコンパックが入っていない。写真からは選べる</string>
+    <string name="app_settings_icon_suggested">パックのこのアプリの絵</string>
+    <string name="app_settings_icon_photo_failed">その画像は読めなかった</string>
 </resources>

@@ -184,6 +184,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         s.copy(appLabels = if (next.isEmpty() || next == entry.originalLabel) s.appLabels - key else s.appLabels + (key to next))
     }
 
+    /** 1 つのアプリのアイコンの差し替え。null で元に戻す。写真の絵を使わなくなったらファイルも消す。 */
+    fun setIconOverride(entry: AppEntry, override: jp.miyavi.android.kobitolauncher.core.model.IconOverride?) {
+        val key = entry.componentKey()
+        val old = settings.iconOverrides[key]
+        updateSettings { s -> s.copy(iconOverrides = if (override == null) s.iconOverrides - key else s.iconOverrides + (key to override)) }
+        if (old?.image != null && override?.image == null) viewModelScope.launch { app.iconSource.deleteImage(key) }
+    }
+
     /** アプリ一覧に出すか。隠すとホーム・ドック・フォルダからも外れる（[hide]）。戻してもホームには置き直さない。 */
     fun setShown(key: AppKey, shown: Boolean) {
         if (!shown) hide(key)

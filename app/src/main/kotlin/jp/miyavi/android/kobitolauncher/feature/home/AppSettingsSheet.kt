@@ -109,11 +109,12 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import jp.miyavi.android.kobitolauncher.core.designsystem.withToggleHaptics
 import jp.miyavi.android.kobitolauncher.core.icons.IconSpec
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
+import jp.miyavi.android.kobitolauncher.core.model.IconOverride
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class AppSettingsPage { Main, Swipe }
+private enum class AppSettingsPage { Main, Swipe, Icon }
 
 /**
  * アプリ設定（案 A「ヒーローとまとまった一覧」。マスター選択 2026-12-20。モック kobitolauncher-app-settings）。
@@ -131,7 +132,10 @@ fun AppSettingsSheet(
     swipeTarget: AppKey?,
     swipeApps: List<AppEntry>,
     spec: IconSpec,
+    iconOverride: IconOverride?,
+    globalPack: String?,
     onRename: (String) -> Unit,
+    onIcon: (IconOverride?) -> Unit,
     onSwipe: (AppKey?) -> Unit,
     onShown: (Boolean) -> Unit,
     onAppInfo: (Rect) -> Unit,
@@ -166,7 +170,7 @@ fun AppSettingsSheet(
         }
     }
     // 選択のページからの「戻る」は、シートを閉じずに最初のページへ（後に置いた方が先に受ける）
-    BackHandler(enabled = !closing && page == AppSettingsPage.Swipe) { page = AppSettingsPage.Main }
+    BackHandler(enabled = !closing && page != AppSettingsPage.Main) { page = AppSettingsPage.Main }
 
     val dragState = rememberDraggableState { delta ->
         scope.launch { progress.snapTo((progress.value - delta / heightPx).coerceIn(0f, 1f)) }
@@ -227,7 +231,7 @@ fun AppSettingsSheet(
                 AnimatedContent(
                     targetState = page,
                     transitionSpec = {
-                        val forward = targetState == AppSettingsPage.Swipe
+                        val forward = targetState != AppSettingsPage.Main
                         val enterSpec = LargeMotionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
                         (slideInHorizontally(enterSpec) { w -> if (forward) w / 3 else -w / 3 } + fadeIn(LargeMotionScheme.defaultEffectsSpec()))
                             .togetherWith(slideOutHorizontally(enterSpec) { w -> if (forward) -w / 3 else w / 3 } + fadeOut(LargeMotionScheme.fastEffectsSpec()))
@@ -243,40 +247,25 @@ fun AppSettingsSheet(
                             spec = spec,
                             face = sheetFace,
                             onRename = onRename,
+                            onIcon = { page = AppSettingsPage.Icon },
                             onSwipe = { page = AppSettingsPage.Swipe },
                             onShown = onShown,
                             onAppInfo = { bounds -> onAppInfo(bounds); close() },
                         )
+                        AppSettingsPage.Icon -> Column(Modifier.padding(bottom = Spacing.l)) {
+                            SubPageHeader(stringResource(R.string.app_settings_icon), sheetFace) { page = AppSettingsPage.Main }
+                            IconPickerPage(
+                                entry = entry,
+                                current = iconOverride,
+                                globalPack = globalPack,
+                                spec = spec,
+                                under = sheetFace,
+                                gridMaxHeight = PICKER_LIST_MAX,
+                                onPick = onIcon,
+                            )
+                        }
                         AppSettingsPage.Swipe -> Column(Modifier.padding(bottom = Spacing.l)) {
-                            val band = rememberGlassBand()
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = Spacing.xs, end = Spacing.l).glassBand(band),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                GlassInk(sheetFace, band) {
-                                    Box(
-                                        Modifier
-                                            .size(MIN_TOUCH)
-                                            .clip(CircleShape)
-                                            .clickable(role = Role.Button) { page = AppSettingsPage.Main },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            painterResource(R.drawable.ic_huge_arrow_left),
-                                            contentDescription = stringResource(R.string.app_settings_back),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                    Text(
-                                        stringResource(R.string.app_settings_swipe),
-                                        style = MaterialTheme.typography.titleLarge.onGlass(),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                            SubPageHeader(stringResource(R.string.app_settings_swipe), sheetFace) { page = AppSettingsPage.Main }
                             Spacer(Modifier.height(Spacing.s))
                             SwipePickerPage(
                                 source = entry,
@@ -295,6 +284,40 @@ fun AppSettingsSheet(
     }
 }
 
+/** シートの中のページの見出し（左に戻る矢印）。 */
+@Composable
+private fun SubPageHeader(title: String, face: Color, onBack: () -> Unit) {
+    val band = rememberGlassBand()
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.xs, end = Spacing.l, bottom = Spacing.s).glassBand(band),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlassInk(face, band) {
+            Box(
+                Modifier
+                    .size(MIN_TOUCH)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_huge_arrow_left),
+                    contentDescription = stringResource(R.string.app_settings_back),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge.onGlass(),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MainPage(
@@ -304,13 +327,14 @@ private fun MainPage(
     spec: IconSpec,
     face: Color,
     onRename: (String) -> Unit,
+    onIcon: () -> Unit,
     onSwipe: () -> Unit,
     onShown: (Boolean) -> Unit,
     onAppInfo: (Rect) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(start = Spacing.l, end = Spacing.l, bottom = Spacing.xl)) {
-        NameHeader(entry, spec, face, onRename)
+        NameHeader(entry, spec, face, onRename, onIcon)
         Spacer(Modifier.height(Spacing.l))
         // スワイプと表示は 1 つのまとまり、アプリ情報（外の画面）は別のまとまり
         SettingRow(
@@ -394,7 +418,7 @@ private fun MainPage(
 /** アイコンを Expressive の形の台に載せた見出しと名前。名前は押すとその場で入力欄になる（フォルダの名前の変更と同じ作法）。 */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun NameHeader(entry: AppEntry, spec: IconSpec, face: Color, onRename: (String) -> Unit) {
+private fun NameHeader(entry: AppEntry, spec: IconSpec, face: Color, onRename: (String) -> Unit, onIcon: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var text by remember(entry.label) { mutableStateOf(entry.label) }
     val latestText = rememberUpdatedState(text)
@@ -414,11 +438,35 @@ private fun NameHeader(entry: AppEntry, spec: IconSpec, face: Color, onRename: (
         Modifier.fillMaxWidth().glassBand(band),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // アイコンを押すとアイコンを選ぶページへ（右下の小さな印で、押せることを示す。プロフィールの写真と同じ作法）
+        val changeIcon = stringResource(R.string.app_settings_change_icon)
+        val haloInteraction = remember { MutableInteractionSource() }
+        val haloPressed by haloInteraction.collectIsPressedAsState()
+        val haloTurn by animateFloatAsState(if (haloPressed) BADGE_TURN else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "appSettingsHaloTurn")
         Box(
-            Modifier.size(HALO).background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-            contentAlignment = Alignment.Center,
+            Modifier
+                .size(HALO)
+                .clip(CircleShape)
+                .clickable(interactionSource = haloInteraction, indication = null, role = Role.Button, onClickLabel = changeIcon, onClick = onIcon)
+                .semantics { contentDescription = changeIcon },
         ) {
-            Box(Modifier.size(HERO_ICON)) { image?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationZ = haloTurn }
+                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+            )
+            Box(Modifier.size(HERO_ICON).align(Alignment.Center)) { image?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) } }
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(HALO_BADGE_INSET)
+                    .size(HALO_BADGE)
+                    .background(MaterialTheme.colorScheme.secondary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.ic_huge_image), contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(16.dp))
+            }
         }
         Spacer(Modifier.height(Spacing.m))
         GlassInk(face, band) {
@@ -608,6 +656,8 @@ private val SHEET_CORNER = 32.dp
 private val HANDLE_AREA = 28.dp
 /** アイコンの台（クッキー）とアイコンの大きさ。 */
 private val HALO = 104.dp
+private val HALO_BADGE = 32.dp
+private val HALO_BADGE_INSET = 4.dp
 private val HERO_ICON = 68.dp
 private val EDIT_BUTTON = 36.dp
 private val MIN_TOUCH = 48.dp

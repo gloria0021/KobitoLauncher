@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_FLIGHT_FADE_FROM
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_FLIGHT_ICON_GROW
 import jp.miyavi.android.kobitolauncher.core.designsystem.LAUNCH_FLIGHT_TARGET
-import jp.miyavi.android.kobitolauncher.core.designsystem.SQUARE_CORNER_FRACTION
+import jp.miyavi.android.kobitolauncher.core.designsystem.cornerFraction
 import jp.miyavi.android.kobitolauncher.core.model.IconShape
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -52,10 +52,10 @@ class LaunchFlight {
     /** 飛んでいるアイコンのホームの要素（置いた側を隠す）。 */
     val itemId: Long? get() = flight?.itemId
 
-    internal class Flight(val icon: ImageBitmap, val from: Rect, val color: Color, val circle: Boolean, val itemId: Long?)
+    internal class Flight(val icon: ImageBitmap, val from: Rect, val color: Color, val cornerFraction: Float, val itemId: Long?)
 
     fun start(scope: CoroutineScope, icon: ImageBitmap, from: Rect, shape: IconShape, itemId: Long?, spec: androidx.compose.animation.core.FiniteAnimationSpec<Float>, fallback: Color) {
-        flight = Flight(icon, from, edgeColor(icon, fallback), shape == IconShape.Circle, itemId)
+        flight = Flight(icon, from, edgeColor(icon, fallback), shape.cornerFraction, itemId)
         scope.launch {
             progress.snapTo(0f)
             progress.animateTo(1f, spec)
@@ -101,7 +101,7 @@ fun LaunchFlightLayer(state: LaunchFlight, modifier: Modifier = Modifier) {
             val top = lerp(f.from.top, to.top, t)
             val w = lerp(f.from.width, to.width, t).coerceAtLeast(1f)
             val h = lerp(f.from.height, to.height, t).coerceAtLeast(1f)
-            val startCorner = if (f.circle) f.from.width / 2f else f.from.width * SQUARE_CORNER_FRACTION
+            val startCorner = f.from.width * f.cornerFraction
             val endCorner = screenCorner ?: FALLBACK_CORNER.toPx()
             val corner = lerp(startCorner, endCorner, t.coerceIn(0f, 1f)).coerceAtMost(minOf(w, h) / 2f)
             // 最後の少しで消えて、OS の窓に引き継ぐ

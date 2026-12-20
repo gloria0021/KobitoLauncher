@@ -123,8 +123,11 @@ class IconCache(context: Context) {
             val s = spec.sizePx
             val content = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(content)
+            // 通常の形で、形を持たない絵（アイコンパックの絵など）は、切り抜かず台も敷かずにそのまま描く（マスター指定 2026-12-20）。
+            // ミニマル・透過効果はその絵にもかける
+            val asIs = spec.shape == IconShape.Normal && drawable !is AdaptiveIconDrawable
             if (spec.glass) {
-                drawGlyph(canvas, drawable, spec)
+                drawGlyph(canvas, drawable, spec, asIs)
                 // 印そのものをガラスのレンズに（案 C。マスター選択 2026-12-18）
                 GlyphExtractor.toLens(content, spec.themedForeground)
             } else if (drawable is AdaptiveIconDrawable) {
@@ -139,9 +142,10 @@ class IconCache(context: Context) {
                     if (spec.themed) toDuotone(content, spec)
                 }
             } else {
-                drawLegacy(canvas, drawable, s)
+                if (asIs) drawAsIs(canvas, drawable, s) else drawLegacy(canvas, drawable, s)
                 if (spec.themed) toDuotone(content, spec)
             }
+            if (asIs) return content
             // 縁をなめらかにするため、切り抜きは clipPath ではなく、絵をシェーダーにして形を塗る。
             // （ALPHA_8 のマスクを DST_IN で重ねるやり方は切り抜かれなかった。IconRenderTest）
             val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
@@ -181,7 +185,13 @@ class IconCache(context: Context) {
          * 透過効果のアイコンの印。単色の層があればそれを [IconSpec.themedForeground] で塗る。無ければアイコンを描いて、
          * 背景の明るさとの差が大きい所ほど濃い印にする（色の多いロゴも中の形が残る）。
          */
-        private fun drawGlyph(canvas: Canvas, drawable: Drawable, spec: IconSpec) {
+        /** 絵をそのまま枠いっぱいに描く（通常の形の、形を持たない絵）。 */
+        private fun drawAsIs(canvas: Canvas, drawable: Drawable, s: Int) {
+            drawable.setBounds(0, 0, s, s)
+            drawable.draw(canvas)
+        }
+
+        private fun drawGlyph(canvas: Canvas, drawable: Drawable, spec: IconSpec, asIs: Boolean) {
             val s = spec.sizePx
             val color = spec.themedForeground
             if (drawable is AdaptiveIconDrawable) {
@@ -202,7 +212,7 @@ class IconCache(context: Context) {
                 drawable.background?.let { drawLayer(fc, it, s) }
                 drawable.foreground?.let { drawLayer(fc, it, s) }
             } else {
-                drawLegacy(fc, drawable, s)
+                if (asIs) drawAsIs(fc, drawable, s) else drawLegacy(fc, drawable, s)
                 backLuma = GlyphExtractor.averageLuma(full, ringOnly = true)
             }
             GlyphExtractor.toGlyph(full, backLuma, color)

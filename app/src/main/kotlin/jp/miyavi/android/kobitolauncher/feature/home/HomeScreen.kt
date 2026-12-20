@@ -444,8 +444,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val flightFallback = MaterialTheme.colorScheme.surfaceContainerHigh
     fun launchEntry(entry: AppEntry, bounds: Rect, itemId: Long? = null) {
         // 透過効果のアイコンは、取ってあればアプリの元のアイコンで飛ぶ（アプリの起動画面の色へつながる）
-        val icon = (if (iconSpec.glass) context.launcherApp.icons.peek(appIconKey(entry), iconSpec.copy(glass = false)) else null)
-            ?: context.launcherApp.icons.peek(appIconKey(entry), iconSpec)
+        val iconKey = appIconKey(entry, context.launcherApp.iconSource.state.value)
+        val icon = (if (iconSpec.glass) context.launcherApp.icons.peek(iconKey, iconSpec.copy(glass = false)) else null)
+            ?: context.launcherApp.icons.peek(iconKey, iconSpec)
         // アイコンがゆったり中央へ広がり、少し遅れて開いた OS の窓が、広がりきる頃に重なる（AGENTS.md 2.8 の例外。マスター承認）
         val flying = icon != null && !removed && !bounds.isEmpty
         recede()
@@ -936,7 +937,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         swipeTarget = state.settings.swipeApps[live.componentKey()],
                         swipeApps = state.drawerApps,
                         spec = rememberIconSpec(settings.iconShape, IconStyle.Normal),
+                        iconOverride = state.settings.iconOverrides[live.componentKey()],
+                        globalPack = state.settings.iconPack,
                         onRename = { viewModel.renameApp(live, it) },
+                        onIcon = { viewModel.setIconOverride(live, it) },
                         // 選んでも閉じない（図が変わるのを見せる。戻るのは「戻る」か左上の矢印）
                         onSwipe = { target -> viewModel.setSwipeApp(live.key, target) },
                         onShown = { viewModel.setShown(live.key, it) },

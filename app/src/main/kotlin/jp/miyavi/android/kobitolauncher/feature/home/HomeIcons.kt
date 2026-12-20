@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -133,11 +134,15 @@ fun rememberIconSpec(shape: IconShape, style: IconStyle, wallpaper: androidx.com
 @Composable
 fun rememberAppIcon(entry: AppEntry?, spec: IconSpec): ImageBitmap? {
     val context = LocalContext.current
-    val cache = context.launcherApp.icons
+    val app = context.launcherApp
+    val cache = app.icons
     val dpi = context.resources.displayMetrics.densityDpi
-    val key = entry?.let(::appIconKey)
+    // 出どころ（差し替え・アイコンパック）を読み終えるまでは描かない（アプリの絵が出てからパックの絵に入れ替わるのを避ける）
+    val source by app.iconSource.state.collectAsState()
+    val src = source
+    val key = if (entry != null && src != null) src.keyFor(entry) else null
     val image by produceState(initialValue = key?.let { cache.peek(it, spec) }, key, spec) {
-        if (key != null && entry != null) value = cache.get(key, spec) { entry.info.getIcon(dpi) }
+        if (key != null && entry != null && src != null) value = cache.get(key, spec) { src.drawable(entry, dpi, spec.sizePx) }
     }
     return image
 }
@@ -520,7 +525,9 @@ fun LeafImage(leaf: LeafItem, state: HomeUiState, spec: IconSpec, size: Dp) {
 fun LauncherSettings.homeAppearance() = home
 
 /** アプリのアイコンの絵のキャッシュの鍵（版が変われば変わる）。 */
-fun appIconKey(entry: AppEntry): String = "${entry.componentKey()}@${entry.versionStamp}"
+/** キャッシュのキー（出どころを含む。出どころを読む前はアプリの絵のキー）。 */
+fun appIconKey(entry: AppEntry, source: jp.miyavi.android.kobitolauncher.core.icons.IconSourceState?): String =
+    source?.keyFor(entry) ?: "${entry.componentKey()}@${entry.versionStamp}"
 
 /**
  * 後ろの板の色: 上から [solid]（前の板の上の辺）までは色のまま、そこから [fade] で消える。板は大きさいっぱいの形で描き

@@ -44,6 +44,26 @@ class IconRenderTest {
     }
 
     @Test
+    fun normalShapeDrawsShapelessIconAsIs() {
+        // 通常の形では、形を持たない絵（アイコンパックの絵）を切り抜かず、台も敷かない（マスター指定 2026-12-20）
+        val bmp = IconCache.render(ColorDrawable(Color.RED), spec(IconShape.Normal))
+        assertEquals(Color.RED, bmp.getPixel(1, 1))
+        assertEquals(Color.RED, bmp.getPixel(50, 50))
+    }
+
+    @Test
+    fun minimalStyleAppliesToShapelessIconInNormalShape() {
+        // ミニマルはアイコンパックの絵にもかかる（形はそのまま、色はテーマ）
+        val bg = Color.rgb(0xE3, 0xE4, 0xD6)
+        val fg = Color.rgb(0x46, 0x48, 0x3D)
+        val spec = IconSpec(IconShape.Normal, themed = true, sizePx = 100, themedBackground = bg, themedForeground = fg)
+        val bmp = IconCache.render(ColorDrawable(Color.BLACK), spec)
+        fun near(a: Int, b: Int) = listOf(16, 8, 0).all { kotlin.math.abs(((a shr it) and 0xFF) - ((b shr it) and 0xFF)) <= 3 }
+        assertTrue(near(bmp.getPixel(1, 1), fg))
+        assertEquals(255, Color.alpha(bmp.getPixel(1, 1)))
+    }
+
+    @Test
     fun legacyIconIsClippedByShape() {
         val bmp = IconCache.render(ColorDrawable(Color.RED), spec(IconShape.Square))
         assertEquals(0, Color.alpha(bmp.getPixel(1, 1)))

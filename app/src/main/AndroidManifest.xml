@@ -33,6 +33,19 @@
         <package android:name="com.google.android.googlequicksearchbox" />
         <!-- フォント（Google Play 開発者サービスのフォントの提供元に頼む。ランチャー自身は通信しない） -->
         <provider android:authorities="com.google.android.gms.fonts" />
+        <!-- アイコンパック（ADW・Nova・Apex・GO の決まり。IconPackRepository.THEME_ACTIONS と合わせる） -->
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.anddoes.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.gau.go.launcherex.theme" />
+        </intent>
     </queries>
 
     <application

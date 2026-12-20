@@ -40,10 +40,8 @@ val BADGE_DOT = 12.dp
  * 件数の丸の中心を置く（よくあるランチャーと同じく、アイコンに半分かぶる）。TopEnd に置いてこのぶんずらす。
  */
 fun badgeOffset(iconSize: Dp, shape: IconShape, style: BadgeStyle): DpOffset {
-    val inset = when (shape) {
-        IconShape.Circle -> iconSize * (0.5f - 0.5f * SQRT_HALF)
-        IconShape.Square -> iconSize * (SQUARE_CORNER_FRACTION * (1f - SQRT_HALF))
-    }
+    // 形の角の丸みの 45° の点（サークルは円の 45° の点、スクエア・通常は角の丸みの 45° の点）
+    val inset = iconSize * (shape.cornerFraction * (1f - SQRT_HALF))
     val r = (if (style == BadgeStyle.Dot) BADGE_DOT else BADGE_HEIGHT) / 2
     return DpOffset(r - inset, inset - r)
 }

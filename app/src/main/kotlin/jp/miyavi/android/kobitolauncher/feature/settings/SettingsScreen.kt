@@ -12,6 +12,8 @@ import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -201,6 +203,10 @@ fun SettingsScreen(onBack: () -> Unit) {
     val stored by app.store.settings.collectAsStateWithLifecycle(LauncherSettings())
     val hidden by app.store.hidden.collectAsStateWithLifecycle(emptySet())
     val apps by app.apps.apps.collectAsStateWithLifecycle()
+    // 端末のアイコンパック（アプリが増減したら探し直す）
+    val iconPacks by produceState<List<jp.miyavi.android.kobitolauncher.core.icons.IconPackInfo>?>(null, apps) {
+        value = withContext(Dispatchers.IO) { app.iconPacks.installed() }
+    }
     val wallpaperLook by app.wallpaper.look.collectAsStateWithLifecycle()
     val wallpaperState by app.wallpaper.state.collectAsStateWithLifecycle()
     val wallpaper = remember(wallpaperLook, wallpaperState) { PreviewBackdrop(wallpaperLook, (wallpaperState as? WallpaperState.Ready)?.bitmap) }
@@ -456,7 +462,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item {
                         Choice(
                             stringResource(R.string.icon_shape),
-                            listOf(IconShape.Circle to R.string.icon_shape_circle, IconShape.Square to R.string.icon_shape_square),
+                            listOf(IconShape.Normal to R.string.icon_shape_normal, IconShape.Circle to R.string.icon_shape_circle, IconShape.Square to R.string.icon_shape_square),
                             s.iconShape,
                         ) { commit(s.copy(iconShape = it)) }
                     }
@@ -471,6 +477,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                             ),
                             s.effectiveIconStyle,
                         ) { commit(s.copy(iconStyle = it, themedIcons = it == IconStyle.Minimal)) }
+                    }
+                    // アイコンパック（マスター指定 2026-12-20）。パックの絵をそのまま見たいなら形と見た目を「通常」に
+                    item {
+                        val packLabel = iconPacks?.firstOrNull { it.packageName == s.iconPack }?.label
+                        ActionRow(R.drawable.ic_huge_grid, stringResource(R.string.icon_pack), packLabel ?: stringResource(R.string.icon_pack_none)) { page = SettingsPage.IconPacks }
                     }
                     // フォント（ミニマルアイコンの下。押すとフォントの一覧へ。マスター指定 2026-12-18）
                     section(R.string.section_font)
@@ -568,6 +579,23 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 RoundedCornerShape(GROUP_OUTER),
                                 summary = if (count == 0) stringResource(R.string.hidden_none) else stringResource(R.string.hidden_count, count),
                             ) { page = SettingsPage.HiddenApps }
+                        }
+                    }
+                    SettingsPage.IconPacks -> {
+                        item { Note(stringResource(R.string.icon_pack_note)) }
+                        item(key = "pack:none") {
+                            IconPackRow(null, stringResource(R.string.icon_pack_none), selected = s.iconPack == null) { commit(s.copy(iconPack = null)) }
+                        }
+                        val packs = iconPacks.orEmpty()
+                        items(packs, key = { "pack:" + it.packageName }) { pack ->
+                            IconPackRow(pack.packageName, pack.label, selected = s.iconPack == pack.packageName) { commit(s.copy(iconPack = pack.packageName)) }
+                        }
+                        if (iconPacks != null && packs.isEmpty()) item { Note(stringResource(R.string.icon_pack_empty)) }
+                        item { Spacer(Modifier.height(Spacing.m)) }
+                        item {
+                            ActionRow(R.drawable.ic_huge_search, stringResource(R.string.icon_pack_find), stringResource(R.string.icon_pack_find_summary), external = true) {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ICON_PACK_STORE_SEARCH)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }
                         }
                     }
                     SettingsPage.Fonts -> {
@@ -1146,6 +1174,51 @@ private fun FontStatusChip(status: FontStatus) {
 
 private data class FontChip(val label: Int, val container: androidx.compose.ui.graphics.Color, val content: androidx.compose.ui.graphics.Color, val icon: Int)
 
+/** アイコンパックの行（フォントの行と同じ作り。左にパックのアイコン、選ぶと丸くなって色が付き、チェック）。[packageName] が null なら「なし」。 */
+@Composable
+private fun IconPackRow(packageName: String?, title: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val context = LocalContext.current
+    val container by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, motion.defaultEffectsSpec(), label = "iconPackRowContainer")
+    val corner by animateDpAsState(if (selected) GROUP_OUTER else FONT_ROW_CORNER, motion.fastSpatialSpec(), label = "iconPackRowCorner")
+    val icon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, packageName) {
+        if (packageName != null) value = withContext(Dispatchers.IO) {
+            runCatching { context.packageManager.getApplicationIcon(packageName).toBitmap(ICON_PACK_ROW_ICON_PX, ICON_PACK_ROW_ICON_PX).asImageBitmap() }.getOrNull()
+        }
+    }
+    Row(
+        Modifier
+            .padding(horizontal = Spacing.l, vertical = 2.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(corner))
+            .background(container)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .heightIn(min = 72.dp)
+            .padding(horizontal = Spacing.l, vertical = Spacing.m),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+    ) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            val i = icon
+            if (i != null) Image(i, contentDescription = null, modifier = Modifier.fillMaxSize())
+            else Box(Modifier.fillMaxSize().background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_huge_grid), contentDescription = null, tint = colors.onPrimaryContainer, modifier = Modifier.size(20.dp))
+            }
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, color = if (selected) colors.onSecondaryContainer else colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (selected) {
+            Box(Modifier.size(28.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_huge_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+/** アイコンパックの行のアイコンの絵の大きさ（px）と、Play ストアでパックを探す検索。 */
+private const val ICON_PACK_ROW_ICON_PX = 120
+private const val ICON_PACK_STORE_SEARCH = "market://search?q=icon%20pack&c=apps"
+
 /** 選んでいないフォントの行の角。 */
 private val FONT_ROW_CORNER = 12.dp
 
@@ -1354,6 +1427,8 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     Licenses(R.string.licenses_title, R.string.licenses_summary, R.drawable.ic_huge_info),
     /** 3 階層目（見た目の下）。 */
     Fonts(R.string.font_setting, R.string.font_page_summary, R.drawable.ic_huge_text_font, parent = Look),
+    /** 3 階層目（見た目の下）。マスター指定 2026-12-20。 */
+    IconPacks(R.string.icon_pack, R.string.icon_pack_page_summary, R.drawable.ic_huge_grid, parent = Look),
 }
 
 /** 階層の深さ（一覧 0・ページ 1・その下 2）。進む向きのアニメーションに使う。 */

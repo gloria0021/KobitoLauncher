@@ -26,6 +26,9 @@ class LauncherApplication : Application() {
     val store by lazy { LauncherStore(this) }
     val apps by lazy { AppRepository(this, scope) }
     val icons by lazy { IconCache(this) }
+    val iconPacks by lazy { jp.miyavi.android.kobitolauncher.core.icons.IconPackRepository(this) }
+    /** アイコンの出どころ（差し替え → アイコンパック → アプリの絵。マスター指定 2026-12-20）。 */
+    val iconSource by lazy { jp.miyavi.android.kobitolauncher.core.icons.AppIconSource(this, scope, store, apps, iconPacks) }
     val wallpaper by lazy { WallpaperSource(this, scope) }
     val powerSave by lazy { PowerSaveMonitor(this) }
     val widgets by lazy { LauncherWidgetHost(this) }

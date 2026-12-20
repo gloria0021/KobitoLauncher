@@ -244,4 +244,20 @@
     <string name="app_settings_show_off">Hidden. It still appears in search when you type the start of its name</string>
     <string name="app_settings_info_summary">Notifications, permissions, storage</string>
     <string name="app_settings_back">Back</string>
+    <string name="icon_shape_normal">Normal</string>
+    <string name="icon_pack">Icon pack</string>
+    <string name="icon_pack_page_summary">Use icons from an installed icon pack</string>
+    <string name="icon_pack_none">None (app icons)</string>
+    <string name="icon_pack_note">To see the pack’s icons exactly as drawn, set Icon shape and Icon style to Normal. Minimal and Translucent apply to the pack’s icons too. You can change a single app’s icon from its App settings.</string>
+    <string name="icon_pack_empty">No icon packs installed</string>
+    <string name="icon_pack_find">Find icon packs</string>
+    <string name="icon_pack_find_summary">Search Google Play</string>
+    <string name="app_settings_icon">Icon</string>
+    <string name="app_settings_change_icon">Change icon</string>
+    <string name="app_settings_icon_photo">Choose a photo</string>
+    <string name="app_settings_icon_reset">Restore icon</string>
+    <string name="app_settings_icon_search">Search icons</string>
+    <string name="app_settings_icon_no_pack">No icon packs installed. You can still pick a photo.</string>
+    <string name="app_settings_icon_suggested">Pack’s icon for this app</string>
+    <string name="app_settings_icon_photo_failed">Couldn’t read that image</string>
 </resources>
