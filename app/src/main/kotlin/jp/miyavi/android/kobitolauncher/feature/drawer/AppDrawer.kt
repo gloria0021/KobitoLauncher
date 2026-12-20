@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -696,6 +697,8 @@ private fun FastScroller(apps: List<AppEntry>, columns: Int, grid: LazyGridState
                     val y = fraction() * (heightPx - h) + h / 2f - Dimens.fastScrollerBubble.toPx() / 2f
                     IntOffset(-(Dimens.fastScrollerBubble + Spacing.xs).roundToPx(), y.toInt())
                 }
+                // 列（幅 24dp）の外へはみ出して描く。列の幅に詰められると、幅だけ縮んで縦長に潰れた（マスター指摘 2026-12-21）
+                .wrapContentSize(Alignment.TopStart, unbounded = true)
                 .size(Dimens.fastScrollerBubble)
                 .graphicsLayer {
                     alpha = grab.coerceIn(0f, 1f)
