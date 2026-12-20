@@ -134,8 +134,19 @@ enum class IconShape { Normal, Circle, Square }
 data class IconOverride(val pack: String? = null, val drawable: String? = null, val image: Long? = null)
 
 /** アイコンの見た目（マスター指定 2026-12-18）。通常はアプリの色、ミニマルはテーマの色、透過効果はガラスの台に印だけを載せる。 */
-/** くすみ（Muted）はアプリの絵のまま彩度だけを落とす（マスター指定 2026-12-20。[jp.miyavi.android.kobitolauncher.core.designsystem.MUTED_ICON_SATURATION]）。 */
-enum class IconStyle { Normal, Minimal, Muted, Glass }
+/**
+ * アイコンの見た目。AI Era はアプリの絵のまま、色ごとの部分に同じ色のグラデーションと柔らかい明かりをかける
+ * （マスター指定 2026-12-20。[jp.miyavi.android.kobitolauncher.core.icons.AiEraTone]）。一時期あった「くすみ」（Muted）の保存は AI Era として読む。
+ */
+@Serializable
+enum class IconStyle {
+    Normal,
+    Minimal,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.json.JsonNames("Muted")
+    AiEra,
+    Glass,
+}
 enum class BadgeStyle { Count, Dot, None }
 
 /** ドック・アプリ一覧の背景（FR-039）。 */

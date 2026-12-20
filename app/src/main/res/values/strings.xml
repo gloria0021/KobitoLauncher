@@ -133,7 +133,7 @@
     <string name="icon_style">Icons</string>
     <string name="icon_style_normal">Normal</string>
     <string name="icon_style_minimal">Minimal</string>
-    <string name="icon_style_muted">Muted</string>
+    <string name="icon_style_ai_era">AI Era</string>
     <string name="icon_style_glass">Translucent</string>
     <string name="themed_icons_summary">Draw every icon minimally in your theme colors (like Pixel)</string>
     <string name="grid_columns">Columns</string>
