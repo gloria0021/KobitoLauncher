@@ -63,6 +63,37 @@ class IconRenderTest {
         assertEquals(255, Color.alpha(bmp.getPixel(1, 1)))
     }
 
+    /** 余白付きの角丸の四角の台（青）に、真ん中の赤い印（アイコンパックによくある絵）。 */
+    private fun platedIcon() = object : android.graphics.drawable.Drawable() {
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            val m = b.width() * 0.1f
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.color = Color.BLUE
+            val r = b.width() * 0.22f
+            canvas.drawRoundRect(b.left + m, b.top + m, b.right - m, b.bottom - m, r, r, p)
+            p.color = Color.RED
+            canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), b.width() * 0.15f, p)
+        }
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) = Unit
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    @Test
+    fun platedIconIsReshapedKeepingItsDesign() {
+        // 角丸の四角の台の絵は、白い台に縮めず、台の色のまま選んだ形に描き直す（マスター指定 2026-12-20）
+        for (shape in listOf(IconShape.Square, IconShape.Circle)) {
+            val bmp = IconCache.render(platedIcon(), spec(shape))
+            // 形の縁のすぐ内側（元の台の丸みの外だった所）も台の青
+            val edge = if (shape == IconShape.Circle) bmp.getPixel(50, 3) else bmp.getPixel(12, 12)
+            assertTrue("$shape edge should be blue, was ${Integer.toHexString(edge)}", Color.blue(edge) > 200 && Color.red(edge) < 60 && Color.green(edge) < 60)
+            assertEquals("$shape center keeps the design", Color.RED, bmp.getPixel(50, 50) or (0xFF shl 24))
+            assertEquals("$shape outside the shape", 0, Color.alpha(bmp.getPixel(0, 0)))
+        }
+    }
+
     @Test
     fun legacyIconIsClippedByShape() {
         val bmp = IconCache.render(ColorDrawable(Color.RED), spec(IconShape.Square))

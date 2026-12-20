@@ -38,23 +38,32 @@ data class IconSpec(
     val glass: Boolean = false,
 )
 
-/** 古いアイコンの形の見分け（端末に触れない。単体テストの対象）。 */
+/** 古いアイコン・アイコンパックの絵の形の見分け（端末に触れない。単体テストの対象）。 */
 internal object LegacyShape {
     /** 不透明とみなす透明度。 */
     private const val OPAQUE = 128
+    /** 台の中の色を取るときの、確実に不透明とみなす透明度。 */
+    private const val SOLID = 250
+    /** 台とみなす塗りの割合の下限（円 0.785・角丸の四角・スクワークルが入る）。 */
+    private const val MIN_PLATE_FILL = 0.72f
+    /** 台の行・列は外枠のこの割合以上を 1 続きで塗る（円でも帯の端の弦は 0.71）。調べるのは真ん中のこの帯（端の丸みを除く）。 */
+    private const val MIN_RUN = 0.65f
+    private const val BAND = 0.15f
 
     /**
-     * 描いた所が丸（円の面積 π/4 ≒ 0.785 の割合で、縦横がほぼ同じ）か、四角いっぱい（ほぼ全部）なら、その外枠を返す。
-     * どちらでもなければ null（白い台に載せる）。
+     * 描いた所が「台」（丸・角丸の四角・スクワークル・四角いっぱいなど、外枠をほぼ満たす 1 つの塊）なら、その外枠を返す。
+     * 台の形は問わない（マスター指定 2026-12-20: アイコンパックの絵の縁を、絵のまま選んだ形に描き直す）。
+     * 台を持たないロゴ（形がばらばら・小さい）は null（白い台に載せる）。
      */
     fun fillBounds(bitmap: Bitmap): Rect? {
         val w = bitmap.width
         val h = bitmap.height
         val pixels = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+        fun opaque(x: Int, y: Int) = pixels[y * w + x] ushr 24 >= OPAQUE
         var left = w; var top = h; var right = -1; var bottom = -1
         var count = 0
         for (y in 0 until h) for (x in 0 until w) {
-            if (pixels[y * w + x] ushr 24 >= OPAQUE) {
+            if (opaque(x, y)) {
                 count++
                 if (x < left) left = x; if (x > right) right = x
                 if (y < top) top = y; if (y > bottom) bottom = y
@@ -67,11 +76,41 @@ internal object LegacyShape {
         if (bw < w * 0.6f || bh < h * 0.6f) return null
         if (kotlin.math.abs(bw - bh) > maxOf(bw, bh) * 0.04f) return null
         val fill = count.toFloat() / (bw * bh)
-        // 丸: 円の面積の割合に近く、外枠の角が透明
-        val corner = pixels[top * w + left] ushr 24 < OPAQUE && pixels[bottom * w + right] ushr 24 < OPAQUE
-        val round = fill in 0.75f..0.82f && corner
-        val full = fill >= 0.97f
-        return if (round || full) Rect(left, top, right, bottom) else null
+        if (fill < MIN_PLATE_FILL) return null
+        // 真ん中の帯の行と列が、それぞれ 1 続きで外枠のほとんどを塗っていること（中に穴や切れ目のあるロゴを除く）
+        fun runOk(len: Int, at: (Int) -> Boolean): Boolean {
+            var first = -1; var last = -1
+            for (i in 0 until len) if (at(i)) { if (first < 0) first = i; last = i }
+            if (first < 0 || last - first + 1 < len * MIN_RUN) return false
+            for (i in first..last) if (!at(i)) return false
+            return true
+        }
+        val y0 = top + (bh * BAND).toInt(); val y1 = bottom - (bh * BAND).toInt()
+        for (y in y0..y1) if (!runOk(bw) { opaque(left + it, y) }) return null
+        val x0 = left + (bw * BAND).toInt(); val x1 = right - (bw * BAND).toInt()
+        for (x in x0..x1) if (!runOk(bh) { opaque(x, top + it) }) return null
+        return Rect(left, top, right, bottom)
+    }
+
+    /**
+     * 台の四隅の色（左上・右上・左下・右下）。各隅から対角線に沿って中へ進み、確実に不透明になった所から [inset] だけ奥の色。
+     * 形を描き直すとき、元の台の丸みと新しい形の角の間を、その隅の台の色で埋める（グラデーションの台も隅ごとに合う）。
+     */
+    fun cornerColors(bitmap: Bitmap, bounds: Rect, inset: Int): IntArray {
+        val corners = arrayOf(
+            intArrayOf(bounds.left, bounds.top, 1, 1),
+            intArrayOf(bounds.right, bounds.top, -1, 1),
+            intArrayOf(bounds.left, bounds.bottom, 1, -1),
+            intArrayOf(bounds.right, bounds.bottom, -1, -1),
+        )
+        val half = minOf(bounds.width(), bounds.height()) / 2
+        return IntArray(4) { i ->
+            val (x0, y0, dx, dy) = corners[i].let { listOf(it[0], it[1], it[2], it[3]) }
+            var d = 0
+            while (d < half && bitmap.getPixel(x0 + dx * d, y0 + dy * d) ushr 24 < SOLID) d++
+            val e = (d + inset).coerceAtMost(half)
+            bitmap.getPixel(x0 + dx * e, y0 + dy * e) or (0xFF shl 24)
+        }
     }
 }
 
@@ -115,7 +154,7 @@ class IconCache(context: Context) {
     companion object {
         private const val MEMORY_BYTES = 24 * 1024 * 1024
         /** 描き方を変えたら上げて、キャッシュのフォルダの古い絵を使わないようにする。 */
-        private const val RENDER_VERSION = 6
+        private const val RENDER_VERSION = 7
         /** 形を持たない古いアイコンの台。アプリのアイコンの見た目の一部なので、テーマの色ではなく白（今の Pixel Launcher と同じ）。 */
         private const val LEGACY_PLATE = 0xFFFFFFFF.toInt()
 
@@ -160,7 +199,8 @@ class IconCache(context: Context) {
         /**
          * 形を持たない古いアイコン。もともと丸い・四角いっぱいのアイコン（Notta など）は、白い台に縮めて載せると白い縁が出る
          * （マスター指摘 2026-12-18）。描いた所の形を見て、丸か四角いっぱいなら台を敷かずに形いっぱいへ広げる
-         * （Launcher3 の IconNormalizer と同じ考え方）。それ以外は白い台に 70% で載せる。
+         * （Launcher3 の IconNormalizer と同じ考え方）。角丸の四角・スクワークルの台を持つ絵（アイコンパックに多い）も同じく、
+         * 台の色で隅を埋めて選んだ形に描き直す（2026-12-20）。台を持たない絵は白い台に 70% で載せる。
          */
         private fun drawLegacy(canvas: Canvas, drawable: Drawable, s: Int) {
             val probe = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
@@ -168,7 +208,15 @@ class IconCache(context: Context) {
             drawable.draw(Canvas(probe))
             val bounds = LegacyShape.fillBounds(probe)
             if (bounds != null) {
-                // 縁のなめらかな所まで外へ押し出し、形の縁に台の色がにじまないようにする
+                // 台の形を選んだ形に描き直す: 元の台の丸みと新しい形の角の間を、その隅の台の色で先に埋めてから、
+                // 台を形いっぱいに広げて重ねる（絵はそのまま、縁だけが選んだ形になる。マスター指定 2026-12-20）
+                val colors = LegacyShape.cornerColors(probe, bounds, (s * LEGACY_CORNER_INSET).toInt().coerceAtLeast(1))
+                val fill = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply {
+                    setPixel(0, 0, colors[0]); setPixel(1, 0, colors[1]); setPixel(0, 1, colors[2]); setPixel(1, 1, colors[3])
+                }
+                canvas.drawBitmap(fill, null, RectF(0f, 0f, s.toFloat(), s.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+                fill.recycle()
+                // 縁のなめらかな所まで外へ押し出し、形の縁に元の台の縁がにじまないようにする
                 val grow = s * LEGACY_FILL_BLEED
                 val src = Rect(bounds.left, bounds.top, bounds.right + 1, bounds.bottom + 1)
                 canvas.drawBitmap(probe, src, RectF(-grow, -grow, s + grow, s + grow), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
@@ -222,6 +270,8 @@ class IconCache(context: Context) {
 
         /** 形いっぱいに広げるとき、外へ押し出す割合（縁のなめらかな半透明の所を形の外へ出す）。 */
         private const val LEGACY_FILL_BLEED = 0.03f
+        /** 台の隅の色を取るとき、縁（光・影の線）を避けて奥へ入る割合。 */
+        private const val LEGACY_CORNER_INSET = 0.04f
 
         /**
          * 単色のアイコンを持たないアプリもテーマの色にそろえる（Pixel と同じく全部のアイコンをミニマルに。マスター指定 2026-12-18）。
