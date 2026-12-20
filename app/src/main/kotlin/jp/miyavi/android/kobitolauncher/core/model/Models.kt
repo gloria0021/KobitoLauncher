@@ -198,8 +198,9 @@ data class LauncherSettings(
     /** カスタムの種の色（ARGB）。まだ選んでいなければ null。 */
     val customSeedArgb: Int? = null,
     /**
-     * 透過効果を使うか（既定オン）。オフならどの面も透かさず、Android 標準の M3 の面の色でベタ塗りする。
-     * 壁紙の「壁紙をぼかす」はそのまま効く（マスター指定 2026-12-21）。
+     * 透過効果を使うか。オフならどの面も透かさず、Android 標準の M3 の面の色でベタ塗りする。
+     * 壁紙の「壁紙をぼかす」はそのまま効く（マスター指定 2026-12-21）。新しく入れたときはオフ（[FRESH_INSTALL]）。
+     * ここの既定（オン）は、項目の無い前の版の保存を読むためのもの。
      */
     val translucency: Boolean = true,
     val glassKind: GlassKind = GlassKind.Glass,
@@ -265,6 +266,8 @@ data class LauncherSettings(
     val gestureDoubleTapLock: Boolean = false,
 ) {
     companion object {
+        /** 新しく入れたときの設定（透過効果オフ。オンにして初めて使う。マスター指定 2026-12-21）。 */
+        val FRESH_INSTALL = LauncherSettings(translucency = false)
         /** 以前 APK に入れていたフォントの名前（保存に残っていたら端末のフォントに戻す）。 */
         const val REMOVED_BUILTIN_FONT = "LINE Seed JP"
         val COLUMNS = 4..6

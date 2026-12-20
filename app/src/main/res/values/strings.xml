@@ -119,7 +119,7 @@
     <string name="hidden_grid_summary">Checked apps are hidden from All apps and Home. Tap to toggle. They still appear in search if you type the start of their name.</string>
 
     <string name="glass_kind">Translucency</string>
-    <string name="translucency">Use translucency</string>
+    <string name="translucency">Translucency</string>
     <string name="translucency_summary">Off paints every surface solid, the standard Android way</string>
     <string name="glass_kind_from_look">Translucency type and strength follow the “Translucency” settings</string>
     <string name="glass_kind_glass">Glass</string>

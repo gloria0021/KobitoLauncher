@@ -1223,34 +1223,38 @@ private fun Dock(
     val labelH = labelHeightFor(style)
     val iconSize = Dimens.iconBase * (appearance.iconScale / 100f)
     val height = iconSize + Dimens.dockVerticalPadding * 2 + if (appearance.showLabel) labelH + Dimens.iconLabelGap else 0.dp
-    Row(
-        Modifier
-            .padding(horizontal = Dimens.screenHorizontal)
-            .fillMaxWidth()
-            .height(height)
-            .glassSurface(s.dockSpec(), shape)
-            .onGloballyPositioned { onGeometry(it.boundsInRoot()) },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val slots = layout.dock.take(s.dockSize) + List((s.dockSize - layout.dock.size).coerceAtLeast(0)) { null }
-        slots.forEachIndexed { index, item ->
-            Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (item != null) {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        HomeItemView(
-                            item = item,
-                            state = state,
-                            appearance = appearance,
-                            shadowLabel = false,
-                            spec = spec,
-                            cellW = maxWidth,
-                            cellH = maxHeight,
-                            hidden = drag.item?.id == item.id || flight.itemId == item.id || openFolderId == item.id,
-                            mergeTarget = drag.mergeTargetId() == item.id,
-                            onTap = { onTap(item, it) },
-                            onLongPress = { b, p -> onLongPress(index, item, b, p) },
-                            lift = { lift(item.id) },
-                        )
+    // 背景のあり・なしを切り替えたら、ドックの土台を作り直す（透過効果の部品を外した後に、前の面が残って見えたことがある。
+    // マスター指摘 2026-12-21。作り直せば前の部品の状態は残らない）
+    androidx.compose.runtime.key(s.dockBackground) {
+        Row(
+            Modifier
+                .padding(horizontal = Dimens.screenHorizontal)
+                .fillMaxWidth()
+                .height(height)
+                .glassSurface(s.dockSpec(), shape)
+                .onGloballyPositioned { onGeometry(it.boundsInRoot()) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val slots = layout.dock.take(s.dockSize) + List((s.dockSize - layout.dock.size).coerceAtLeast(0)) { null }
+            slots.forEachIndexed { index, item ->
+                Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (item != null) {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            HomeItemView(
+                                item = item,
+                                state = state,
+                                appearance = appearance,
+                                shadowLabel = false,
+                                spec = spec,
+                                cellW = maxWidth,
+                                cellH = maxHeight,
+                                hidden = drag.item?.id == item.id || flight.itemId == item.id || openFolderId == item.id,
+                                mergeTarget = drag.mergeTargetId() == item.id,
+                                onTap = { onTap(item, it) },
+                                onLongPress = { b, p -> onLongPress(index, item, b, p) },
+                                lift = { lift(item.id) },
+                            )
+                        }
                     }
                 }
             }

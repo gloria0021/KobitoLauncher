@@ -637,7 +637,9 @@ private fun HomeTile(
     val spec = menuSpec()
     val band = rememberGlassBand()
     val pressLayer = MaterialTheme.colorScheme.onSurface.copy(alpha = HOME_TILE_PRESS_ALPHA)
-    val fill = container?.copy(alpha = HOME_TILE_ALPHA)
+    // 透過効果を切っていれば、色の付いたタイルも透かさない（後ろのウィジェットが透けて見えた。マスター指摘 2026-12-21）
+    val plain = jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain
+    val fill = container?.copy(alpha = if (plain) 1f else HOME_TILE_ALPHA)
     val surface = if (fill != null) Modifier else Modifier.glassPanel(spec, HOME_TILE_SHAPE, band)
     Column(
         modifier

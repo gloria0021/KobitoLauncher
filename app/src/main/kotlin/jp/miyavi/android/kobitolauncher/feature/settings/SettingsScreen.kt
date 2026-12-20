@@ -495,6 +495,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                     SettingsPage.Glass -> {
                     // 透過効果と壁紙をここにまとめる（マスター指定 2026-12-19）。壁紙はランチャーで選ぶと透過効果が壁紙まで届く
+                    // 透過効果そのもののオン・オフは根幹の設定なので、ページの一番上（使いたくない人もいる。オフは Android 標準の
+                    // 透けないベタ塗り。マスター指定 2026-12-21）
+                    item { SwitchRow(stringResource(R.string.translucency), stringResource(R.string.translucency_summary), s.translucency) { commit(s.copy(translucency = it)) } }
                     section(R.string.section_wallpaper)
                     // 壁紙を選ぶ場所は設定ではここ 1 つ（マスター指定 2026-12-18。2026-12-19 に透過効果のページへ移した）。ランチャーで選んだ壁紙だけ透過効果が壁紙まで届く（案 A）。
                     // 状態をカードで見せ、その場で選べる。端末の「壁紙とスタイル」はホームの長押しのメニューから開く（設定には置かない。マスター指定 2026-12-21）
@@ -505,10 +508,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     val canBlurWallpaper = wallpaper.image != null || windowBlur
                     item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = canBlurWallpaper) }
                     if (!canBlurWallpaper) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
-                    section(R.string.section_glass)
-                    // 透過効果そのものを切れる（使いたくない人もいる。オフは Android 標準の透けないベタ塗り。マスター指定 2026-12-21）
-                    item { SwitchRow(stringResource(R.string.translucency), stringResource(R.string.translucency_summary), s.translucency) { commit(s.copy(translucency = it)) } }
                     if (s.translucency) {
+                    section(R.string.section_glass)
                     // 省電力モードなどで効かないときだけ、理由を添える
                     if (powerSave || (!windowBlur && wallpaper.image == null)) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
                     item {

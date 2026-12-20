@@ -29,8 +29,8 @@ class LauncherStore(context: Context) {
     // 生の JSON が変わったときだけ、画面の処理の外で読む（設定だけを保存しても、配置と非表示まで読み直していた。コードレビュー 2026-12-19）
     val layout: Flow<HomeLayout> = store.data.map { it[LAYOUT] }.distinctUntilChanged()
         .map { decode(it, HomeLayout()) }.flowOn(Dispatchers.Default)
-    val settings: Flow<LauncherSettings> = store.data.map { it[SETTINGS] }.distinctUntilChanged()
-        .map { decode(it, LauncherSettings()).sanitized() }.flowOn(Dispatchers.Default)
+    val settings: Flow<LauncherSettings> = store.data.map { it[SETTINGS] to (it[LAYOUT] != null) }.distinctUntilChanged()
+        .map { (raw, used) -> decode(raw, defaultSettings(used)).sanitized() }.flowOn(Dispatchers.Default)
     val hidden: Flow<Set<AppKey>> = store.data.map { it[HIDDEN] }.distinctUntilChanged()
         .map { decode<List<AppKey>>(it, emptyList()).toSet() }.flowOn(Dispatchers.Default)
 
@@ -47,12 +47,18 @@ class LauncherStore(context: Context) {
     suspend fun seedLayout(build: () -> HomeLayout) {
         if (store.data.first()[LAYOUT] != null) return
         val layout = build()
-        store.edit { if (it[LAYOUT] == null) it[LAYOUT] = LauncherJson.encodeToString(layout) }
+        store.edit {
+            if (it[LAYOUT] == null) {
+                it[LAYOUT] = LauncherJson.encodeToString(layout)
+                // 新しく入れたときの設定（透過効果オフ）を残す。残さないと、配置ができた後は前から使っている人と見分けられない
+                if (it[SETTINGS] == null) it[SETTINGS] = LauncherJson.encodeToString(LauncherSettings.FRESH_INSTALL)
+            }
+        }
     }
 
     suspend fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
         store.edit {
-            val next = transform(decode(it[SETTINGS], LauncherSettings()).sanitized()).sanitized()
+            val next = transform(decode(it[SETTINGS], defaultSettings(it[LAYOUT] != null)).sanitized()).sanitized()
             it[SETTINGS] = LauncherJson.encodeToString(next)
         }
     }
@@ -88,6 +94,13 @@ class LauncherStore(context: Context) {
         }
         return previous
     }
+
+    /**
+     * 設定がまだ保存されていないときの値。配置も無ければ新しく入れたところなので透過効果オフで始め、配置があれば前の版から
+     * 使っている人なのでオンのまま（マスター指定 2026-12-21: 入れたときは透過効果オフ、オンにして初めて使う）。
+     * 保存に「透過効果」の項目が無い古い設定は、既定（オン）で読む。
+     */
+    private fun defaultSettings(used: Boolean): LauncherSettings = if (used) LauncherSettings() else LauncherSettings.FRESH_INSTALL
 
     private inline fun <reified T> decode(raw: String?, fallback: T): T =
         raw?.let { runCatching { LauncherJson.decodeFromString<T>(it) }.getOrNull() } ?: fallback

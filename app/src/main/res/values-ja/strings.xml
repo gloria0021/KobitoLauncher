@@ -116,7 +116,7 @@
     <string name="hidden_grid_summary">チェックしたアプリはアプリ一覧とホームから隠れます。押すだけで切り替わります。名前を頭から入れれば検索には出ます。</string>
 
     <string name="glass_kind">透過効果</string>
-    <string name="translucency">透過効果を使う</string>
+    <string name="translucency">透過効果</string>
     <string name="translucency_summary">オフにすると、どの面も透けない Android 標準のベタ塗りにします</string>
     <string name="glass_kind_from_look">透過効果の種類と強さは「透過効果」に従います</string>
     <string name="glass_kind_glass">ガラス</string>
