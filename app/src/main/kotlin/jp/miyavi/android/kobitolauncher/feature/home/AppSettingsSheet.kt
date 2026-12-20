@@ -65,6 +65,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -145,7 +148,15 @@ fun AppSettingsSheet(
     val scope = rememberCoroutineScope()
     val spatial = LargeMotionScheme.defaultSpatialSpec<Float>()
     val progress = remember { Animatable(0f) }
-    var heightPx by remember { mutableStateOf(1f) }
+    /**
+     * 見えているシートの高さ（px）。ページを移るときはこの値だけをばねで動かし、面は大きさを変えずに位置を、中身は切り抜きを変える
+     * （高さそのものを毎フレーム変えると、透過効果の面が影とぼかしを毎フレーム作り直してカクついた。マスター指摘 2026-12-20）。
+     */
+    val visible = remember { Animatable(0f) }
+    fun heightPx(): Float = visible.value.coerceAtLeast(1f)
+    val pageHeights = remember { androidx.compose.runtime.mutableStateMapOf<AppSettingsPage, Int>() }
+    var contentPx by remember { mutableStateOf(0) }
+    var pagesPx by remember { mutableStateOf(0) }
     var closing by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(AppSettingsPage.Main) }
     val focusManager = LocalFocusManager.current
@@ -159,7 +170,30 @@ fun AppSettingsSheet(
             onDismiss()
         }
     }
-    LaunchedEffect(Unit) { progress.animateTo(1f, spatial) }
+    // 見えるシートの高さの目標: 持ち手＋今のページ＋下の余白（ナビゲーションバー・キーボード）
+    val handlePx = with(density) { HANDLE_AREA.roundToPx() }
+    val target = pageHeights[page]?.let { it + handlePx + (contentPx - pagesPx).coerceAtLeast(0) }
+    var shownPage by remember { mutableStateOf<AppSettingsPage?>(null) }
+    // ページを移る動きの途中で目標が変わった（中身を測り直した）ときも、跳ばずにばねを続ける
+    var settling by remember { mutableStateOf(false) }
+    LaunchedEffect(target) {
+        val t = target?.toFloat() ?: return@LaunchedEffect
+        if (shownPage == null) {
+            // 初めて測れたら、その高さで下から出す
+            visible.snapTo(t)
+            shownPage = page
+            progress.animateTo(1f, spatial)
+        } else if (shownPage != page || settling) {
+            // ページを移った: 高さはばね（大きいものは弾ませない）
+            shownPage = page
+            settling = true
+            visible.animateTo(t, spatial)
+            settling = false
+        } else {
+            // キーボードの出入りなど、同じページの中の変化はそのまま付いていく
+            visible.snapTo(t)
+        }
+    }
     PredictiveBackHandler(enabled = !closing) { events ->
         try {
             events.collect { e -> progress.snapTo(1f - e.progress * BACK_PEEK) }
@@ -173,7 +207,7 @@ fun AppSettingsSheet(
     BackHandler(enabled = !closing && page != AppSettingsPage.Main) { page = AppSettingsPage.Main }
 
     val dragState = rememberDraggableState { delta ->
-        scope.launch { progress.snapTo((progress.value - delta / heightPx).coerceIn(0f, 1f)) }
+        scope.launch { progress.snapTo((progress.value - delta / heightPx()).coerceIn(0f, 1f)) }
     }
     val dismissVelocity = with(density) { DISMISS_VELOCITY_DP.dp.toPx() }
 
@@ -191,54 +225,70 @@ fun AppSettingsSheet(
         // 面の透過効果は中身と別の層に置く（スクロールのたびに描き直さない）
         val sheetSpec = commonSpec(CommonOpacity.settingsSheet)
         val sheetFace = sheetSpec.effectiveColor()
+        // 面: 使える高さいっぱいの大きさで固定し、見えている高さの所まで上げる（大きさは変えない）
+        Box(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = Spacing.xl)
+                .graphicsLayer {
+                    translationY = size.height - visible.value + (1f - progress.value) * visible.value
+                }
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
+        ) {
+            Box(Modifier.fillMaxSize().glassSurface(sheetSpec, shape))
+            // 持ち手: ここを引くと閉じる
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(HANDLE_AREA)
+                    .draggable(
+                        dragState,
+                        Orientation.Vertical,
+                        onDragStarted = { progress.stop() },
+                        onDragStopped = { v ->
+                            val perSecond = -v / heightPx()
+                            if (v > dismissVelocity || (v >= 0f && progress.value < DISMISS_THRESHOLD)) close(perSecond)
+                            else progress.animateTo(1f, spatial, initialVelocity = perSecond)
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(2.dp)),
+                )
+            }
+        }
+        // 中身: 下に置き、見えている高さより上は描かない（切り抜きは描く所で読む。再配置しない）
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(top = Spacing.xl)
-                .graphicsLayer {
-                    heightPx = size.height.coerceAtLeast(1f)
-                    translationY = (1f - progress.value) * size.height
-                }
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
+                .graphicsLayer { translationY = (1f - progress.value) * visible.value }
+                .onSizeChanged { contentPx = it.height }
+                .drawWithContent {
+                    val top = size.height - (visible.value - handlePx)
+                    clipRect(top = top) { this@drawWithContent.drawContent() }
+                },
         ) {
-            Box(Modifier.matchParentSize().glassSurface(sheetSpec, shape))
             Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
-                // 持ち手: ここを引くと閉じる
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(HANDLE_AREA)
-                        .draggable(
-                            dragState,
-                            Orientation.Vertical,
-                            onDragStarted = { progress.stop() },
-                            onDragStopped = { v ->
-                                val perSecond = -v / heightPx
-                                if (v > dismissVelocity || (v >= 0f && progress.value < DISMISS_THRESHOLD)) close(perSecond)
-                                else progress.animateTo(1f, spatial, initialVelocity = perSecond)
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(width = 36.dp, height = 4.dp)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(2.dp)),
-                    )
-                }
                 AnimatedContent(
                     targetState = page,
+                    modifier = Modifier.onSizeChanged { pagesPx = it.height },
+                    contentAlignment = Alignment.BottomCenter,
                     transitionSpec = {
                         val forward = targetState != AppSettingsPage.Main
                         val enterSpec = LargeMotionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
                         (slideInHorizontally(enterSpec) { w -> if (forward) w / 3 else -w / 3 } + fadeIn(LargeMotionScheme.defaultEffectsSpec()))
                             .togetherWith(slideOutHorizontally(enterSpec) { w -> if (forward) -w / 3 else w / 3 } + fadeOut(LargeMotionScheme.fastEffectsSpec()))
-                            .using(SizeTransform(clip = true) { _, _ -> LargeMotionScheme.defaultSpatialSpec() })
+                            // 高さは上の visible で見せる（ここでは大きさを動かさない）
+                            .using(SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() })
                     },
                     label = "appSettingsPage",
                 ) { p ->
+                  Box(Modifier.onSizeChanged { pageHeights[p] = it.height }) {
                     when (p) {
                         AppSettingsPage.Main -> MainPage(
                             entry = entry,
@@ -278,6 +328,7 @@ fun AppSettingsSheet(
                             )
                         }
                     }
+                  }
                 }
             }
         }

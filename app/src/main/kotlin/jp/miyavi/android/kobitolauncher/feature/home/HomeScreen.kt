@@ -290,7 +290,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     if (entry == null) false else {
                         when (target.action) {
                             DragAction.Hide -> viewModel.hide(AppKey(entry.component.packageName, entry.component.className))
-                            DragAction.AppInfo -> actions.openAppInfo(entry, geometry.actionTargets[DragAction.AppInfo] ?: Rect.Zero)
+                            // アプリ設定のシートを開く（アプリ情報はシートの中から。マスター指定 2026-12-20）
+                            DragAction.AppSettings -> { drawer.close(); appSettings = entry }
                             DragAction.Uninstall -> actions.uninstall(entry.component.packageName)
                             DragAction.Remove -> Unit
                         }
@@ -950,7 +951,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 }
             }
 
-            // 持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）。アプリ一覧からは隠す・アプリ情報・アンインストール、
+            // 持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）。アプリ一覧からは隠す・アプリ設定・アンインストール、
             // ホーム・ドック・フォルダからは「ホームから外す」の ×（マスター指定 2026-12-18）
             DragActionBar(
                 drag = drag,

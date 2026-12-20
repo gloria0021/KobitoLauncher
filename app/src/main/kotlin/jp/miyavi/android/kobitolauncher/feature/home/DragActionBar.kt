@@ -78,8 +78,8 @@ private val HIT_SLOP_BELOW = 28.dp
 /**
  * 持ち上げたときの置き場（案 B「浮かぶツールバー」。マスター選択 2026-12-18）。M3 Expressive のつながったボタンの群れが上から弾んで降り、
  * ふだんは印だけ。指が乗ったボタンだけが横へ伸びて名前を出し、丸い形と強い色に変わる（形と色で置ける位置を示す。AGENTS.md 2.2）。
- * 色の役割: 非表示は primary、アプリ情報は tertiary、アンインストールと「ホームから外す」は error（危ない操作）。
- * アプリ一覧から: 隠す・アプリ情報・アンインストール。ホーム・ドック・フォルダから: 「ホームから外す」の × だけ（ロック中は出さない）。
+ * 色の役割: 非表示は primary、アプリ設定は tertiary、アンインストールと「ホームから外す」は error（危ない操作）。
+ * アプリ一覧から: 隠す・アプリ設定（2026-12-20。以前はアプリ情報）・アンインストール。ホーム・ドック・フォルダから: 「ホームから外す」の × だけ（ロック中は出さない）。
  * 指の位置は DragController が見て、ここは見た目と位置の報告だけ。
  */
 @Composable
@@ -93,7 +93,7 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, mo
     val actions = remember(uninstallable, fromDrawer) {
         if (!fromDrawer) listOf(DragAction.Remove) else buildList {
             add(DragAction.Hide)
-            add(DragAction.AppInfo)
+            add(DragAction.AppSettings)
             if (uninstallable) add(DragAction.Uninstall)
         }
     }
@@ -159,13 +159,13 @@ private fun ToolbarSlot(action: DragAction, active: Boolean, first: Boolean, las
     val colors = MaterialTheme.colorScheme
     val (icon, label) = when (action) {
         DragAction.Hide -> R.drawable.ic_huge_view_off to R.string.menu_hide
-        DragAction.AppInfo -> R.drawable.ic_huge_app_info to R.string.menu_app_info
+        DragAction.AppSettings -> R.drawable.ic_huge_settings to R.string.menu_app_settings
         DragAction.Uninstall -> R.drawable.ic_huge_delete to R.string.menu_uninstall
         DragAction.Remove -> R.drawable.ic_huge_close to R.string.menu_remove
     }
     val (hot, onHot) = when (action) {
         DragAction.Hide -> colors.primary to colors.onPrimary
-        DragAction.AppInfo -> colors.tertiary to colors.onTertiary
+        DragAction.AppSettings -> colors.tertiary to colors.onTertiary
         DragAction.Uninstall, DragAction.Remove -> colors.error to colors.onError
     }
     // 1 つだけ（ホームから削除）のときは、何の置き場か初めから分かるよう、役割の色の淡い面に印と名前を出しておく。
