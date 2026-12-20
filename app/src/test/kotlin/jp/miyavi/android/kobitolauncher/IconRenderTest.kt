@@ -44,6 +44,16 @@ class IconRenderTest {
     }
 
     @Test
+    fun mutedKeepsHueButLowersSaturation() {
+        // くすみ: 赤の絵は赤みを残したまま、彩度だけが落ちる（緑・青が持ち上がる）
+        val spec = IconSpec(IconShape.Square, themed = false, sizePx = 100, themedBackground = 0, themedForeground = 0, muted = true)
+        val p = IconCache.render(AdaptiveIconDrawable(ColorDrawable(Color.RED), ColorDrawable(Color.TRANSPARENT)), spec).getPixel(50, 50)
+        assertTrue("still reddish: ${Integer.toHexString(p)}", Color.red(p) > Color.green(p) + 100)
+        assertTrue("less saturated: ${Integer.toHexString(p)}", Color.red(p) < 220 && Color.green(p) in 8..30 && Color.blue(p) in 8..30)
+        assertEquals(0, Color.alpha(IconCache.render(AdaptiveIconDrawable(ColorDrawable(Color.RED), ColorDrawable(Color.TRANSPARENT)), spec).getPixel(1, 1)))
+    }
+
+    @Test
     fun normalShapeDrawsShapelessIconAsIs() {
         // 通常の形では、形を持たない絵（アイコンパックの絵）を切り抜かず、台も敷かない（マスター指定 2026-12-20）
         val bmp = IconCache.render(ColorDrawable(Color.RED), spec(IconShape.Normal))

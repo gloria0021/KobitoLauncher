@@ -476,6 +476,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             listOf(
                                 IconStyle.Normal to R.string.icon_style_normal,
                                 IconStyle.Minimal to R.string.icon_style_minimal,
+                                IconStyle.Muted to R.string.icon_style_muted,
                                 IconStyle.Glass to R.string.icon_style_glass,
                             ),
                             s.effectiveIconStyle,

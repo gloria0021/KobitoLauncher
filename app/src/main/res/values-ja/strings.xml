@@ -130,6 +130,7 @@
     <string name="icon_style">アイコン</string>
     <string name="icon_style_normal">通常</string>
     <string name="icon_style_minimal">ミニマル</string>
+    <string name="icon_style_muted">くすみ</string>
     <string name="icon_style_glass">透過効果</string>
     <string name="themed_icons_summary">すべてのアイコンをテーマの色でミニマルに描く（Pixel と同じ）</string>
     <string name="grid_columns">横の数</string>

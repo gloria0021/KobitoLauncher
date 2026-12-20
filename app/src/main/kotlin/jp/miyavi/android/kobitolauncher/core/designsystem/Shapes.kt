@@ -15,6 +15,9 @@ import jp.miyavi.android.kobitolauncher.core.model.IconShape
  */
 const val SQUARE_CORNER_FRACTION = 0.28f
 
+/** くすみのアイコンの彩度（元の 70% を残す。マスター指定 2026-12-20。モック kobitolauncher-muted-icons）。 */
+const val MUTED_ICON_SATURATION = 0.7f
+
 /** 形を持たない古いアイコンを白い台に載せるときの大きさ。 */
 const val LEGACY_ICON_SCALE = 0.7f
 

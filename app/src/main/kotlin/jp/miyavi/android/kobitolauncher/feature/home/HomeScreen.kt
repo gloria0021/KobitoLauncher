@@ -1415,7 +1415,7 @@ private fun MenuOverlay(
                 actions = list,
                 quickActions = quick,
                 shortcuts = shortcuts,
-                shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.kobitolauncher.core.model.IconShape.Circle, themed = false, glass = false),
+                shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.kobitolauncher.core.model.IconShape.Circle, themed = false, glass = false, muted = false),
                 onShortcut = { info, bounds -> onDismiss(); actions.startShortcut(info.`package`, info.id, bounds) },
                 onShortcutLongPress = onShortcutDrag,
                 onShortcutAdd = if (LayoutLock.allows(locked, LayoutLock.Action.Remove)) ({ info -> onDismiss(); onShortcutAdd(info) }) else null,

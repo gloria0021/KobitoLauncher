@@ -128,7 +128,8 @@ fun rememberIconSpec(shape: IconShape, style: IconStyle, wallpaper: androidx.com
     }
     val themed = style == IconStyle.Minimal
     val glass = style == IconStyle.Glass
-    return remember(shape, themed, glass, px, bg, fg) { IconSpec(shape, themed, px, bg, fg, glass) }
+    val muted = style == IconStyle.Muted
+    return remember(shape, themed, glass, muted, px, bg, fg) { IconSpec(shape, themed, px, bg, fg, glass, muted) }
 }
 
 @Composable

@@ -18,6 +18,7 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import jp.miyavi.android.kobitolauncher.core.designsystem.LEGACY_ICON_SCALE
+import jp.miyavi.android.kobitolauncher.core.designsystem.MUTED_ICON_SATURATION
 import jp.miyavi.android.kobitolauncher.core.designsystem.path
 import jp.miyavi.android.kobitolauncher.core.model.IconShape
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,8 @@ data class IconSpec(
      * 印は単色の層があればそれ、無ければアイコンの明るさの差から取り出す。
      */
     val glass: Boolean = false,
+    /** くすみのアイコン（マスター指定 2026-12-20）。アプリの絵のまま、彩度だけを [MUTED_ICON_SATURATION] に落とす。 */
+    val muted: Boolean = false,
 )
 
 /** 古いアイコン・アイコンパックの絵の形の見分け（端末に触れない。単体テストの対象）。 */
@@ -151,7 +154,7 @@ class IconCache(context: Context) {
     }
 
     private fun cacheKey(key: String, spec: IconSpec) =
-        "v$RENDER_VERSION|$key|${spec.shape}|${spec.themed}|${spec.glass}|${spec.sizePx}|${if (spec.themed || spec.glass) "${spec.themedBackground}/${spec.themedForeground}" else ""}"
+        "v$RENDER_VERSION|$key|${spec.shape}|${spec.themed}|${spec.glass}|${spec.muted}|${spec.sizePx}|${if (spec.themed || spec.glass) "${spec.themedBackground}/${spec.themedForeground}" else ""}"
 
     companion object {
         private const val MEMORY_BYTES = 24 * 1024 * 1024
@@ -186,6 +189,8 @@ class IconCache(context: Context) {
                 if (asIs) drawAsIs(canvas, drawable, s) else drawLegacy(canvas, drawable, s)
                 if (spec.themed) toDuotone(content, spec)
             }
+            // くすみ: 描いた絵の彩度だけを落とす（明るさは保つ。Android の setSaturation と同じ係数）
+            if (spec.muted && !spec.glass && !spec.themed) toMuted(content)
             if (asIs) return content
             // 縁をなめらかにするため、切り抜きは clipPath ではなく、絵をシェーダーにして形を塗る。
             // （ALPHA_8 のマスクを DST_IN で重ねるやり方は切り抜かれなかった。IconRenderTest）
@@ -291,6 +296,16 @@ class IconCache(context: Context) {
             val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
             val canvas = Canvas(bitmap)
             canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+            canvas.drawBitmap(copy, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(matrix) })
+            copy.recycle()
+        }
+
+        /** 絵の彩度を [MUTED_ICON_SATURATION] にする（色の行列。透明度はそのまま）。 */
+        internal fun toMuted(bitmap: Bitmap) {
+            val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+            val matrix = ColorMatrix().apply { setSaturation(MUTED_ICON_SATURATION) }
             canvas.drawBitmap(copy, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(matrix) })
             copy.recycle()
         }

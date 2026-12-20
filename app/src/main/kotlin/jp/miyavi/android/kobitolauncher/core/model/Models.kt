@@ -134,7 +134,8 @@ enum class IconShape { Normal, Circle, Square }
 data class IconOverride(val pack: String? = null, val drawable: String? = null, val image: Long? = null)
 
 /** アイコンの見た目（マスター指定 2026-12-18）。通常はアプリの色、ミニマルはテーマの色、透過効果はガラスの台に印だけを載せる。 */
-enum class IconStyle { Normal, Minimal, Glass }
+/** くすみ（Muted）はアプリの絵のまま彩度だけを落とす（マスター指定 2026-12-20。[jp.miyavi.android.kobitolauncher.core.designsystem.MUTED_ICON_SATURATION]）。 */
+enum class IconStyle { Normal, Minimal, Muted, Glass }
 enum class BadgeStyle { Count, Dot, None }
 
 /** ドック・アプリ一覧の背景（FR-039）。 */
