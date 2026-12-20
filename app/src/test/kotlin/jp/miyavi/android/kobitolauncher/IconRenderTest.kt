@@ -49,7 +49,7 @@ class IconRenderTest {
         val spec = IconSpec(IconShape.Square, themed = false, sizePx = 100, themedBackground = 0, themedForeground = 0, muted = true)
         val p = IconCache.render(AdaptiveIconDrawable(ColorDrawable(Color.RED), ColorDrawable(Color.TRANSPARENT)), spec).getPixel(50, 50)
         assertTrue("still reddish: ${Integer.toHexString(p)}", Color.red(p) > Color.green(p) + 100)
-        assertTrue("less saturated: ${Integer.toHexString(p)}", Color.red(p) < 220 && Color.green(p) in 8..30 && Color.blue(p) in 8..30)
+        assertTrue("less saturated: ${Integer.toHexString(p)}", Color.red(p) < 200 && Color.green(p) in 20..50 && Color.blue(p) in 20..50)
         assertEquals(0, Color.alpha(IconCache.render(AdaptiveIconDrawable(ColorDrawable(Color.RED), ColorDrawable(Color.TRANSPARENT)), spec).getPixel(1, 1)))
     }
 

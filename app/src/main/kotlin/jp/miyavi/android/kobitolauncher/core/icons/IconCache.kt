@@ -159,7 +159,7 @@ class IconCache(context: Context) {
     companion object {
         private const val MEMORY_BYTES = 24 * 1024 * 1024
         /** 描き方を変えたら上げて、キャッシュのフォルダの古い絵を使わないようにする。 */
-        private const val RENDER_VERSION = 7
+        private const val RENDER_VERSION = 8
         /** 形を持たない古いアイコンの台。アプリのアイコンの見た目の一部なので、テーマの色ではなく白（今の Pixel Launcher と同じ）。 */
         private const val LEGACY_PLATE = 0xFFFFFFFF.toInt()
 
