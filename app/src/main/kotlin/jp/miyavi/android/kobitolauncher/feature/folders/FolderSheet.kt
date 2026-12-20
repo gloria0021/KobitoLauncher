@@ -158,6 +158,10 @@ fun FolderSheet(
             val band = rememberGlassBand()
             // 面の厚み（影）は開ききってから付ける。大きさが毎フレーム変わる間は影の絵を毎フレーム焼き直して重くなる
             val settled by remember { derivedStateOf { progress.value >= 0.999f } }
+            // 影は開ききってから、ふわっと出す（急に出ると下側がちらついて見えた。マスター指摘 2026-12-21）
+            val liftFade = remember(folder.id) { Animatable(0f) }
+            val liftSpec = motion.defaultEffectsSpec<Float>()
+            LaunchedEffect(settled) { if (settled) liftFade.animateTo(1f, liftSpec) else liftFade.snapTo(0f) }
             // フォルダの位置（origin）から、画面の中央の大きさ（full）へ。面と表紙で同じ形の移り変わりを使う
             val morph = Modifier.layout { measurable, _ ->
                 val p = progress.value
@@ -176,7 +180,7 @@ fun FolderSheet(
                     // 開いた面は、表紙が広がるのに合わせて濃くなる（閉じる終わりは表紙だけが残り、元のフォルダとぴったり重なる）
                     .graphicsLayer { alpha = (progress.value / FOLDER_PANEL_FADE).coerceIn(0f, 1f) }
                     // 厚みは開ききってから描く。部品の並びは変えない（変えると透過効果が作り直され、開ききった瞬間に背景がちらついた）
-                    .glassSurface(panelSpec, shape, depthWhen = { settled })
+                    .glassSurface(panelSpec, shape, depthWhen = { settled }, liftAlpha = { liftFade.value })
                     .glassBand(band)
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {

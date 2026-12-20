@@ -297,11 +297,13 @@ fun Modifier.glassSurface(
     shape: RoundedCornerShape,
     depth: Boolean = true,
     /**
-     * 厚み（影・縁の光）を描く時（描く所で読む）。大きさが動く間は出さず、止まってから出す面（フォルダ）に使う。
+     * 面の下の影を作る時（描く所で読む）。大きさが動く間は影の絵を焼き直すと重いので、止まってから 1 回だけ焼く面（フォルダ）に使う。
      * [depth] を切り替えると部品の並びが変わり、透過効果の部品が作り直されて 1 フレーム背景が抜けた（マスター指摘 2026-12-21:
-     * フォルダが開ききった瞬間に背景がちらつく）。並びは変えず、描くかどうかだけをここで切り替える。
+     * フォルダが開ききった瞬間に背景がちらつく）。並びは変えず、ここで切り替える。縁の光と下の陰りは軽いので、いつも描く。
      */
     depthWhen: () -> Boolean = { true },
+    /** 影の濃さ（0〜1。描く所で読む）。止まってから影をふわっと出すのに使う（急に出ると、下側がちらついて見えた）。 */
+    liftAlpha: () -> Float = { 1f },
 ): Modifier = composed {
     val env = LocalGlass.current
     val tint = glassTint()
@@ -313,7 +315,7 @@ fun Modifier.glassSurface(
     // 壁紙に沈まないよう、下に柔らかい影を落とし、上の縁を光らせ下へ少し陰らせる（上から光が当たった厚みのある板。
     // マスター指摘 2026-12-19）。影・グラデーションはガラスの面でだけ許す（AGENTS.md 2.7）
     val dark = surface.luminance() < 0.5f
-    val lifted = if (depth && spec.opacity > 0f) this.glassLift(shape, colors.scrim, dark, depthWhen) else this
+    val lifted = if (depth && spec.opacity > 0f) this.glassLift(shape, colors.scrim, dark, depthWhen, liftAlpha) else this
     val face = when {
         !env.real || state == null || spec.strength <= 0 ->
             lifted.clip(shape).background(tint.copy(alpha = FALLBACK_OPACITY), shape)
@@ -323,7 +325,7 @@ fun Modifier.glassSurface(
         spec.kind == SurfaceKind.Blur -> lifted.clip(shape).blurSurface(state, spec, tint, if (env.wallpaper) surface else tint.copy(alpha = WALLPAPER_VEIL))
         else -> lifted.refractSurface(state, spec, shape, tint, surface, if (env.wallpaper) surface else tint.copy(alpha = WALLPAPER_VEIL))
     }
-    if (depth && spec.opacity > 0f) face.glassBevel(shape, colors.scrim, dark, depthWhen) else face
+    if (depth && spec.opacity > 0f) face.glassBevel(shape, colors.scrim, dark) else face
 }
 
 /**
@@ -331,17 +333,21 @@ fun Modifier.glassSurface(
  * 面の形の内側を抜いておく。毎フレームは絵を貼るだけ（ぼかしを毎フレーム描くと、ページ送りのフレームが倍の時間に
  * なっていた。計測 2026-12-19: 中央値 21ms → 10ms）。
  */
-private fun Modifier.glassLift(shape: androidx.compose.ui.graphics.Shape, scrim: Color, dark: Boolean, shown: () -> Boolean): Modifier = composed {
+private fun Modifier.glassLift(shape: androidx.compose.ui.graphics.Shape, scrim: Color, dark: Boolean, shown: () -> Boolean, fade: () -> Float): Modifier = composed {
     val alpha = if (dark) GLASS_SHADOW_ALPHA_DARK else GLASS_SHADOW_ALPHA_LIGHT
-    val latest = androidx.compose.runtime.rememberUpdatedState(shown)
-    // 出さない間は絵を焼かない（大きさが毎フレーム変わる間に焼き直さない）。出す時に 1 回だけ焼く
-    remember(shape, scrim, alpha) { Modifier.drawWithCache { if (latest.value()) bakedShadow(shape, scrim, alpha) else onDrawBehind { } } }
+    val latestShown = androidx.compose.runtime.rememberUpdatedState(shown)
+    val latestFade = androidx.compose.runtime.rememberUpdatedState(fade)
+    // 出さない間は絵を焼かない（大きさが毎フレーム変わる間に焼き直さない）。出す時に 1 回だけ焼き、濃さは描く所で読む
+    remember(shape, scrim, alpha) {
+        Modifier.drawWithCache { if (latestShown.value()) bakedShadow(shape, scrim, alpha) { latestFade.value() } else onDrawBehind { } }
+    }
 }
 
 private fun androidx.compose.ui.draw.CacheDrawScope.bakedShadow(
     shape: androidx.compose.ui.graphics.Shape,
     color: Color,
     alpha: Float,
+    fade: () -> Float = { 1f },
 ): androidx.compose.ui.draw.DrawResult {
     val blur = GLASS_SHADOW_RADIUS.toPx()
     val dy = GLASS_SHADOW_Y.toPx()
@@ -365,7 +371,10 @@ private fun androidx.compose.ui.draw.CacheDrawScope.bakedShadow(
     val image = bitmap.asImageBitmap()
     val tint = androidx.compose.ui.graphics.ColorFilter.tint(color, androidx.compose.ui.graphics.BlendMode.SrcIn)
     val offset = androidx.compose.ui.geometry.Offset(-pad, -pad)
-    return onDrawBehind { drawImage(image, topLeft = offset, alpha = alpha, colorFilter = tint) }
+    return onDrawBehind {
+        val a = alpha * fade().coerceIn(0f, 1f)
+        if (a > 0f) drawImage(image, topLeft = offset, alpha = a, colorFilter = tint)
+    }
 }
 
 /** 面の厚みの影（下へずらした柔らかい影）。検索欄の入力中の光と入れ替えるときにも使う。 */
@@ -406,8 +415,7 @@ fun Modifier.outerShadow(
  * 面の厚み: 上の縁だけ細く光り（下へ向かって消える）、下の方はわずかに陰る。面の上・中身の下に描く（描いた絵は大きさが
  * 変わったときだけ作り直す）。
  */
-private fun Modifier.glassBevel(shape: androidx.compose.ui.graphics.Shape, scrim: Color, dark: Boolean, shown: () -> Boolean): Modifier = drawWithCache {
-    if (!shown()) return@drawWithCache onDrawBehind { }
+private fun Modifier.glassBevel(shape: androidx.compose.ui.graphics.Shape, scrim: Color, dark: Boolean): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val stroke = GLASS_RIM_WIDTH.toPx()
     // 縁の線は内側へ半分ずらす（面を切り抜いていると、外側の半分が消える）
