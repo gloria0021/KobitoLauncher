@@ -70,6 +70,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -300,14 +303,19 @@ fun AppDrawerSheet(
             }
         }
     }
-    // 面に色味を塗らない（DRAWER_OPACITY）ので、名前は常に影で読ませる
-    val shadowLabels = DRAWER_OPACITY < DRAWER_LABEL_SHADOW_BELOW
+    // 面に色味を塗らない（DRAWER_OPACITY）ので、名前は常に影で読ませる。透過効果を切っていれば面をベタ塗りするので影は要らない
+    val plain = jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain
+    val shadowLabels = !plain && DRAWER_OPACITY < DRAWER_LABEL_SHADOW_BELOW
+    val ink = drawerInk()
 
     // 面の透過効果は中身と別の層に置く（スクロールのたびに透過効果を描き直さない）。
     // ランチャーで選んだ壁紙を描けていないときは面を描かず、後ろの壁紙を開く割合で OS がぼかす（WindowBehindBlur）。
     // ぼかしのときは後ろの壁紙がもうぼけている（WallpaperDepthLayer）ので、面では何もしない
     val surface = settings.drawerSurface.withCommon(settings.glassKind, settings.commonStrength)
-    if (state.wallpaperImage != null && surface.kind != SurfaceKind.Blur) {
+    if (plain) {
+        // 透過効果を切っているときは、Android 標準の透けない面（マスター指定 2026-12-21）
+        Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = DRAWER_CORNER, topEnd = DRAWER_CORNER)))
+    } else if (state.wallpaperImage != null && surface.kind != SurfaceKind.Blur) {
         Box(modifier.fillMaxSize().glassSurface(surface.toDrawerSpec(), RoundedCornerShape(topStart = DRAWER_CORNER, topEnd = DRAWER_CORNER)))
     }
     Column(
@@ -316,7 +324,7 @@ fun AppDrawerSheet(
             .statusBarsPadding(),
     ) {
         // 面に色を塗らないので、中身は壁紙の上の文字（白＋影）として描く（マスター指摘 2026-12-18: 黒文字で見えない）
-        CompositionLocalProvider(LocalContentColor provides OnWallpaper) {
+        CompositionLocalProvider(LocalContentColor provides ink) {
             // 持ち手と検索欄: ここを引いても開閉できる
             Column(
                 Modifier.fillMaxWidth().pointerInput(drawer, flingPx) {
@@ -333,7 +341,7 @@ fun AppDrawerSheet(
                     )
                 },
             ) {
-                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally), color = OnWallpaper.copy(alpha = 0.7f))
+                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally), color = ink.copy(alpha = 0.7f))
                 SearchField(
                     query = query,
                     onQuery = { query = it },
@@ -384,14 +392,14 @@ fun AppDrawerSheet(
                             if (onWebSearch != null) {
                                 WebSearchRow(query) { onWebSearch(query) }
                             } else if (results.isEmpty()) {
-                                Text(stringResource(R.string.search_none), modifier = Modifier.padding(Spacing.l), style = labelStyle(settings.home, shadow = true).copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize, textAlign = androidx.compose.ui.text.style.TextAlign.Start), color = OnWallpaper)
+                                Text(stringResource(R.string.search_none), modifier = Modifier.padding(Spacing.l), style = labelStyle(settings.home, shadow = shadowLabels).copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize, textAlign = androidx.compose.ui.text.style.TextAlign.Start), color = ink)
                             }
                         }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }, key = "nav") { Spacer(Modifier.navigationBarsPadding()) }
                 }
                 if (query.isBlank()) {
-                    FastScroller(state.drawerApps, gridState, Modifier.align(Alignment.CenterEnd))
+                    FastScroller(state.drawerApps, columns, gridState, Modifier.align(Alignment.CenterEnd))
                 }
             }
         }
@@ -418,7 +426,7 @@ private fun DrawerTile(
         iconSize = iconSize,
         style = style,
         showLabel = true,
-        labelColor = OnWallpaper,
+        labelColor = drawerInk(),
         shape = state.settings.iconShape,
         badge = state.badgeFor(entry.component.packageName),
         badgeStyle = state.settings.badgeStyle,
@@ -576,9 +584,15 @@ private fun hueShift(color: Color, degrees: Float): Color {
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
-/** 頭の文字で送るスクロールバー。文字が変わるたびに細かい目盛りの触感。 */
+/**
+ * 位置どおりに動くスクロールバー（案 A。マスター選択 2026-12-21。モック kobitolauncher-fast-scroller）。
+ * スクロール中だけ細いピルのつまみが出て、止まって [FAST_SCROLLER_HIDE_MS] で消える。つかむとつまみがテーマの色で太くなり、
+ * 左に頭文字の入ったクッキー形がばねで飛び出す。頭文字が変わるたびにクッキーが少し回り、細かい目盛りの触感。
+ * つまみの位置・太さはスクロールのたびに変わるので、描くときに読む（再構成を起こさない。AGENTS.md 1）。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Modifier = Modifier) {
+private fun FastScroller(apps: List<AppEntry>, columns: Int, grid: LazyGridState, modifier: Modifier = Modifier) {
     val letters = remember(apps) {
         val firsts = LinkedHashMap<String, Int>()
         apps.forEachIndexed { i, e -> firsts.putIfAbsent(e.indexLetter, i) }
@@ -587,12 +601,50 @@ private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Mo
     if (letters.size < 2) return
     val haptics = LocalLauncherHaptics.current
     val scope = rememberCoroutineScope()
+    val motion = MaterialTheme.motionScheme
+    val colors = MaterialTheme.colorScheme
+    var grabbing by remember { mutableStateOf(false) }
     var active by remember { mutableIntStateOf(-1) }
+    var turns by remember { mutableIntStateOf(0) }
     var heightPx by remember { mutableStateOf(1f) }
+    var visible by remember { mutableStateOf(false) }
+    val scrolling = grid.isScrollInProgress
+    LaunchedEffect(scrolling, grabbing) {
+        if (scrolling || grabbing) {
+            visible = true
+        } else {
+            kotlinx.coroutines.delay(FAST_SCROLLER_HIDE_MS)
+            visible = false
+        }
+    }
+    val appear by androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f, motion.defaultEffectsSpec(), label = "fastScrollerAppear")
+    // 弾むばね（太くなる・飛び出す）。色と不透明度には 0〜1 に丸めて使う
+    val grab by androidx.compose.animation.core.animateFloatAsState(if (grabbing) 1f else 0f, motion.fastSpatialSpec(), label = "fastScrollerGrab")
+    val turn by androidx.compose.animation.core.animateFloatAsState(turns * FAST_SCROLLER_TURN, motion.defaultSpatialSpec(), label = "fastScrollerTurn")
+    val idleInk = drawerInk().copy(alpha = FAST_SCROLLER_IDLE_ALPHA)
+    val cookie = androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()
+
+    // 今のスクロールの位置（0〜1）。行の高さはそろっているので、見えている先頭の行から計算する
+    fun fraction(): Float {
+        if (!grid.canScrollBackward) return 0f
+        if (!grid.canScrollForward) return 1f
+        val info = grid.layoutInfo
+        val rowH = info.visibleItemsInfo.firstOrNull()?.size?.height?.takeIf { it > 0 } ?: return 0f
+        val rows = (apps.size + columns - 1) / columns
+        val viewport = info.viewportEndOffset - info.viewportStartOffset
+        val range = rows * rowH + info.beforeContentPadding + info.afterContentPadding - viewport
+        if (range <= 0) return 0f
+        val scrolled = (grid.firstVisibleItemIndex / columns) * rowH + grid.firstVisibleItemScrollOffset
+        return (scrolled.toFloat() / range).coerceIn(0f, 1f)
+    }
+    fun thumbLength(density: androidx.compose.ui.unit.Density): Float = with(density) {
+        androidx.compose.ui.util.lerp(Dimens.fastScrollerThumbLength.toPx(), Dimens.fastScrollerThumbLengthGrabbed.toPx(), grab)
+    }
     fun pick(y: Float) {
         val index = ((y / heightPx) * letters.size).toInt().coerceIn(0, letters.lastIndex)
         if (index != active) {
             active = index
+            turns++
             haptics.frequentDetent()
             scope.launch { grid.scrollToItem(letters[index].second) }
         }
@@ -603,36 +655,74 @@ private fun FastScroller(apps: List<AppEntry>, grid: LazyGridState, modifier: Mo
             .width(Dimens.fastScrollerWidth)
             .onGloballyPositioned { heightPx = it.size.height.toFloat().coerceAtLeast(1f) }
             .pointerInput(letters) {
-                detectVerticalDragGestures(
-                    onDragStart = { pick(it.y) },
-                    onVerticalDrag = { change, _ -> pick(change.position.y); change.consume() },
-                    onDragEnd = { active = -1 },
-                    onDragCancel = { active = -1 },
-                )
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    active = -1
+                    grabbing = true
+                    try {
+                        pick(down.position.y)
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            pick(change.position.y)
+                            change.consume()
+                        }
+                    } finally {
+                        grabbing = false
+                    }
+                }
             }
-            .pointerInput(letters) { detectTapGestures(onPress = { pick(it.y); tryAwaitRelease(); active = -1 }) },
+            .drawBehind {
+                val shown = maxOf(appear, grab.coerceIn(0f, 1f))
+                if (shown <= 0f) return@drawBehind
+                val g = grab.coerceIn(0f, 1f)
+                val w = androidx.compose.ui.util.lerp(Dimens.fastScrollerThumb.toPx(), Dimens.fastScrollerThumbGrabbed.toPx(), grab).coerceAtLeast(1f)
+                val h = thumbLength(this)
+                val y = fraction() * (size.height - h)
+                drawRoundRect(
+                    color = androidx.compose.ui.graphics.lerp(idleInk, colors.primary, g).let { it.copy(alpha = it.alpha * shown) },
+                    topLeft = Offset(size.width - Spacing.xs.toPx() - w, y),
+                    size = androidx.compose.ui.geometry.Size(w, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2f),
+                )
+            },
     ) {
+        // 頭文字のクッキー（つかんでいる間だけ。つまみの左、つまみの真ん中の高さ）
         Box(
             Modifier
-                .align(Alignment.Center)
-                .width(Spacing.xs)
-                .fillMaxHeight(0.6f)
-                .background(OnWallpaper.copy(alpha = 0.35f), CircleShape),
-        )
-        if (active >= 0) {
-            val y = (active + 0.5f) / letters.size
-            Box(
-                Modifier
-                    .offset { IntOffset(-(Dimens.minTouchTarget + Spacing.s).roundToPx(), (heightPx * y - Dimens.minTouchTarget.toPx() / 2).toInt()) }
-                    .size(Dimens.minTouchTarget)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(letters[active].first, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                .offset {
+                    val h = thumbLength(this)
+                    val y = fraction() * (heightPx - h) + h / 2f - Dimens.fastScrollerBubble.toPx() / 2f
+                    IntOffset(-(Dimens.fastScrollerBubble + Spacing.xs).roundToPx(), y.toInt())
+                }
+                .size(Dimens.fastScrollerBubble)
+                .graphicsLayer {
+                    alpha = grab.coerceIn(0f, 1f)
+                    val scale = androidx.compose.ui.util.lerp(FAST_SCROLLER_BUBBLE_FROM, 1f, grab)
+                    scaleX = scale
+                    scaleY = scale
+                    rotationZ = (1f - grab) * -FAST_SCROLLER_TURN
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.matchParentSize().graphicsLayer { rotationZ = turn }.background(colors.primary, cookie))
+            if (active >= 0) {
+                Text(letters[active.coerceAtMost(letters.lastIndex)].first, style = MaterialTheme.typography.titleLarge, color = colors.onPrimary)
             }
         }
     }
 }
+
+/** 止まってからスクロールバーが消えるまで。 */
+private const val FAST_SCROLLER_HIDE_MS = 1000L
+/** 止まっているときのつまみの不透明度（壁紙の上の白）。 */
+private const val FAST_SCROLLER_IDLE_ALPHA = 0.7f
+/** 頭文字が変わるたびにクッキーが回る角度。 */
+private const val FAST_SCROLLER_TURN = 40f
+/** クッキーが飛び出す前の大きさ。 */
+private const val FAST_SCROLLER_BUBBLE_FROM = 0.4f
 
 /** 「ブラウザで検索」の行（検索欄と同じ面の色のピル）。 */
 @Composable
@@ -652,10 +742,19 @@ private fun WebSearchRow(query: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        Icon(painterResource(R.drawable.ic_huge_globe), contentDescription = null, tint = OnWallpaper)
-        Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow), color = OnWallpaper, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        val plain = jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain
+        val ink = drawerInk()
+        Icon(painterResource(R.drawable.ic_huge_globe), contentDescription = null, tint = ink)
+        Text(stringResource(R.string.search_google, query), style = MaterialTheme.typography.bodyLarge.copy(shadow = if (plain) null else shadow), color = ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
+
+/**
+ * アプリ一覧の文字と印の色。いつもは面を塗らず壁紙の上に載るので白、透過効果を切っていれば面をベタ塗りするのでテーマの文字の色。
+ */
+@Composable
+private fun drawerInk(): Color =
+    if (jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain) MaterialTheme.colorScheme.onSurface else OnWallpaper
 
 /** アプリ一覧の上端を消す幅。 */
 private val DRAWER_TOP_FADE = Spacing.l

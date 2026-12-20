@@ -197,6 +197,11 @@ data class LauncherSettings(
     val fontFamily: String? = null,
     /** カスタムの種の色（ARGB）。まだ選んでいなければ null。 */
     val customSeedArgb: Int? = null,
+    /**
+     * 透過効果を使うか（既定オン）。オフならどの面も透かさず、Android 標準の M3 の面の色でベタ塗りする。
+     * 壁紙の「壁紙をぼかす」はそのまま効く（マスター指定 2026-12-21）。
+     */
+    val translucency: Boolean = true,
     val glassKind: GlassKind = GlassKind.Glass,
     /** 透過効果の強さ（0〜10）。全部の面（ドック・アプリ一覧を含む）で共通（マスター指定 2026-12-18）。 */
     /** ガラスの強さ（0〜10。既定 8。マスター指定 2026-12-18）。 */
@@ -224,6 +229,8 @@ data class LauncherSettings(
     val dockSize: Int = 4,
     val dock: ItemAppearance = ItemAppearance(showLabel = false),
     val dockSurface: SurfaceStyle = SurfaceStyle(SurfaceKind.Glass, strength = 6, cornerDp = 28, opacity = 20),
+    /** ドックの背景（面）を描くか。オフならアイコンを壁紙の上にそのまま並べる。検索のピルの面は残す（マスター指定 2026-12-21）。 */
+    val dockBackground: Boolean = true,
     val drawerSurface: SurfaceStyle = SurfaceStyle(SurfaceKind.Blur, strength = 8, cornerDp = 28, opacity = 60),
     val layoutLocked: Boolean = false,
     val haptics: HapticSettings = HapticSettings(),

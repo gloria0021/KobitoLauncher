@@ -119,6 +119,8 @@
     <string name="hidden_grid_summary">Checked apps are hidden from All apps and Home. Tap to toggle. They still appear in search if you type the start of their name.</string>
 
     <string name="glass_kind">Translucency</string>
+    <string name="translucency">Use translucency</string>
+    <string name="translucency_summary">Off paints every surface solid, the standard Android way</string>
     <string name="glass_kind_from_look">Translucency type and strength follow the “Translucency” settings</string>
     <string name="glass_kind_glass">Glass</string>
     <string name="glass_kind_blur">Blur</string>
@@ -138,6 +140,8 @@
     <string name="themed_icons_summary">Draw every icon minimally in your theme colors (like Pixel)</string>
     <string name="grid_columns">Columns</string>
     <string name="grid_rows">Rows</string>
+    <string name="dock_background">Dock background</string>
+    <string name="dock_background_summary">Off places the icons directly on the wallpaper</string>
     <string name="dock_size">Number of icons</string>
     <string name="icon_scale">Icon size</string>
     <string name="label_scale">Label size</string>
@@ -155,7 +159,6 @@
     <string name="glass_os_blur_off">System blur is off, so the wallpaper behind is dimmed instead of blurred</string>
     <string name="glass_power_save">Battery Saver is on, so translucency is shown as a semi-transparent surface</string>
     <string name="wallpaper_change">Device style</string>
-    <string name="wallpaper_change_action">Colors, lock screen, clock</string>
     <string name="wallpaper_blur">Blur wallpaper</string>
     <string name="wallpaper_adjust_unavailable">Unavailable because system blur is off (e.g. Battery Saver)</string>
     <string name="open_permission">Open permission settings</string>

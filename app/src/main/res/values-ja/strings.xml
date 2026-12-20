@@ -116,6 +116,8 @@
     <string name="hidden_grid_summary">チェックしたアプリはアプリ一覧とホームから隠れます。押すだけで切り替わります。名前を頭から入れれば検索には出ます。</string>
 
     <string name="glass_kind">透過効果</string>
+    <string name="translucency">透過効果を使う</string>
+    <string name="translucency_summary">オフにすると、どの面も透けない Android 標準のベタ塗りにします</string>
     <string name="glass_kind_from_look">透過効果の種類と強さは「透過効果」に従います</string>
     <string name="glass_kind_glass">ガラス</string>
     <string name="glass_kind_blur">ぼかし</string>
@@ -135,6 +137,8 @@
     <string name="themed_icons_summary">すべてのアイコンをテーマの色でミニマルに描く（Pixel と同じ）</string>
     <string name="grid_columns">横の数</string>
     <string name="grid_rows">縦の数</string>
+    <string name="dock_background">ドックの背景</string>
+    <string name="dock_background_summary">オフにすると、アイコンを壁紙の上にそのまま並べます</string>
     <string name="dock_size">アイコンの数</string>
     <string name="icon_scale">アイコンの大きさ</string>
     <string name="label_scale">名前の大きさ</string>
@@ -152,7 +156,6 @@
     <string name="glass_os_blur_off">OS のぼかしが切れているため、後ろの壁紙はぼかさずに暗くしています</string>
     <string name="glass_power_save">省電力モードのため、透過効果は半透明の面で表示しています</string>
     <string name="wallpaper_change">端末のスタイル</string>
-    <string name="wallpaper_change_action">色・ロック画面・時計</string>
     <string name="wallpaper_blur">壁紙をぼかす</string>
     <string name="wallpaper_adjust_unavailable">OS のぼかしが切れているため使えません（省電力モードなど）</string>
     <string name="open_permission">許可の画面を開く</string>

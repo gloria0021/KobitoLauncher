@@ -36,6 +36,12 @@ object Dimens {
     val sheetHandleArea = 24.dp
     val pageIndicatorDot = 6.dp
     val fastScrollerWidth = 24.dp
+    /** スクロールバーのつまみ（ふだん／つかんだとき）の太さと長さ、頭文字のクッキーの大きさ（案 A）。 */
+    val fastScrollerThumb = 4.dp
+    val fastScrollerThumbGrabbed = 10.dp
+    val fastScrollerThumbLength = 40.dp
+    val fastScrollerThumbLengthGrabbed = 52.dp
+    val fastScrollerBubble = 56.dp
     val folderTileGap = 2.dp
     /** ウィジェットの大きさを変える取っ手。 */
     val resizeHandle = 20.dp

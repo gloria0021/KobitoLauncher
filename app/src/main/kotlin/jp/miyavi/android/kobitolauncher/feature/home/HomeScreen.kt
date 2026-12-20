@@ -104,6 +104,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.kobitolauncher.core.designsystem.withCommon
+import jp.miyavi.android.kobitolauncher.core.designsystem.dockSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.HAZE_KEY_PAGE
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperBackdrop
 import jp.miyavi.android.kobitolauncher.core.designsystem.effectiveColor
@@ -381,7 +382,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     }
 
     val wallpaperImage = state.wallpaperImage
-    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaperImage != null)
+    val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaperImage != null, plain = !settings.translucency)
     val wallpaperPicker = rememberWallpaperPicker()
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
@@ -392,7 +393,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val windowBlur = rememberCrossWindowBlurEnabled()
     WindowBehindBlur(
         base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
-        max = drawerBackdropRadius(settings.commonStrength),
+        // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
+        max = if (settings.translucency) drawerBackdropRadius(settings.commonStrength) else WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         enabled = windowBlur && !state.powerSave && wallpaperImage == null,
         depth = { maxOf(drawer.progress.value, windowDepth.value()) },
     )
@@ -677,7 +679,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     revealKey = (state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id,
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
-                state.wallpaperDepth?.takeIf { !state.powerSave && settings.commonStrength > 0 }?.let { depth ->
+                state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
                     WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { drawer.progress.value })
                 }
             } else if (dim > 0f) {
@@ -830,7 +832,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
-            if (drawerVisible && (state.powerSave || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
+            if (drawerVisible && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = drawer.progress.value * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
@@ -1121,7 +1123,7 @@ private fun HomeItemView(
         ) {
             WidgetStack(
                 item, cellW * item.span.w, cellH * item.span.h,
-                translucent = state.settings.widgetTranslucent,
+                translucent = state.settings.widgetTranslucent && state.settings.translucency,
                 opacityPercent = state.settings.widgetOpacity,
                 fontName = state.settings.fontFamily?.takeIf { state.settings.widgetCustomFont },
                 onLongPress = { member, b, p -> onWidgetLongPress(b, p, member) },
@@ -1197,7 +1199,7 @@ private fun HomeItemView(
     )
 }
 
-/** ドック（FR-003・FR-038・FR-039）。背景は種類（なし／ぼかし／ガラス）・強さ・角丸・不透明度の個別の設定。 */
+/** ドック（FR-003・FR-038・FR-039）。背景のあり・なし、角丸・不透明度は個別の設定。種類と強さは共通の透過効果。 */
 @Composable
 private fun Dock(
     state: HomeUiState,
@@ -1226,7 +1228,7 @@ private fun Dock(
             .padding(horizontal = Dimens.screenHorizontal)
             .fillMaxWidth()
             .height(height)
-            .glassSurface(s.dockSurface.withCommon(s.glassKind, s.commonStrength).toSpec(), shape)
+            .glassSurface(s.dockSpec(), shape)
             .onGloballyPositioned { onGeometry(it.boundsInRoot()) },
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -92,13 +92,13 @@ fun Modifier.iconPlate(plate: IconPlate, shape: RoundedCornerShape): Modifier = 
         IconPlate.Live -> this
             // 透過効果のアイコンは絵に影と縁の光を持つので、面の厚みは足さない
             .glassSurface(commonSpec(CommonOpacity.iconPlate, GlassSource.WallpaperOnly), shape, depth = false)
-            .border(ICON_RIM_WIDTH, iconRim(), shape)
+            .then(if (LocalGlass.current.plain) Modifier else Modifier.border(ICON_RIM_WIDTH, iconRim(), shape))
         // ホームの台と同じ濃さの色味を塗るだけ（ぼかしは重ねない）。以前は色味を 45% 塗っていて、ライトでは白っぽく浮いた
         // （ホームと同じ見た目に。マスター指摘 2026-12-19）
         IconPlate.Frosted -> this
             .clip(shape)
             .background(commonSpec(CommonOpacity.iconPlate, GlassSource.WallpaperOnly).effectiveColor(), shape)
-            .border(ICON_RIM_WIDTH, iconRim(), shape)
+            .then(if (LocalGlass.current.plain) Modifier else Modifier.border(ICON_RIM_WIDTH, iconRim(), shape))
     }
 }
 
@@ -157,8 +157,8 @@ fun fixedCommonOpacity(kind: GlassKind): Int = when (kind) {
 }
 
 /** 共通の透過効果の環境（種類と、見た目の強さ・不透明度）。[opacity] は今の種類の値（%）。 */
-fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind, strength: Int, wallpaper: Boolean = false, opacity: Int = fixedCommonOpacity(kind)): GlassEnvironment =
-    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = strength, commonOpacity = opacity, wallpaper = wallpaper)
+fun glassEnvironment(hazeState: HazeState?, real: Boolean, kind: GlassKind, strength: Int, wallpaper: Boolean = false, opacity: Int = fixedCommonOpacity(kind), plain: Boolean = false): GlassEnvironment =
+    GlassEnvironment(hazeState, real, commonKind = kind, commonStrength = strength, commonOpacity = opacity, wallpaper = wallpaper, plain = plain)
 
 /**
  * 面を描く環境。[real] が false（省電力モード）のときは、どの面も代わりの面で描く。
@@ -173,7 +173,16 @@ data class GlassEnvironment(
     val commonOpacity: Int = LauncherSettings.DEFAULT_GLASS_OPACITY,
     /** 壁紙の層（HAZE_KEY_WALLPAPER）を描いているか。 */
     val wallpaper: Boolean = false,
+    /**
+     * 透過効果を切っている（設定の「透過効果」のスイッチ。マスター指定 2026-12-21）。どの面も透かさず、M3 の面の色で
+     * ベタ塗りする（[plainSurfaceColor]）。影・縁の光も付けない。
+     */
+    val plain: Boolean = false,
 )
+
+/** 透過効果を切ったときの面の色（Android 標準の、透けない M3 の面）。 */
+@Composable
+fun plainSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContainer
 
 val LocalGlass = staticCompositionLocalOf { glassEnvironment(hazeState = null, real = false, kind = GlassKind.Glass, strength = LauncherSettings().glassStrength) }
 
@@ -200,6 +209,10 @@ fun SurfaceStyle.withCommon(kind: GlassKind, strength: Int): SurfaceStyle = copy
         GlassKind.Blur -> SurfaceKind.Blur
     },
 )
+
+/** ドックの面。背景をオフにしたら何も描かない（検索のピルは [withCommon] のまま面を描く。マスター指定 2026-12-21）。 */
+fun LauncherSettings.dockSpec(): SurfaceSpec =
+    if (dockBackground) dockSurface.withCommon(glassKind, commonStrength).toSpec() else SurfaceSpec(SurfaceKind.None, 0, 0f)
 
 /**
  * アプリ一覧のシート（壁紙の層があるときだけ描く。無いときは面を描かず、OS が後ろの壁紙をぼかす）。
@@ -238,6 +251,7 @@ fun SurfaceSpec.effectiveColor(): Color {
     val env = LocalGlass.current
     val tint = glassTint()
     // glassSurface が実際に塗る色と同じ分け方にする（判定と描画がずれると明暗を誤る。コードレビュー 2026-12-19）
+    if (env.plain && kind != SurfaceKind.None) return plainSurfaceColor()
     val a = when {
         kind == SurfaceKind.None -> 0f
         !env.real || env.hazeState == null || strength <= 0 -> FALLBACK_OPACITY
@@ -285,6 +299,7 @@ fun Modifier.glassSurface(spec: SurfaceSpec, shape: RoundedCornerShape, depth: B
     val surface = colors.surface
     val state = env.hazeState
     if (spec.kind == SurfaceKind.None) return@composed this
+    if (env.plain) return@composed this.clip(shape).background(plainSurfaceColor(), shape)
     // 壁紙に沈まないよう、下に柔らかい影を落とし、上の縁を光らせ下へ少し陰らせる（上から光が当たった厚みのある板。
     // マスター指摘 2026-12-19）。影・グラデーションはガラスの面でだけ許す（AGENTS.md 2.7）
     val dark = surface.luminance() < 0.5f
@@ -481,7 +496,7 @@ fun Modifier.backdropBlur(): Modifier = composed {
     val strength = env.commonStrength.coerceAtMost(BACKDROP_STRENGTH_MAX)
     val state = env.hazeState
     val scrim = MaterialTheme.colorScheme.scrim
-    if (!env.real || state == null || strength <= 0) {
+    if (env.plain || !env.real || state == null || strength <= 0) {
         this.background(scrim.copy(alpha = 0.35f))
     } else {
         val radius = BLUR_RADIUS_MAX * (strength.coerceIn(1, 10) / 10f)
@@ -507,6 +522,7 @@ private const val SEARCH_BAR_ALPHA = 0.92f
 @Composable
 fun searchBarColor(): Color {
     val env = LocalGlass.current
+    if (env.plain) return MaterialTheme.colorScheme.surfaceContainerHigh
     val alpha = (SEARCH_BAR_ALPHA * env.commonOpacity / LauncherSettings.DEFAULT_GLASS_OPACITY).coerceIn(0f, 1f)
     return MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
 }

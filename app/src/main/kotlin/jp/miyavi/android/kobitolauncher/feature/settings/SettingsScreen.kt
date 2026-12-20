@@ -162,11 +162,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import jp.miyavi.android.kobitolauncher.R
-import jp.miyavi.android.kobitolauncher.core.wallpaper.styleIntent
 import jp.miyavi.android.kobitolauncher.core.badges.BadgeListenerService
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.kobitolauncher.core.designsystem.withCommon
+import jp.miyavi.android.kobitolauncher.core.designsystem.dockSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.composeShape
@@ -212,7 +212,6 @@ fun SettingsScreen(onBack: () -> Unit) {
     val wallpaper = remember(wallpaperLook, wallpaperState) { PreviewBackdrop(wallpaperLook, (wallpaperState as? WallpaperState.Ready)?.bitmap) }
     var pickFailed by remember { mutableStateOf(false) }
     val wallpaperPicker = rememberWallpaperPicker { ok -> if (!ok) pickFailed = true }
-    val styleIntent = remember { context.styleIntent() }
     // 壁紙のぼかしは OS に任せる。OS が切っているとき（省電力モードなど）は、透過効果を色の面で見せる
     val windowBlur = rememberCrossWindowBlurEnabled()
     val powerSave by app.powerSave.powerSave.collectAsStateWithLifecycle()
@@ -498,10 +497,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     // 透過効果と壁紙をここにまとめる（マスター指定 2026-12-19）。壁紙はランチャーで選ぶと透過効果が壁紙まで届く
                     section(R.string.section_wallpaper)
                     // 壁紙を選ぶ場所は設定ではここ 1 つ（マスター指定 2026-12-18。2026-12-19 に透過効果のページへ移した）。ランチャーで選んだ壁紙だけ透過効果が壁紙まで届く（案 A）。
-                    // 状態をカードで見せ、その場で選べる。端末の画面は壁紙ではなく色・ロック画面のための「端末のスタイル」として置く
+                    // 状態をカードで見せ、その場で選べる。端末の「壁紙とスタイル」はホームの長押しのメニューから開く（設定には置かない。マスター指定 2026-12-21）
                     item { WallpaperCard(wallpaperState, wallpaperPicker.busy, pickFailed, wallpaperPicker::pick) }
-                    // 端末のスタイルは Pixel・AOSP の「壁紙とスタイル」があるときだけ（ほかの端末では壁紙の選択が開き、入り口が 2 系統になる）
-                    styleIntent?.let { intent -> item { ActionRow(R.drawable.ic_huge_paint, stringResource(R.string.wallpaper_change), stringResource(R.string.wallpaper_change_action), external = true) { runCatching { context.startActivity(intent) } } } }
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
                     // 壁紙のぼかし。ランチャーで選んだ壁紙は自前でぼかし、それ以外は OS のぼかし（ライブ壁紙もぼける）。
                     // どちらもできないとき（OS がぼかしを切っている）は触れなくし、理由を出す
@@ -509,6 +506,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { StepSlider(stringResource(R.string.wallpaper_blur), s.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, { preview(s.copy(wallpaperBlur = it)) }, { commit() }, enabled = canBlurWallpaper) }
                     if (!canBlurWallpaper) item { Note(stringResource(R.string.wallpaper_adjust_unavailable)) }
                     section(R.string.section_glass)
+                    // 透過効果そのものを切れる（使いたくない人もいる。オフは Android 標準の透けないベタ塗り。マスター指定 2026-12-21）
+                    item { SwitchRow(stringResource(R.string.translucency), stringResource(R.string.translucency_summary), s.translucency) { commit(s.copy(translucency = it)) } }
+                    if (s.translucency) {
                     // 省電力モードなどで効かないときだけ、理由を添える
                     if (powerSave || (!windowBlur && wallpaper.image == null)) item { Note(stringResource(if (powerSave) R.string.glass_power_save else R.string.glass_os_blur_off)) }
                     item {
@@ -526,6 +526,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                             preview(if (s.glassKind == GlassKind.Glass) s.copy(glassKindOpacity = it) else s.copy(blurKindOpacity = it))
                         }, { commit() }, suffix = "%")
                     }
+                    }
+                    if (s.translucency) {
                     section(R.string.section_widgets)
                     item {
                         SwitchRow(stringResource(R.string.widget_translucent), stringResource(R.string.widget_translucent_summary), s.widgetTranslucent) {
@@ -545,6 +547,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 suffix = "%",
                             )
                         }
+                    }
                     }
 
                     }
@@ -567,7 +570,16 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                     }
                     SettingsPage.Dock -> {
-                    surfaceControls(s.dockSurface, onPreview = { preview(s.copy(dockSurface = it)) }, onCommit = { commit(s.copy(dockSurface = it)) })
+                    // 背景をオフで使いたい人がいる（マスター指定 2026-12-21）。オフでも不透明度は検索のピルに効くので、ピルを出していれば残す
+                    item { SwitchRow(stringResource(R.string.dock_background), stringResource(R.string.dock_background_summary), s.dockBackground) { commit(s.copy(dockBackground = it)) } }
+                    surfaceControls(
+                        s.dockSurface,
+                        onPreview = { preview(s.copy(dockSurface = it)) },
+                        onCommit = { commit(s.copy(dockSurface = it)) },
+                        // 透過効果を切っていれば面はベタ塗りなので、不透明度は効かない
+                        showOpacity = s.translucency && (s.dockBackground || s.showSearchPill),
+                        showCorner = s.dockBackground,
+                    )
                     item { StepSlider(stringResource(R.string.dock_size), s.dockSize, LauncherSettings.DOCK_SIZE, 1, { preview(s.copy(dockSize = it)) }, { commit() }) }
                     // 検索のピルはドックの面と同じ作りなので、ドックに置く（マスター指定 2026-12-18）
                     item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
@@ -760,7 +772,7 @@ private fun LazyListScope.surfaceControls(
     showCorner: Boolean = true,
 ) {
     // 種類（ガラス／ぼかし）と強さは「透過効果」のページの 1 つで決める。ここは角丸・不透明度だけ
-    item { Note(stringResource(R.string.glass_kind_from_look)) }
+    if (showCorner || showOpacity) item { Note(stringResource(R.string.glass_kind_from_look)) }
     if (showCorner) item { StepSlider(stringResource(R.string.corner), style.cornerDp, LauncherSettings.CORNER, 2, { onPreview(style.copy(cornerDp = it)) }, { onCommit(style) }, suffix = "dp") }
     if (showOpacity) item { StepSlider(stringResource(R.string.opacity), style.opacity, LauncherSettings.OPACITY, 5, { onPreview(style.copy(opacity = it)) }, { onCommit(style) }, suffix = "%") }
 }
@@ -779,7 +791,7 @@ private fun SurfacePreview(
 ) {
     val haze = rememberHazeState()
     val shape = RoundedCornerShape(24.dp)
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null, plain = !settings.translucency)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -800,7 +812,7 @@ private fun SurfacePreview(
                         Modifier
                             .fillMaxWidth()
                             .height(icon + Dimens.dockVerticalPadding * 2)
-                            .glassSurface(style.toSpec(), RoundedCornerShape(corner))
+                            .glassSurface(if (settings.dockBackground) style.toSpec() else settings.dockSpec(), RoundedCornerShape(corner))
                             .padding(horizontal = Spacing.l),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -829,6 +841,8 @@ private fun SurfacePreview(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(DRAWER_PREVIEW_SHEET)
+                        // 透過効果を切っていれば、一覧は透けないベタ塗りの面（AppDrawer と同じ）
+                        .then(if (settings.translucency) Modifier else Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = DRAWER_CORNER * PREVIEW_SCALE, topEnd = DRAWER_CORNER * PREVIEW_SCALE)))
                         .padding(horizontal = Spacing.m),
                 ) {
                     Box(
@@ -836,7 +850,7 @@ private fun SurfacePreview(
                             .padding(top = Spacing.s)
                             .align(Alignment.CenterHorizontally)
                             .size(width = 28.dp, height = 3.dp)
-                            .background(OnWallpaper.copy(alpha = 0.6f), RoundedCornerShape(2.dp)),
+                            .background((if (settings.translucency) OnWallpaper else MaterialTheme.colorScheme.onSurface).copy(alpha = 0.6f), RoundedCornerShape(2.dp)),
                     )
                     Box(
                         Modifier
@@ -851,7 +865,7 @@ private fun SurfacePreview(
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                                     PreviewAppIcon(apps.getOrNull(it + rowIndex * 4), iconSpec, settings, 40.dp)
                                     // 一覧の名前は壁紙の上の文字（白）
-                                    Box(Modifier.size(width = 32.dp, height = 6.dp).background(OnWallpaper.copy(alpha = 0.7f), CircleShape))
+                                    Box(Modifier.size(width = 32.dp, height = 6.dp).background((if (settings.translucency) OnWallpaper else MaterialTheme.colorScheme.onSurface).copy(alpha = 0.7f), CircleShape))
                                 }
                             }
                         }
@@ -1648,7 +1662,7 @@ private fun LookPreview(wallpaper: PreviewBackdrop, powerSave: Boolean, settings
         }
     }
     CompositionLocalProvider(
-        LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null),
+        LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null, plain = !settings.translucency),
         jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides previewTone,
     ) {
         Box(
@@ -1751,7 +1765,7 @@ private fun HomePreview(
             .mapNotNull { item -> apps.firstOrNull { it.component.packageName == item.app.packageName && it.component.className == item.app.className } }
         (onHome + apps).distinctBy { it.component }.take(settings.columns * HOME_PREVIEW_APP_ROWS)
     }
-    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null)) {
+    CompositionLocalProvider(LocalGlass provides glassEnvironment(haze, real = !powerSave, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaper.image != null, plain = !settings.translucency)) {
         Box(
             Modifier
                 .padding(horizontal = Spacing.l, vertical = Spacing.s)
@@ -1790,7 +1804,7 @@ private fun HomePreview(
                         .padding(top = Spacing.s)
                         .fillMaxWidth()
                         .height(dockIcon + Dimens.dockVerticalPadding)
-                        .glassSurface(dock.toSpec(), RoundedCornerShape(dock.cornerDp.dp * PREVIEW_SCALE))
+                        .glassSurface(settings.dockSpec(), RoundedCornerShape(dock.cornerDp.dp * PREVIEW_SCALE))
                         .padding(horizontal = Spacing.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1831,8 +1845,8 @@ private fun PreviewWidget(settings: LauncherSettings) {
     val time = remember(now) { now.format(java.time.format.DateTimeFormatter.ofPattern("H:mm")) }
     val date = remember(now) { now.format(java.time.format.DateTimeFormatter.ofPattern("M/d E")) }
     Box(Modifier.fillMaxSize().padding(Spacing.xs)) {
-        if (settings.widgetTranslucent) Box(Modifier.matchParentSize().glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape))
-        val alpha = if (settings.widgetTranslucent) settings.widgetOpacity / 100f else 1f
+        if (settings.widgetTranslucent && settings.translucency) Box(Modifier.matchParentSize().glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape))
+        val alpha = if (settings.widgetTranslucent && settings.translucency) settings.widgetOpacity / 100f else 1f
         Box(Modifier.matchParentSize().background(colors.surfaceContainer.copy(alpha = alpha), shape))
         Row(
             Modifier.align(Alignment.CenterStart).padding(horizontal = Spacing.l),
