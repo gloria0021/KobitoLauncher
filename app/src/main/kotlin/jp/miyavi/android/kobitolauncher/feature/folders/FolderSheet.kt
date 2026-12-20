@@ -175,7 +175,8 @@ fun FolderSheet(
                     .then(morph)
                     // 開いた面は、表紙が広がるのに合わせて濃くなる（閉じる終わりは表紙だけが残り、元のフォルダとぴったり重なる）
                     .graphicsLayer { alpha = (progress.value / FOLDER_PANEL_FADE).coerceIn(0f, 1f) }
-                    .glassSurface(panelSpec, shape, depth = settled)
+                    // 厚みは開ききってから描く。部品の並びは変えない（変えると透過効果が作り直され、開ききった瞬間に背景がちらついた）
+                    .glassSurface(panelSpec, shape, depthWhen = { settled })
                     .glassBand(band)
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
