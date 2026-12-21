@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
+import jp.miyavi.android.kobitolauncher.core.apps.DrawerPins
 import jp.miyavi.android.kobitolauncher.core.model.Cell
 import jp.miyavi.android.kobitolauncher.core.model.FolderItem
 import jp.miyavi.android.kobitolauncher.core.model.HomeItem
@@ -49,8 +50,10 @@ data class HomeUiState(
     val settings: LauncherSettings = LauncherSettings(),
     /** パッケージ名/クラス名 → アプリ。 */
     val appsByComponent: Map<String, AppEntry> = emptyMap(),
-    /** アプリ一覧（非表示を除く、50 音順）。 */
+    /** アプリ一覧（非表示を除く。ピン留め（[pinnedApps] の順）→ 50 音順）。 */
     val drawerApps: List<AppEntry> = emptyList(),
+    /** アプリ一覧の先頭に出しているピン留めの「パッケージ名/クラス名」（並びの順。[drawerApps] の先頭と同じ）。 */
+    val pinnedApps: List<String> = emptyList(),
     /** 検索の対象（非表示を含む、50 音順）。 */
     val allApps: List<AppEntry> = emptyList(),
     val hidden: Set<String> = emptySet(),
@@ -75,6 +78,7 @@ data class HomeUiState(
 
     fun app(key: AppKey): AppEntry? = appsByComponent[componentKey(key.packageName, key.className)]
     fun badgeFor(packageName: String): Int = badges[packageName] ?: 0
+    fun isPinned(entry: AppEntry): Boolean = entry.componentKey() in pinnedApps
 }
 
 fun componentKey(pkg: String, cls: String) = "$pkg/$cls"
@@ -139,17 +143,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** アプリの索引と一覧。アプリか非表示が変わったときだけ、画面の処理の外で作る（通知の件数の変化では作り直さない）。 */
-    private class AppIndex(val byComponent: Map<String, AppEntry>, val drawer: List<AppEntry>, val all: List<AppEntry>, val hidden: Set<String>, val loaded: Boolean)
+    private class AppIndex(val byComponent: Map<String, AppEntry>, val drawer: List<AppEntry>, val pinned: List<String>, val all: List<AppEntry>, val hidden: Set<String>, val loaded: Boolean)
 
     private val appsFlow = combine(
         app.apps.apps,
         store.hidden,
         latestSettings.map { it.appLabels }.distinctUntilChanged(),
-    ) { apps, hidden, labels ->
+        latestSettings.map { it.drawerPins }.distinctUntilChanged(),
+    ) { apps, hidden, labels, pins ->
         val hiddenKeys = hidden.map { componentKey(it.packageName, it.className) }.toSet()
         // ランチャーで変えた名前はここで 1 回だけ当てる（ホーム・フォルダ・一覧・検索が同じ名前になる）
         val list = AppLabels.apply(apps.orEmpty(), labels)
-        AppIndex(list.associateBy { it.componentKey() }, list.filterNot { it.componentKey() in hiddenKeys }, list, hiddenKeys, apps != null)
+        // ピン留めは一覧の先頭へ（隠したアプリは出さない）
+        val drawer = DrawerPins.arrange(list.filterNot { it.componentKey() in hiddenKeys }, pins) { it.componentKey() }
+        AppIndex(list.associateBy { it.componentKey() }, drawer.items, drawer.pinned, list, hiddenKeys, apps != null)
     }.flowOn(Dispatchers.Default)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -165,6 +172,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             settings = settings,
             appsByComponent = apps.byComponent,
             drawerApps = apps.drawer,
+            pinnedApps = apps.pinned,
             allApps = apps.all,
             hidden = apps.hidden,
             badges = badges,
@@ -225,12 +233,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.updateSettings(transform) }
     }
 
+    /** アプリ一覧の先頭にピン留めする（末尾に足す）。隠していたら一覧に戻す（ピン留めしたのに出ないことが無いように）。 */
+    fun pin(key: AppKey) {
+        val k = componentKey(key.packageName, key.className)
+        updateSettings { s -> s.copy(drawerPins = DrawerPins.pin(s.drawerPins, k)) }
+        unhide(key)
+    }
+
+    fun unpin(key: AppKey) = updateSettings { s -> s.copy(drawerPins = DrawerPins.unpin(s.drawerPins, componentKey(key.packageName, key.className))) }
+
+    /** 一覧に出ているピン留めを [shownOrder] の並びにする（ドラッグで並び替えた）。 */
+    fun reorderPins(shownOrder: List<String>) = updateSettings { s -> s.copy(drawerPins = DrawerPins.reorder(s.drawerPins, shownOrder)) }
+
     fun newLeafFromApp(entry: AppEntry, id: Long): AppItem =
         AppItem(id, AppKey(entry.component.packageName, entry.component.className, app.apps.myUserSerial))
 
     fun removeItem(id: Long) = updateLayout { GridPlacement.removeItem(it, id) }
 
     fun hide(key: AppKey) {
+        // 隠したらピン留めも外す（戻したときに勝手に先頭へ出ないように）
+        unpin(key)
         viewModelScope.launch {
             store.updateHidden { it + key.copy(user = app.apps.myUserSerial) }
             // ホーム・ドックに置いてあれば、そこからも消す（FR-024）。フォルダの中からも消す

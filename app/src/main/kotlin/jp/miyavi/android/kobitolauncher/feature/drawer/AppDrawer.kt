@@ -126,6 +126,8 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.DRAWER_OPACITY
 import jp.miyavi.android.kobitolauncher.core.icons.IconSpec
 import jp.miyavi.android.kobitolauncher.core.search.SearchMatcher
 import jp.miyavi.android.kobitolauncher.feature.home.HomeUiState
+import jp.miyavi.android.kobitolauncher.feature.home.PinGeometry
+import jp.miyavi.android.kobitolauncher.core.apps.DrawerPins
 import jp.miyavi.android.kobitolauncher.feature.home.ItemTile
 import jp.miyavi.android.kobitolauncher.feature.home.componentKey
 import jp.miyavi.android.kobitolauncher.feature.home.iconSizeFor
@@ -224,9 +226,14 @@ fun AppDrawerSheet(
     iconSpec: IconSpec,
     flingPx: Float,
     onLaunch: (AppEntry, Rect) -> Unit,
-    onLongPress: (AppEntry, Rect, Offset) -> Unit,
+    /** 長押し。ピン留めのアプリを検索していないときに持ち上げたら、並び替えに使うピン留めの段も渡す。 */
+    onLongPress: (AppEntry, Rect, Offset, PinGeometry?) -> Unit,
     onWebSearch: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    /** ピン留めを並び替えている間、持ち上げているアプリ（一覧では見せない）。 */
+    liftedKey: String? = null,
+    /** ピン留めを並び替えている間の置き先（持ち上げたアプリと段の中の位置）。ほかのピン留めが場所を空ける。 */
+    pinMove: Pair<String, Int>? = null,
 ) {
     val settings = state.settings
     var query by remember { mutableStateOf("") }
@@ -363,7 +370,16 @@ fun AppDrawerSheet(
                 val labelH = labelHeightFor(style)
                 val cellH = Dimens.iconBase * (settings.home.iconScale / 100f) + labelH + Dimens.drawerCellPadding
                 val iconSize = iconSizeFor(settings.home, cellW, cellH, labelH)
-                val showing = if (query.isBlank()) state.drawerApps else results
+                val browsing = query.isBlank()
+                val pinnedCount = if (browsing) state.pinnedApps.size else 0
+                val showing = if (!browsing) results else if (pinMove == null) state.drawerApps else remember(state.drawerApps, state.pinnedApps, pinMove) {
+                    // 並び替え中: 持ち上げたアプリを置き先へ動かして見せる（ほかのピン留めがばねでずれる）
+                    val order = DrawerPins.moved(state.pinnedApps, pinMove.first, pinMove.second)
+                    val byKey = state.drawerApps.take(pinnedCount).associateBy { it.componentKey() }
+                    order.mapNotNull { byKey[it] } + state.drawerApps.drop(pinnedCount)
+                }
+                val placement = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+                val pinnedRows = (pinnedCount + columns - 1) / columns
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = gridState,
@@ -385,8 +401,30 @@ fun AppDrawerSheet(
                     // 止まっているときは 1 行目が薄くならないよう、消える幅だけ上を空ける
                     contentPadding = PaddingValues(start = Spacing.s, top = DRAWER_TOP_FADE, end = Dimens.fastScrollerWidth, bottom = Spacing.xxl),
                 ) {
-                    items(showing, key = { it.componentKey() }) { entry ->
-                        DrawerTile(entry, state, iconSpec, iconSize, style, cellH, onLaunch, onLongPress)
+                    if (pinnedCount > 0) {
+                        // ピン留めの段（並び替えるとばねでずれる）。段の下で改行して、50 音順と分ける
+                        items(showing.subList(0, pinnedCount), key = { it.componentKey() }) { entry ->
+                            val key = entry.componentKey()
+                            DrawerTile(
+                                entry, state, iconSpec, iconSize, style, cellH, onLaunch,
+                                onLongPress = { e, bounds, pointer ->
+                                    val from = state.pinnedApps.indexOf(key)
+                                    onLongPress(e, bounds, pointer, if (from < 0) null else PinGeometry(key, from, pinnedCount, columns, bounds))
+                                },
+                                pinned = true,
+                                lifted = key == liftedKey,
+                                modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = placement, fadeOutSpec = null),
+                            )
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }, key = PINNED_GAP_KEY) { Spacer(Modifier.height(Dimens.drawerPinnedGap)) }
+                    }
+                    items(if (pinnedCount > 0) showing.subList(pinnedCount, showing.size) else showing, key = { it.componentKey() }) { entry ->
+                        DrawerTile(
+                            entry, state, iconSpec, iconSize, style, cellH, onLaunch,
+                            onLongPress = { e, bounds, pointer -> onLongPress(e, bounds, pointer, null) },
+                            // 検索の結果でもピン留めは印で分かるように
+                            pinned = !browsing && state.isPinned(entry),
+                        )
                     }
                     if (query.isNotBlank()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "web") {
@@ -400,7 +438,8 @@ fun AppDrawerSheet(
                     item(span = { GridItemSpan(maxLineSpan) }, key = "nav") { Spacer(Modifier.navigationBarsPadding()) }
                 }
                 if (query.isBlank()) {
-                    FastScroller(state.drawerApps, columns, gridState, Modifier.align(Alignment.CenterEnd))
+                    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { Dimens.drawerPinnedGap.toPx() }
+                    FastScroller(state.drawerApps, pinnedCount, gapPx, columns, gridState, Modifier.align(Alignment.CenterEnd))
                 }
             }
         }
@@ -417,6 +456,10 @@ private fun DrawerTile(
     cellH: androidx.compose.ui.unit.Dp,
     onLaunch: (AppEntry, Rect) -> Unit,
     onLongPress: (AppEntry, Rect, Offset) -> Unit,
+    modifier: Modifier = Modifier,
+    pinned: Boolean = false,
+    /** ピン留めを並び替えている間、持ち上げているタイル（絵は指に付いているので、ここは空ける）。 */
+    lifted: Boolean = false,
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var pressed by remember { mutableStateOf(false) }
@@ -434,8 +477,10 @@ private fun DrawerTile(
         pressed = pressed,
         // 後ろの面がもう透過効果なので、台は色味だけ（スクロールでも描き直さない）
         plate = if (spec.glass) jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate.Frosted else jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate.None,
-        modifier = Modifier
+        pinned = pinned,
+        modifier = modifier
             .height(cellH)
+            .graphicsLayer { alpha = if (lifted) 0f else 1f }
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .pointerInput(entry) {
                 detectTapGestures(
@@ -593,10 +638,12 @@ private fun hueShift(color: Color, degrees: Float): Color {
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FastScroller(apps: List<AppEntry>, columns: Int, grid: LazyGridState, modifier: Modifier = Modifier) {
-    val letters = remember(apps) {
+private fun FastScroller(apps: List<AppEntry>, pinned: Int, gapPx: Float, columns: Int, grid: LazyGridState, modifier: Modifier = Modifier) {
+    // 頭文字と、その先頭の格子の番号。ピン留めの段は先頭のピンの印（段の下の改行の分、後ろの番号が 1 つずれる）
+    val letters = remember(apps, pinned) {
         val firsts = LinkedHashMap<String, Int>()
-        apps.forEachIndexed { i, e -> firsts.putIfAbsent(e.indexLetter, i) }
+        if (pinned > 0) firsts[PINNED_LETTER] = 0
+        for (i in pinned until apps.size) firsts.putIfAbsent(apps[i].indexLetter, i + if (pinned > 0) 1 else 0)
         firsts.entries.map { it.key to it.value }
     }
     if (letters.size < 2) return
@@ -630,13 +677,21 @@ private fun FastScroller(apps: List<AppEntry>, columns: Int, grid: LazyGridState
         if (!grid.canScrollBackward) return 0f
         if (!grid.canScrollForward) return 1f
         val info = grid.layoutInfo
-        val rowH = info.visibleItemsInfo.firstOrNull()?.size?.height?.takeIf { it > 0 } ?: return 0f
-        val rows = (apps.size + columns - 1) / columns
+        val rowH = info.visibleItemsInfo.firstOrNull { it.key != PINNED_GAP_KEY }?.size?.height?.takeIf { it > 0 } ?: return 0f
+        val pinnedRows = (pinned + columns - 1) / columns
+        val gap = if (pinned > 0) gapPx else 0f
+        val rows = pinnedRows + (apps.size - pinned + columns - 1) / columns
         val viewport = info.viewportEndOffset - info.viewportStartOffset
-        val range = rows * rowH + info.beforeContentPadding + info.afterContentPadding - viewport
+        val range = rows * rowH + gap + info.beforeContentPadding + info.afterContentPadding - viewport
         if (range <= 0) return 0f
-        val scrolled = (grid.firstVisibleItemIndex / columns) * rowH + grid.firstVisibleItemScrollOffset
-        return (scrolled.toFloat() / range).coerceIn(0f, 1f)
+        val index = grid.firstVisibleItemIndex
+        val above = when {
+            pinned == 0 || index < pinned -> (index / columns) * rowH.toFloat()
+            index == pinned -> pinnedRows * rowH.toFloat()
+            else -> pinnedRows * rowH + gap + ((index - pinned - 1) / columns) * rowH
+        }
+        val scrolled = above + grid.firstVisibleItemScrollOffset
+        return (scrolled / range).coerceIn(0f, 1f)
     }
     fun thumbLength(density: androidx.compose.ui.unit.Density): Float = with(density) {
         androidx.compose.ui.util.lerp(Dimens.fastScrollerThumbLength.toPx(), Dimens.fastScrollerThumbLengthGrabbed.toPx(), grab)
@@ -712,11 +767,21 @@ private fun FastScroller(apps: List<AppEntry>, columns: Int, grid: LazyGridState
         ) {
             Box(Modifier.matchParentSize().graphicsLayer { rotationZ = turn }.background(colors.primary, cookie))
             if (active >= 0) {
-                Text(letters[active.coerceAtMost(letters.lastIndex)].first, style = MaterialTheme.typography.titleLarge, color = colors.onPrimary)
+                val letter = letters[active.coerceAtMost(letters.lastIndex)].first
+                if (letter == PINNED_LETTER) {
+                    Icon(painterResource(R.drawable.ic_huge_pin), contentDescription = stringResource(R.string.menu_pin), tint = colors.onPrimary)
+                } else {
+                    Text(letter, style = MaterialTheme.typography.titleLarge, color = colors.onPrimary)
+                }
             }
         }
     }
 }
+
+/** ピン留めの段の下の改行のキー。 */
+private const val PINNED_GAP_KEY = "pinnedGap"
+/** スクロールバーでピン留めの段を指す印（頭文字には空の文字が無いので、空をピンの印にする）。 */
+private const val PINNED_LETTER = ""
 
 /** 止まってからスクロールバーが消えるまで。 */
 private const val FAST_SCROLLER_HIDE_MS = 1000L

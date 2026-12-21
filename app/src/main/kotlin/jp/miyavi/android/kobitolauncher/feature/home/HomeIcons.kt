@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -211,6 +213,8 @@ fun ItemTile(
     cover: (@Composable () -> Unit)? = null,
     /** 透過効果のアイコンの台（絵は印だけなので、後ろにガラスの台を敷く）。 */
     plate: IconPlate = IconPlate.None,
+    /** アプリ一覧の先頭にピン留めしている（名前の前にピンの印）。 */
+    pinned: Boolean = false,
 ) {
     val motion = MaterialTheme.motionScheme
     val scale by animateFloatAsState(
@@ -222,7 +226,8 @@ fun ItemTile(
         animationSpec = motion.fastSpatialSpec(),
         label = "tileScale",
     )
-    val description = if (badge > 0 && badgeStyle != BadgeStyle.None) pluralStringResource(R.plurals.badge_cd, badge, label, badge) else label
+    val named = if (pinned) stringResource(R.string.pinned_cd, label) else label
+    val description = if (badge > 0 && badgeStyle != BadgeStyle.None) pluralStringResource(R.plurals.badge_cd, badge, named, badge) else named
     Column(
         modifier = modifier.semantics { contentDescription = description },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -242,15 +247,38 @@ fun ItemTile(
         }
         if (showLabel) {
             Spacer(Modifier.height(Dimens.iconLabelGap))
-            Text(
-                label,
-                style = style,
-                color = labelColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(iconSize + 24.dp).padding(horizontal = 2.dp),
+            val labelModifier = Modifier.width(iconSize + 24.dp).padding(horizontal = 2.dp)
+            if (pinned) {
+                Row(labelModifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    PinMark(style, labelColor)
+                    Text(label, style = style, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                }
+            } else {
+                Text(label, style = style, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = labelModifier)
+            }
+        }
+    }
+}
+
+/** ピン留めの印（名前の文字の大きさ・色。名前に影があれば同じ影を付ける）。 */
+@Composable
+private fun PinMark(style: TextStyle, color: androidx.compose.ui.graphics.Color) {
+    val density = LocalDensity.current
+    val size = with(density) { style.fontSize.takeIf { it.isSpecified }?.toDp() ?: Dimens.pinMarkFallback }
+    val painter = androidx.compose.ui.res.painterResource(R.drawable.ic_huge_pin)
+    Box(Modifier.padding(end = Dimens.pinMarkGap).size(size)) {
+        style.shadow?.let { shadow ->
+            androidx.compose.material3.Icon(
+                painter,
+                contentDescription = null,
+                tint = shadow.color,
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset { IntOffset(shadow.offset.x.toInt(), shadow.offset.y.toInt()) }
+                    .blur(with(density) { shadow.blurRadius.toDp() }, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
             )
         }
+        androidx.compose.material3.Icon(painter, contentDescription = null, tint = color, modifier = Modifier.matchParentSize())
     }
 }
 

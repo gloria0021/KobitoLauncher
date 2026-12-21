@@ -99,6 +99,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
+import jp.miyavi.android.kobitolauncher.core.apps.DrawerPins
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.FLING_VELOCITY_DP
@@ -299,11 +300,24 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 } else if (target == DropTarget.Action(DragAction.Cancel)) {
                     // キャンセル: 何もしない（アプリ一覧から持ち出したのをやめる。マスター指定 2026-12-20）
                     true
+                } else if (target is DropTarget.PinSlot) {
+                    // アプリ一覧のピン留めの並び替え（ホームの配置は変えない）
+                    val pins = geometry.pins
+                    val shown = stateRef.value.pinnedApps
+                    if (pins == null || pins.key !in shown) false else {
+                        val next = DrawerPins.moved(shown, pins.key, target.index)
+                        if (next != shown) viewModel.reorderPins(next)
+                        true
+                    }
                 } else if (target is DropTarget.Action) {
                     // 上端の置き場: 配置は変えずに、そのアプリへの操作だけ行う
                     val entry = (item as? AppItem)?.let { stateRef.value.app(it.app) }
                     if (entry == null) false else {
                         when (target.action) {
+                            DragAction.Pin -> {
+                                val key = AppKey(entry.component.packageName, entry.component.className)
+                                if (stateRef.value.isPinned(entry)) viewModel.unpin(key) else viewModel.pin(key)
+                            }
                             DragAction.Hide -> viewModel.hide(AppKey(entry.component.packageName, entry.component.className))
                             // アプリ設定のシートを開く（アプリ情報はシートの中から。マスター指定 2026-12-20）
                             DragAction.AppSettings -> { drawer.close(); appSettings = entry }
@@ -327,6 +341,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 geometry.folder = null
                 folder = folder?.copy(open = false)
             },
+            // ピン留めの段から下へ出た: アプリ一覧を閉じて、ふだんの持ち出しにする
+            onLeavePins = { drawer.close() },
         )
     }
     pageCount.intValue = layout.pages.size + if (drag.extraPage) 1 else 0
@@ -403,7 +419,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         haptics.grab()
         drag.start(item, origin, bounds, pointer) {
             dismissMenu()
-            if (origin == DragOrigin.Drawer) drawer.close()
+            // ピン留めを並び替えるときは、段から出るまでアプリ一覧を開いたまま
+            if (origin == DragOrigin.Drawer && geometry.pins == null) drawer.close()
         }
         if (withMenu) menu = MenuRequest.Item(item, entry, origin, bounds)
     }
@@ -848,12 +865,17 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     iconSpec = iconSpec,
                     flingPx = flingPx,
                     onLaunch = { entry, bounds -> launchEntry(entry, bounds) },
-                    onLongPress = { entry, bounds, pointer ->
+                    onLongPress = { entry, bounds, pointer, pins ->
+                        if (drag.settling) return@AppDrawerSheet
                         val item = viewModel.newLeafFromApp(entry, layoutRef.value.nextId)
+                        // ピン留めのアプリは、段の中で動かすと並び替え（マスター指定 2026-12-22）
+                        geometry.pins = pins
                         // アプリ一覧の長押しはドラッグだけ（メニューを出さない。マスター指定 2026-12-18）
                         startItemDrag(item, entry, DragOrigin.Drawer, bounds, pointer, withMenu = false)
                     },
                     onWebSearch = actions.webSearch,
+                    liftedKey = geometry.pins?.key?.takeIf { drag.isActive && !drag.pending && drag.origin == DragOrigin.Drawer },
+                    pinMove = geometry.pins?.let { pins -> (drag.target as? DropTarget.PinSlot)?.let { pins.key to it.index } },
                 )
             }
 
@@ -1001,6 +1023,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 drag = drag,
                 entry = (drag.item as? AppItem)?.let { state.app(it.app) },
                 removable = LayoutLock.allows(settings.layoutLocked, LayoutLock.Action.Remove),
+                pinned = (drag.item as? AppItem)?.let { state.app(it.app) }?.let { state.isPinned(it) } == true,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 

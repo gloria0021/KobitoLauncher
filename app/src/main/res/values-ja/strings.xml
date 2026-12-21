@@ -23,6 +23,9 @@
 
     <string name="menu_remove">ホームから削除</string>
     <string name="menu_app_info">アプリ情報</string>
+    <string name="menu_pin">ピン留め</string>
+    <string name="menu_unpin">ピン留めを外す</string>
+    <string name="pinned_cd">%1$s、ピン留め</string>
     <string name="menu_hide">非表示にする</string>
     <string name="menu_uninstall">アンインストール</string>
     <string name="menu_widgets">ウィジェット</string>

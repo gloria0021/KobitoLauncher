@@ -261,6 +261,11 @@ data class LauncherSettings(
      * ホーム・ドック・フォルダ・アプリ一覧・検索の全部に効く。元の名前でも検索できる（[jp.miyavi.android.kobitolauncher.core.apps.AppLabels]）。
      */
     val appLabels: Map<String, String> = emptyMap(),
+    /**
+     * アプリ一覧の先頭にピン留めしたアプリ（「パッケージ名/クラス名」。並びの順。マスター指定 2026-12-22）。
+     * 並びは [jp.miyavi.android.kobitolauncher.core.apps.DrawerPins] で作る。
+     */
+    val drawerPins: List<String> = emptyList(),
     /** 全部のアイコンに当てるアイコンパック（パッケージ名。null はアプリのアイコン。マスター指定 2026-12-20）。 */
     val iconPack: String? = null,
     /** アプリごとのアイコンの差し替え（キーは「パッケージ名/クラス名」）。全体のパックより先に当てる。 */
@@ -326,6 +331,7 @@ data class LauncherSettings(
         wallpaperDim = wallpaperDim.coerceIn(WALLPAPER_DIM),
         wallpaperBlur = wallpaperBlur.coerceIn(WALLPAPER_BLUR),
         appLabels = appLabels.mapValues { it.value.trim().take(APP_LABEL_MAX) }.filterValues { it.isNotEmpty() },
+        drawerPins = drawerPins.distinct(),
     )
 }
 

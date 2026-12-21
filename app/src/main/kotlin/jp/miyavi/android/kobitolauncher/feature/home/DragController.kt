@@ -43,6 +43,8 @@ class HomeGeometry {
     var actionTargets by mutableStateOf<Map<DragAction, Rect>>(emptyMap())
     /** 開いているフォルダの中の格子（並べ替え用）。閉じていれば null。 */
     var folder by mutableStateOf<FolderGeometry?>(null)
+    /** アプリ一覧でピン留めのアプリを並び替えている間の、ピン留めの段（並び替えていなければ null）。 */
+    var pins by mutableStateOf<PinGeometry?>(null)
     /** 大のフォルダの前の板の 2×2 の区画の範囲（2×2 のセルの左上から。描いた大のフォルダが知らせる。まだなければ空）。 */
     var largeFolderSlots by mutableStateOf(Rect.Zero)
 
@@ -106,6 +108,31 @@ data class FolderGeometry(
     }
 }
 
+/**
+ * アプリ一覧の先頭のピン留めの段（ルートの座標）。セルの大きさはそろっているので、持ち上げたタイルの位置 [from]（[fromIndex] 番目）から
+ * ほかの位置を数える。指がこの段より下へ [LEAVE_FRACTION] 行出たら、並び替えをやめてホームへ持ち出す。
+ */
+data class PinGeometry(val key: String, val fromIndex: Int, val count: Int, val columns: Int, val from: Rect) {
+    private val first = Offset(from.left - (fromIndex % columns) * from.width, from.top - (fromIndex / columns) * from.height)
+    private val rows get() = (count + columns - 1) / columns
+
+    fun slot(index: Int): Rect = Rect(Offset(first.x + (index % columns) * from.width, first.y + (index / columns) * from.height), from.size)
+
+    /** 指の下の位置（段より上は先頭の行、端の外は端の列へ寄せる）。段より下へ出ていたら null。 */
+    fun indexAt(point: Offset): Int? {
+        if (from.isEmpty) return null
+        if (point.y > first.y + (rows + LEAVE_FRACTION) * from.height) return null
+        val col = floor((point.x - first.x) / from.width).toInt().coerceIn(0, columns - 1)
+        val row = floor((point.y - first.y) / from.height).toInt().coerceIn(0, rows - 1)
+        return (row * columns + col).coerceIn(0, count - 1)
+    }
+
+    companion object {
+        /** 段の下の端からどれだけ出たら持ち出しにするか（行の高さに対する割合）。 */
+        const val LEAVE_FRACTION = 0.5f
+    }
+}
+
 /** フォルダの 1 ページに並べる数（マスター指定 2026-12-18。超えたら横へめくる）。 */
 const val FOLDER_PAGE_SIZE = 12
 
@@ -120,7 +147,8 @@ sealed interface DragOrigin {
 
 /** 上端の置き場で行うこと。[Remove] はホーム・ドック・フォルダから持ち上げたときの「ホームから外す」（× の置き場）。 */
 /** 上端の置き場。[Cancel] はアプリ一覧から持ち出して、何もせずにやめる（マスター指定 2026-12-20）。 */
-enum class DragAction { Hide, AppSettings, Uninstall, Remove, Cancel }
+/** [Pin] はアプリ一覧の先頭へのピン留め（済みなら外す。マスター指定 2026-12-22）。 */
+enum class DragAction { Pin, Hide, AppSettings, Uninstall, Remove, Cancel }
 
 sealed interface DropTarget {
     /** 上端の置き場（隠す・アプリ設定・アンインストール）。 */
@@ -132,6 +160,8 @@ sealed interface DropTarget {
     data class Merge(val page: Int?, val dockIndex: Int?, val targetId: Long, val displaced: Map<Long, Cell> = emptyMap()) : DropTarget
     /** 開いたフォルダの中の並べ替え。 */
     data class FolderSlot(val folderId: Long, val index: Int) : DropTarget
+    /** アプリ一覧のピン留めの段の中の並び替え（[index] は段の中の位置）。 */
+    data class PinSlot(val index: Int) : DropTarget
     data object Invalid : DropTarget
 }
 
@@ -156,6 +186,8 @@ class DragController(
     private val commit: (item: HomeItem, origin: DragOrigin, target: DropTarget) -> Boolean,
     /** フォルダの中から外へ出た（フォルダを閉じる）。 */
     private val onLeaveFolder: () -> Unit,
+    /** アプリ一覧のピン留めの段から下へ出た（アプリ一覧を閉じて、ホームへ持ち出す）。 */
+    private val onLeavePins: () -> Unit = {},
 ) {
     var item by mutableStateOf<HomeItem?>(null)
         private set
@@ -256,8 +288,8 @@ class DragController(
         pointerUpdates?.trySend(pointer - grab)
         lastPointer = pointer
         updateTarget(current, pointer)
-        // フォルダの中ではホームのページを送らない（フォルダのページを送る）
-        if (target is DropTarget.FolderSlot) { flipJob?.cancel(); flipJob = null } else updateEdgeFlip(pointer)
+        // フォルダの中・アプリ一覧の上ではホームのページを送らない（フォルダのページを送る）
+        if (target is DropTarget.FolderSlot || geometry.pins != null) { flipJob?.cancel(); flipJob = null } else updateEdgeFlip(pointer)
     }
 
     private fun updateTarget(current: HomeItem, pointer: Offset) {
@@ -266,6 +298,19 @@ class DragController(
             cancelHover()
             target = DropTarget.Action(it.key)
             return
+        }
+        // アプリ一覧のピン留めの段の中: 並び替え。段より下へ出たら一覧を閉じてホームへ（戻っては来ない）
+        g.pins?.let { pins ->
+            val index = pins.indexAt(pointer)
+            if (index != null) {
+                val before = (target as? DropTarget.PinSlot)?.index ?: pins.fromIndex
+                target = DropTarget.PinSlot(index)
+                if (index != before) haptics().detent()
+                return
+            }
+            g.pins = null
+            target = DropTarget.Invalid
+            onLeavePins()
         }
         val fromFolder = origin as? DragOrigin.Folder
         // 大のフォルダから持ち上げた中のアイコンを、そのフォルダの上で動かす: フォルダの中の並べ替え（マスター指摘 2026-12-19）
@@ -471,6 +516,7 @@ class DragController(
             scope.launch { scale.animateTo(1f, fastScale()) }
             item = null
             pending = false
+            geometry.pins = null
             return
         }
         val goal = target
@@ -483,6 +529,8 @@ class DragController(
             accepted && goal is DropTarget.FolderSlot && geometry.folder == null ->
                 (origin as? DragOrigin.Folder)?.let { largeFolderSlot(it.folderId, lastPointer) }?.first?.let { slotTopLeft(it) }
             accepted && goal is DropTarget.FolderSlot -> null
+            // ピン留めの並び替え: 置いた位置へ吸い込まれる
+            accepted && goal is DropTarget.PinSlot -> geometry.pins?.slot(goal.index)?.let { slotTopLeft(it) }
             // × へ落として外した: 置き場の真ん中へ吸い込まれて消える
             accepted && goal == DropTarget.Action(DragAction.Remove) -> geometry.actionTargets[DragAction.Remove]?.let { slotTopLeft(it) }
             // キャンセルへ落とした: そのピルへ吸い込まれて消える（何も変わらない）
@@ -524,6 +572,7 @@ class DragController(
 
     private fun clear() {
         item = null
+        geometry.pins = null
         rejectedCell = null
         origin = null
         pending = false

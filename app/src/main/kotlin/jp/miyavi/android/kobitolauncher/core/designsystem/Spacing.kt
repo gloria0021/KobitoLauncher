@@ -31,6 +31,12 @@ object Dimens {
     val cornerBadge = 28.dp
     val chevronRadius = 20.dp
     val drawerCellPadding = 28.dp
+    /** アプリ一覧のピン留めの段と、その下の 50 音順の間（改行して少し空ける）。 */
+    val drawerPinnedGap = 8.dp
+    /** ピン留めの印と名前の間（印の大きさは名前の文字の大きさ）。 */
+    val pinMarkGap = 2.dp
+    /** 名前の文字の大きさが分からないときの印の大きさ。 */
+    val pinMarkFallback = 12.dp
     /** 件数の文字はアイコンの大きさで変えない（AGENTS.md 2.9）。 */
     /** アプリ一覧の持ち手の上の余白。 */
     val sheetHandleArea = 24.dp
