@@ -419,7 +419,21 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private var downY = 0f
     private var longPressed = false
     private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    // 指が動いたかは画面の座標で測る。ページ送りの間はウィジェットも指と一緒に動くので、ウィジェットの中の座標では指が止まって
+    // 見え、長押しが取り消されなかった（ページを送ってすぐ戻ると「ウィジェットの設定」が出た。マスター指摘 2026-12-21）
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private val downOnScreen = IntArray(2)
+    private val nowOnScreen = IntArray(2)
+    private fun movedOnScreen(ev: android.view.MotionEvent): Boolean = kotlin.math.hypot(ev.rawX - downRawX, ev.rawY - downRawY) > slop
+
     private val trigger = Runnable {
+        // ウィジェット自体が画面の上で動いていたら（ページ送り・スタックの切り替えの途中）、長押しにしない
+        getLocationOnScreen(nowOnScreen)
+        if (kotlin.math.hypot((nowOnScreen[0] - downOnScreen[0]).toFloat(), (nowOnScreen[1] - downOnScreen[1]).toFloat()) > slop) {
+            movedBeyondSlop = true
+            return@Runnable
+        }
         longPressed = true
         onLongPress?.invoke(downX, downY)
         // 子に取り消しを送る
@@ -432,9 +446,11 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 downX = ev.x; downY = ev.y; longPressed = false; movedBeyondSlop = false
+                downRawX = ev.rawX; downRawY = ev.rawY
+                getLocationOnScreen(downOnScreen)
                 postDelayed(trigger, android.view.ViewConfiguration.getLongPressTimeout().toLong())
             }
-            android.view.MotionEvent.ACTION_MOVE -> if (kotlin.math.hypot(ev.x - downX, ev.y - downY) > slop) { movedBeyondSlop = true; removeCallbacks(trigger) }
+            android.view.MotionEvent.ACTION_MOVE -> if (movedOnScreen(ev)) { movedBeyondSlop = true; removeCallbacks(trigger) }
             android.view.MotionEvent.ACTION_UP -> {
                 removeCallbacks(trigger)
                 if (!longPressed && !movedBeyondSlop) onTap?.invoke()
@@ -449,7 +465,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
             removeCallbacks(trigger)
         }
         // 中の部品が指を取らなかったとき、動きは onInterceptTouchEvent を通らずにここへ来る。ここでも動いたら長押しをやめる
-        if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE && kotlin.math.hypot(event.x - downX, event.y - downY) > slop) {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE && movedOnScreen(event)) {
             movedBeyondSlop = true
             removeCallbacks(trigger)
         }
