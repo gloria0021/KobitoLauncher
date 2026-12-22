@@ -127,16 +127,6 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         viewTreeObserver.addOnScrollChangedListener(scrollObserver)
     }
 
-    /**
-     * スタックの後ろに隠していた（INVISIBLE）ウィジェットが前に出たとき、背景の濃さをかけ直す。見え方が変わるだけでは配置し直しが
-     * 起きず、隠れている間に中身が組み直されると、背景が元の濃さのまま残っていた（時計を前に出したままスタックの編集から外すと、
-     * 残った天気が不透明になった。マスター指摘 2026-12-22）。
-     */
-    override fun onVisibilityAggregated(isVisible: Boolean) {
-        super.onVisibilityAggregated(isVisible)
-        if (isVisible) post { applyTranslucency() }
-    }
-
     override fun onDetachedFromWindow() {
         removeCallbacks(trigger)
         attached.remove(this)
@@ -264,19 +254,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         // 大きさに合わせた別のレイアウトへの組み直し（updateAppWidgetSize）は updateAppWidget を通らないので、
         // 背景のビューが入れ替わっていたらここでかけ直す（かけ直さず、ときどき元の濃さに戻っていた。2026-12-18）
         val bg = backgroundView()
-        // 背景のビューが同じでも、中身の組み直しで背景の絵だけ入れ替わると元の濃さに戻るので、濃さも確かめる
-        if (bg !== appliedTo || (bg != null && !alphaApplied(bg))) applyTranslucency() else reportBackgroundBounds()
-    }
-
-    /** 背景の絵が、今の設定どおりの濃さになっているか。 */
-    private fun alphaApplied(bg: android.view.View): Boolean {
-        val target = if (translucent) translucentAlpha else -1
-        for (part in backgroundParts(bg)) {
-            val d = part.background ?: continue
-            val original = part.getTag(TAG_ORIGINAL_ALPHA) as? Int ?: return target < 0
-            if (d.alpha != (if (target < 0) original else original * target / 255)) return false
-        }
-        return true
+        if (bg !== appliedTo) applyTranslucency() else reportBackgroundBounds()
     }
 
     /** 透過効果をかけた背景のビュー（入れ替わりを見分ける）。 */
