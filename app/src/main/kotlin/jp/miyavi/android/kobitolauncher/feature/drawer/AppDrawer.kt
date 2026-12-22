@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -397,7 +399,9 @@ fun AppDrawerSheet(
                                 drawContent()
                                 drawRect(mask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                             }
-                        },
+                        }
+                        // ピン留めの棚（上端の消え方の中に描く）
+                        .pinnedTray(gridState, pinnedCount, columns, start = Spacing.s, top = DRAWER_TOP_FADE),
                     // 止まっているときは 1 行目が薄くならないよう、消える幅だけ上を空ける
                     contentPadding = PaddingValues(start = Spacing.s, top = DRAWER_TOP_FADE, end = Dimens.fastScrollerWidth, bottom = Spacing.xxl),
                 ) {
@@ -422,7 +426,7 @@ fun AppDrawerSheet(
                         DrawerTile(
                             entry, state, iconSpec, iconSize, style, cellH, onLaunch,
                             onLongPress = { e, bounds, pointer -> onLongPress(e, bounds, pointer, null) },
-                            // 検索の結果でもピン留めは印で分かるように
+                            // 検索の結果は棚に入れないので、ピン留めでも印は出さない（読み上げにだけ足す）
                             pinned = !browsing && state.isPinned(entry),
                         )
                     }
@@ -777,6 +781,108 @@ private fun FastScroller(apps: List<AppEntry>, pinned: Int, gapPx: Float, column
         }
     }
 }
+
+/**
+ * ピン留めの棚（案 C・印は棚の左上の角に 1 つ。マスター選択 2026-12-22。モック kobitolauncher-drawer-pins）。
+ * ピン留めの並びに沿う形で、最後の段が途中で終わると右下が段差になる。面は塗らずに文字の色をうっすら重ねるだけ（透過効果を切っていれば
+ * M3 の面の色）。位置は格子の配置（並び替えのばねで動く途中ではなく行き先）から作るので、並び替えの間も棚は揺れない。
+ * スクロールのたびに描く所で読み、再構成を起こさない（AGENTS.md 1）。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Modifier.pinnedTray(grid: LazyGridState, count: Int, columns: Int, start: androidx.compose.ui.unit.Dp, top: androidx.compose.ui.unit.Dp): Modifier {
+    if (count <= 0) return this
+    val plain = jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain
+    val ink = drawerInk()
+    val colors = MaterialTheme.colorScheme
+    val fill = if (plain) colors.surfaceContainerHigh else ink.copy(alpha = PIN_TRAY_FILL_ALPHA)
+    val rim = ink.copy(alpha = PIN_TRAY_RIM_ALPHA)
+    val badgeFill = colors.secondaryContainer
+    val badgeRim = colors.onSecondaryContainer.copy(alpha = PIN_BADGE_RIM_ALPHA)
+    val glyphFilter = remember(colors.onSecondaryContainer) { androidx.compose.ui.graphics.ColorFilter.tint(colors.onSecondaryContainer) }
+    val cookie = androidx.compose.material3.MaterialShapes.Cookie6Sided.toShape()
+    val pin = painterResource(R.drawable.ic_huge_pin)
+    return drawWithContent {
+        val info = grid.layoutInfo
+        val anchor = info.visibleItemsInfo.firstOrNull { it.index < count && it.key != PINNED_GAP_KEY }
+        if (anchor == null) { drawContent(); return@drawWithContent }
+        // 格子の配置は中身の余白の内側から数えるので、左と上の余白を足す
+        val cw = anchor.size.width.toFloat()
+        val ch = anchor.size.height.toFloat()
+        val left = anchor.offset.x + start.toPx() - (anchor.index % columns) * cw
+        val topY = anchor.offset.y + top.toPx() - (anchor.index / columns) * ch
+        val outline = pinnedTrayOutline(
+            left = left + Dimens.pinTrayInsetX.toPx(),
+            top = topY + Dimens.pinTrayInsetY.toPx(),
+            cellW = cw, cellH = ch, count = count, columns = columns,
+            insetX = Dimens.pinTrayInsetX.toPx(), insetY = Dimens.pinTrayInsetY.toPx(),
+            corner = Dimens.pinTrayCorner.toPx(), step = Dimens.pinTrayStepCorner.toPx(),
+        )
+        val hair = PIN_TRAY_RIM.toPx()
+        drawPath(outline.path, fill)
+        drawPath(outline.path, rim, style = androidx.compose.ui.graphics.drawscope.Stroke(hair))
+        drawContent()
+        // 印は棚の左上の角の丸みに半分かけて載せる（アイコンより手前）
+        val bs = Dimens.pinTrayBadge.toPx()
+        val c = Offset(outline.left + outline.corner * CORNER_MID, outline.top + outline.corner * CORNER_MID)
+        translate(c.x - bs / 2, c.y - bs / 2) {
+            val shape = cookie.createOutline(androidx.compose.ui.geometry.Size(bs, bs), layoutDirection, this)
+            drawOutline(shape, badgeFill)
+            drawOutline(shape, badgeRim, style = androidx.compose.ui.graphics.drawscope.Stroke(hair))
+            val g = Dimens.pinTrayBadgeGlyph.toPx()
+            translate((bs - g) / 2, (bs - g) / 2) { with(pin) { draw(androidx.compose.ui.geometry.Size(g, g), colorFilter = glyphFilter) } }
+        }
+    }
+}
+
+private class TrayOutline(val path: androidx.compose.ui.graphics.Path, val left: Float, val top: Float, val corner: Float)
+
+/** ピン留め [count] 個（[columns] 列）の並びに沿う棚の輪郭。最後の段が途中なら右下が段差（内側の角も丸める）。 */
+private fun pinnedTrayOutline(left: Float, top: Float, cellW: Float, cellH: Float, count: Int, columns: Int, insetX: Float, insetY: Float, corner: Float, step: Float): TrayOutline {
+    val rows = (count + columns - 1) / columns
+    val lastCols = count - (rows - 1) * columns
+    val notch = rows > 1 && lastCols < columns
+    val right = left + (if (rows == 1) lastCols else columns) * cellW - insetX * 2
+    val bottom = top + rows * cellH - insetY * 2
+    val lastRight = left + lastCols * cellW - insetX * 2
+    val stepY = top + (rows - 1) * cellH - insetY * 2
+    val r = minOf(corner, (right - left) / 2, (bottom - top) / 2)
+    val p = androidx.compose.ui.graphics.Path()
+    fun arc(cx: Float, cy: Float, radius: Float, from: Float, sweep: Float) =
+        p.arcTo(Rect(cx - radius, cy - radius, cx + radius, cy + radius), from, sweep, false)
+    p.moveTo(left + r, top)
+    p.lineTo(right - r, top)
+    arc(right - r, top + r, r, -90f, 90f)
+    if (notch) {
+        val r1 = minOf(step, (stepY - top) / 2, (right - lastRight) / 2)
+        val r2 = minOf(step, (bottom - stepY) / 2, (right - lastRight) / 2)
+        val rb = minOf(r, (lastRight - left) / 2)
+        p.lineTo(right, stepY - r1)
+        arc(right - r1, stepY - r1, r1, 0f, 90f)
+        p.lineTo(lastRight + r2, stepY)
+        // 内側の角（へこんだ角）は逆向きに回る
+        arc(lastRight + r2, stepY + r2, r2, -90f, -90f)
+        p.lineTo(lastRight, bottom - rb)
+        arc(lastRight - rb, bottom - rb, rb, 0f, 90f)
+    } else {
+        p.lineTo(right, bottom - r)
+        arc(right - r, bottom - r, r, 0f, 90f)
+    }
+    p.lineTo(left + r, bottom)
+    arc(left + r, bottom - r, r, 90f, 90f)
+    p.lineTo(left, top + r)
+    arc(left + r, top + r, r, 180f, 90f)
+    p.close()
+    return TrayOutline(p, left, top, r)
+}
+
+/** 棚の面と縁の濃さ（文字の色を重ねる割合）、縁の太さ、印の縁の濃さ。 */
+private const val PIN_TRAY_FILL_ALPHA = 0.09f
+private const val PIN_TRAY_RIM_ALPHA = 0.14f
+private val PIN_TRAY_RIM = 1.dp
+private const val PIN_BADGE_RIM_ALPHA = 0.2f
+/** 角丸の 45° の所（1 - cos45°）。 */
+private const val CORNER_MID = 0.2929f
 
 /** ピン留めの段の下の改行のキー。 */
 private const val PINNED_GAP_KEY = "pinnedGap"

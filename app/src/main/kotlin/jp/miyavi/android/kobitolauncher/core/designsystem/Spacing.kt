@@ -33,10 +33,15 @@ object Dimens {
     val drawerCellPadding = 28.dp
     /** アプリ一覧のピン留めの段と、その下の 50 音順の間（改行して少し空ける）。 */
     val drawerPinnedGap = 8.dp
-    /** ピン留めの印と名前の間（印の大きさは名前の文字の大きさ）。 */
-    val pinMarkGap = 2.dp
-    /** 名前の文字の大きさが分からないときの印の大きさ。 */
-    val pinMarkFallback = 12.dp
+    /** ピン留めの棚の角丸（M3 の extraLarge と同じ）と、最後の段の段差の角丸（large と同じ）。 */
+    val pinTrayCorner = 28.dp
+    val pinTrayStepCorner = 16.dp
+    /** 棚をセルの端から内へ寄せる量（横・縦）。 */
+    val pinTrayInsetX = 2.dp
+    val pinTrayInsetY = 4.dp
+    /** 棚の左上の角に載せるピンの印（クッキーの大きさと、中のピン）。 */
+    val pinTrayBadge = 28.dp
+    val pinTrayBadgeGlyph = 16.dp
     /** 件数の文字はアイコンの大きさで変えない（AGENTS.md 2.9）。 */
     /** アプリ一覧の持ち手の上の余白。 */
     val sheetHandleArea = 24.dp
