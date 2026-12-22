@@ -4,11 +4,7 @@
 
 KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と透過効果をふんだんに使い、エレガントさを意識したホームアプリです。通知ドット・ジェスチャー・非表示のアプリ・バックアップにも対応しています。
 
-<p>
-  <img src="docs/media/home.jpg" width="220" alt="フォルダ・ドック・検索欄のあるホーム画面">
-  <img src="docs/media/home-theme-warm.jpg" width="220" alt="別の壁紙とテーマの色にしたホーム画面">
-  <img src="docs/media/settings.jpg" width="220" alt="ランチャーの設定">
-</p>
+https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
 ## 対応バージョン
 
@@ -42,6 +38,14 @@ KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と
 <p>
   <img src="docs/media/app-settings.jpg" width="220" alt="アプリ設定。アイコンと名前、上へスワイプで開く、アプリ一覧に表示、アプリ情報">
   <img src="docs/media/app-settings-swipe.jpg" width="220" alt="アイコンを上へスワイプしたときに開くアプリを選ぶ画面">
+</p>
+
+### アプリ一覧のピン留め
+
+よく使うアプリをアプリ一覧の先頭に固定できます。
+
+<p>
+  <img src="docs/media/drawer-pins.jpg" width="220" alt="アプリ一覧。ピン留めしたアプリが先頭の棚に並ぶ">
 </p>
 
 ### バブル
