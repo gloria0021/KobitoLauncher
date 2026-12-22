@@ -130,6 +130,17 @@ fun StackEditor(
         }
     }
     ReportWindowDepth { progress.value }
+    // 画面を消して戻ったら、カードの絵を記録し直す。記録はウィジェットの部品の描画を指しているだけなので、画面が消えると OS が
+    // その描画を捨て、戻ってもカードが空のままだった（マスター指摘 2026-12-22）。記録し直すと部品の描画も作り直される
+    var recordEpoch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) recordEpoch++
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
 
     val members = stack.members
     val latestStack by androidx.compose.runtime.rememberUpdatedState(stack)
@@ -268,7 +279,7 @@ fun StackEditor(
                     derivedStateOf { slotTop(slotAnim.value) in -2 * pitch..(screenH + pitch) }
                 }
                 if (nearby || dragging == m.id || flying?.id == m.id) {
-                    val node = remember(m.appWidgetId) { LauncherAppWidgetHostView.record(m.appWidgetId) }
+                    val node = remember(m.appWidgetId, recordEpoch) { LauncherAppWidgetHostView.record(m.appWidgetId) }
                     val lift = remember { lifts.getOrPut(m.id) { Animatable(1f) } }
                     val context = LocalContext.current
                     val name by produceState(m.provider.substringBefore('/'), m.appWidgetId) {
