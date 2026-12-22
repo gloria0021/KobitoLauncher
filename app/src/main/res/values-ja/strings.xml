@@ -82,6 +82,7 @@
     <string name="widget_count_filtered">%1$d / %2$d 個</string>
     <string name="widget_item_cd">%1$s、%2$s</string>
     <string name="widget_app_expand">%s のウィジェット</string>
+    <string name="widget_unstack_other_page">このページに空きがないため、%1$d ページ目に置きました</string>
     <string name="widget_no_space">このページに空きがないため、新しいページに置きました</string>
 
     <string name="pin_title">ホーム画面に追加</string>

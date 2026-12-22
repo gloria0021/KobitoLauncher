@@ -270,6 +270,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     /** 編集しているスタックの中のウィジェットの ID と、広がり始める場所（並べ替えで先頭の ID が変わっても追えるように中の ID で持つ）。 */
     var stackEdit by remember { mutableStateOf<Pair<Set<Long>, Rect>?>(null) }
     var showPicker by remember { mutableStateOf(false) }
+    // スタックの編集を閉じたら、ウィジェットの透過効果の面を作り直す（映す壁紙の場所を測り直す）
+    var widgetGlassEpoch by remember { mutableIntStateOf(0) }
+    var wasEditingStack by remember { mutableStateOf(false) }
+    val editingStack = stackEdit != null
+    LaunchedEffect(editingStack) {
+        if (wasEditingStack && !editingStack) widgetGlassEpoch++
+        wasEditingStack = editingStack
+    }
 
     val menuVisible = rememberMenuVisibility(menu) { menu = null }
     // ドラッグを始めた時に作った「動かしたら閉じる」処理からも、今出ているメニューを閉じられるように最新の状態を読む
@@ -415,6 +423,22 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         enabled = windowBlur && !state.powerSave && wallpaperImage == null,
         depth = { maxOf(drawer.progress.value, windowDepth.value()) },
     )
+
+    /**
+     * スタックから [memberId] を外したときに置かれるページと、その場所（ルートの座標）。場所は [from]（置いてあるスタックの場所）と
+     * 同じ測り方にそろえる（スタックのセルからのずれを、置かれるセルにも足す）。
+     */
+    fun unstackTarget(memberId: Long, from: Rect): Pair<Int, Rect>? {
+        val s = stateRef.value.settings
+        val before = layoutRef.value
+        val stackItem = before.pages.asSequence().flatMap { it.items }.filterIsInstance<WidgetItem>()
+            .firstOrNull { it.stack.isNotEmpty() && it.members.any { m -> m.id == memberId } } ?: return null
+        val after = GridPlacement.unstack(before, memberId, s.columns, s.rows)
+        val page = after.pages.indexOfFirst { p -> p.items.any { it.id == memberId && (it as? WidgetItem)?.stack?.isEmpty() == true } }
+        val placed = after.pages.getOrNull(page)?.items?.firstOrNull { it.id == memberId } ?: return null
+        val shift = from.topLeft - geometry.cellTopLeft(stackItem.cell)
+        return page to Rect(geometry.cellTopLeft(placed.cell) + shift, from.size)
+    }
 
     fun startItemDrag(item: HomeItem, entry: AppEntry?, origin: DragOrigin, bounds: Rect, pointer: Offset, withMenu: Boolean = true) {
         haptics.grab()
@@ -591,7 +615,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             if (dim > 0f) scrimColor.copy(alpha = dim).compositeOver(c) else c
         }
     }
-    CompositionLocalProvider(LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides wallpaperTone) {
+    CompositionLocalProvider(jp.miyavi.android.kobitolauncher.feature.widgets.LocalWidgetGlassEpoch provides widgetGlassEpoch, LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides wallpaperTone) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -941,8 +965,15 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         from = from,
                         onReorder = { viewModel.reorderStack(it) },
                         onDelete = { viewModel.deleteStackMember(it) },
-                        onUnstack = { viewModel.unstackWidget(it.id) },
+                        onUnstack = { m ->
+                            val page = unstackTarget(m.id, from)?.first
+                            viewModel.unstackWidget(m.id)
+                            if (page != null && page != pager.currentPage) {
+                                scope.launch { snackbar.showSnackbar(resources.getString(R.string.widget_unstack_other_page, page + 1)) }
+                            }
+                        },
                         onDismiss = { stackEdit = null },
+                        landing = { m -> unstackTarget(m.id, from)?.takeIf { it.first == pager.currentPage }?.second },
                     )
                 }
             }

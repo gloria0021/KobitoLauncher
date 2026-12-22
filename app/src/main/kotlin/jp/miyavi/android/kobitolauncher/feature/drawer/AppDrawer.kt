@@ -380,6 +380,16 @@ fun AppDrawerSheet(
                     val byKey = state.drawerApps.take(pinnedCount).associateBy { it.componentKey() }
                     order.mapNotNull { byKey[it] } + state.drawerApps.drop(pinnedCount)
                 }
+                // 並び替えの間は、スクロールの位置を先頭のアイテムの key ではなく位置で保つ。先頭のピン留めが動くと、一覧がそれを
+                // 追いかけてスクロールし、持ち上げた指とずれていた（マスター指摘 2026-12-22）
+                // （並びが変わった回の配置の前に走る SideEffect で、その時の位置を頼む）
+                val lastMove = remember { arrayOfNulls<Pair<String, Int>>(1) }
+                androidx.compose.runtime.SideEffect {
+                    if (pinMove != lastMove[0]) {
+                        gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+                        lastMove[0] = pinMove
+                    }
+                }
                 val placement = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
                 val pinnedRows = (pinnedCount + columns - 1) / columns
                 LazyVerticalGrid(

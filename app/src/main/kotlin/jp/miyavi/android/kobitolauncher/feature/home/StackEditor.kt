@@ -92,6 +92,11 @@ fun StackEditor(
     onDelete: (WidgetItem) -> Unit,
     onUnstack: (WidgetItem) -> Unit,
     onDismiss: () -> Unit,
+    /**
+     * スタックから外したウィジェットが着くホームの場所（ルートの座標、[from] と同じ測り方）。今のページに置けなければ null
+     * （そのときは置いたページの向き、画面の右の外へ抜ける）。
+     */
+    landing: (WidgetItem) -> Rect? = { null },
 ) {
     val scope = rememberCoroutineScope()
     val spatial = LargeMotionScheme.defaultSpatialSpec<Float>()
@@ -99,7 +104,12 @@ fun StackEditor(
     val haptics = LocalLauncherHaptics.current
     val progress = remember { Animatable(0f) }
     var leaving by remember { mutableStateOf<Long?>(null) }
+    /** スタックから外してホームへ飛んでいるカード（0 = 編集の場所、1 = 着いたセル）。 */
+    var flying by remember { mutableStateOf<Flight?>(null) }
     val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    // ホームへ戻すカードは、ドラッグを離したときと同じくセルへ吸い込まれる（Expressive、少し弾む。AGENTS.md 2.8）
+    val landSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val awayFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (removed) progress.snapTo(1f) else progress.animateTo(1f, spatial) }
     fun close() {
@@ -122,10 +132,12 @@ fun StackEditor(
     ReportWindowDepth { progress.value }
 
     val members = stack.members
+    val latestStack by androidx.compose.runtime.rememberUpdatedState(stack)
+    fun stackIds() = latestStack.members.map { it.id }
     // 並べ替えの途中の並び（指を離したら保存する）
     val ids = members.map { it.id }
     val order = remember(ids.toSet()) { ids.toMutableStateList() }
-    LaunchedEffect(ids) { leaving = null }
+    LaunchedEffect(ids) { if (flying == null) leaving = null }
     var dragging by remember { mutableStateOf<Long?>(null) }
 
     var dragSlot by remember { mutableFloatStateOf(0f) }
@@ -255,7 +267,7 @@ fun StackEditor(
                 val nearby by remember(slotAnim, pitch, top0, screenH) {
                     derivedStateOf { slotTop(slotAnim.value) in -2 * pitch..(screenH + pitch) }
                 }
-                if (nearby || dragging == m.id) {
+                if (nearby || dragging == m.id || flying?.id == m.id) {
                     val node = remember(m.appWidgetId) { LauncherAppWidgetHostView.record(m.appWidgetId) }
                     val lift = remember { lifts.getOrPut(m.id) { Animatable(1f) } }
                     val context = LocalContext.current
@@ -278,20 +290,58 @@ fun StackEditor(
                             action(m)
                         }
                     }
+                    /**
+                     * ホームへ戻す（マスター指摘 2026-12-22: 急に戻っていた）。カードは今の場所からばねで着くセルへ飛び、大きさを元に戻しながら
+                     * ガラスの台を消す。同時に残りのカードは束へ戻り、後ろのぼけも引く。着いたら配置を変え、同じ場所に本物のウィジェットが出る。
+                     */
+                    fun unstack() {
+                        if (leaving != null || closing || dragging != null) return
+                        leaving = m.id
+                        closing = true
+                        val p = progress.value
+                        val start = androidx.compose.ui.geometry.Offset(from.left + (left - from.left) * p, from.top + (slotTop(slotAnim.value) - from.top) * p)
+                        val goal = landing(m)
+                        val end = goal?.topLeft ?: androidx.compose.ui.geometry.Offset(screenW + cardW * FLY_AWAY_GAP, start.y)
+                        val f = Flight(m.id, start, 1f + (scale - 1f) * p, end, Animatable(0f))
+                        flying = f
+                        scope.launch {
+                            if (!removed) {
+                                val collapse = launch { progress.animateTo(0f, spatial) }
+                                // 行き先が別のページなら、抜けながら薄れる
+                                if (goal == null) launch { presence.animateTo(0f, awayFade) }
+                                f.t.animateTo(1f, landSpec)
+                                collapse.join()
+                            }
+                            if (goal != null) haptics.drop()
+                            onUnstack(m)
+                            // 束が残る（3 つ以上）ときは、配置が変わってから閉じる（スタックが 1 つになれば、呼び元が閉じる）
+                            snapshotFlow { stackIds() }.collect { now -> if (m.id !in now) onDismiss() }
+                        }
+                    }
                     // カード: 元の大きさのまま置き、描く所で元の場所から並びの場所へ動かす（再構成しない）
                     Box(
                         Modifier
                             .zIndex(if (dragging == m.id) 2f else 1f)
                             .size(with(density) { from.width.toDp() }, with(density) { from.height.toDp() })
                             .graphicsLayer {
-                                val p = progress.value
                                 alpha = presence.value
                                 transformOrigin = TransformOrigin(0f, 0f)
-                                val s = (1f + (scale - 1f) * p) * lift.value
-                                scaleX = s
-                                scaleY = s
-                                translationX = from.left + (left - from.left) * p - (lift.value - 1f) * cardW / 2f
-                                translationY = from.top + (slotTop(slotAnim.value) - from.top) * p - (lift.value - 1f) * cardH / 2f
+                                val fl = flying?.takeIf { it.id == m.id }
+                                if (fl != null) {
+                                    val t = fl.t.value
+                                    val s = fl.startScale + (1f - fl.startScale) * t
+                                    scaleX = s
+                                    scaleY = s
+                                    translationX = fl.start.x + (fl.end.x - fl.start.x) * t
+                                    translationY = fl.start.y + (fl.end.y - fl.start.y) * t
+                                } else {
+                                    val p = progress.value
+                                    val s = (1f + (scale - 1f) * p) * lift.value
+                                    scaleX = s
+                                    scaleY = s
+                                    translationX = from.left + (left - from.left) * p - (lift.value - 1f) * cardW / 2f
+                                    translationY = from.top + (slotTop(slotAnim.value) - from.top) * p - (lift.value - 1f) * cardH / 2f
+                                }
                             }
                             .semantics {
                                 contentDescription = name
@@ -355,7 +405,7 @@ fun StackEditor(
                         description = stringResource(R.string.widget_stack_unstack, name),
                         face = MaterialTheme.colorScheme.primary,
                         ink = MaterialTheme.colorScheme.onPrimary,
-                        onClick = { leave(onUnstack) },
+                        onClick = { unstack() },
                     )
                 }
             }
@@ -393,6 +443,12 @@ private fun CornerButton(
         }
     }
 }
+
+/** スタックから外してホームへ飛んでいるカード。 */
+private class Flight(val id: Long, val start: androidx.compose.ui.geometry.Offset, val startScale: Float, val end: androidx.compose.ui.geometry.Offset, val t: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>)
+
+/** 別のページへ置くときに、カードが画面の右の外へ抜ける余り（カードの幅に対する割合）。 */
+private const val FLY_AWAY_GAP = 0.2f
 
 /** 予測型「戻る」で引いたときに、束へ戻りかける割合。 */
 private const val BACK_PEEK = 0.1f

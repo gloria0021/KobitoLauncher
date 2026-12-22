@@ -85,6 +85,7 @@
     <string name="widget_size" translatable="false">%1$d × %2$d</string>
     <string name="widget_item_cd">%1$s, %2$s</string>
     <string name="widget_app_expand">%s widgets</string>
+    <string name="widget_unstack_other_page">No room on this page, so it went to page %1$d</string>
     <string name="widget_no_space">No room on this page, so it was placed on a new page</string>
 
     <string name="pin_title">Add to Home screen</string>
