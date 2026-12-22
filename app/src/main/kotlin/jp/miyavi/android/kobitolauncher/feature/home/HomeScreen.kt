@@ -318,7 +318,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                 val key = AppKey(entry.component.packageName, entry.component.className)
                                 if (stateRef.value.isPinned(entry)) viewModel.unpin(key) else viewModel.pin(key)
                             }
-                            DragAction.Hide -> viewModel.hide(AppKey(entry.component.packageName, entry.component.className))
+                            // 検索で出した非表示のアプリなら、表示に戻す（マスター指定 2026-12-22）
+                            DragAction.Hide -> viewModel.setShown(entry.key, shown = entry.componentKey() in stateRef.value.hidden)
                             // アプリ設定のシートを開く（アプリ情報はシートの中から。マスター指定 2026-12-20）
                             DragAction.AppSettings -> { drawer.close(); appSettings = entry }
                             DragAction.Uninstall -> actions.uninstall(entry.component.packageName)
@@ -1024,6 +1025,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 entry = (drag.item as? AppItem)?.let { state.app(it.app) },
                 removable = LayoutLock.allows(settings.layoutLocked, LayoutLock.Action.Remove),
                 pinned = (drag.item as? AppItem)?.let { state.app(it.app) }?.let { state.isPinned(it) } == true,
+                hidden = (drag.item as? AppItem)?.let { state.app(it.app) }?.let { it.componentKey() in state.hidden } == true,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 

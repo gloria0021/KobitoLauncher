@@ -79,11 +79,11 @@ private val HIT_SLOP_BELOW = 28.dp
  * 持ち上げたときの置き場（案 B「浮かぶツールバー」。マスター選択 2026-12-18）。M3 Expressive のつながったボタンの群れが上から弾んで降り、
  * ふだんは印だけ。指が乗ったボタンだけが横へ伸びて名前を出し、丸い形と強い色に変わる（形と色で置ける位置を示す。AGENTS.md 2.2）。
  * 色の役割: ピン留めは secondary、非表示は primary、アプリ設定は tertiary、アンインストールと「ホームから外す」は error（危ない操作）。
- * アプリ一覧から: ピン留め（済みなら外す。2026-12-22）・隠す・アプリ設定（2026-12-20。以前はアプリ情報）・アンインストール、群れの右に独立したキャンセル。ホーム・ドック・フォルダから: 「ホームから外す」の × だけ（ロック中は出さない）。
+ * アプリ一覧から: ピン留め（済みなら外す。2026-12-22）・隠す（検索から持ち出した非表示のアプリなら表示に戻す。2026-12-22）・アプリ設定（2026-12-20。以前はアプリ情報）・アンインストール、群れの右に独立したキャンセル。ホーム・ドック・フォルダから: 「ホームから外す」の × だけ（ロック中は出さない）。
  * 指の位置は DragController が見て、ここは見た目と位置の報告だけ。
  */
 @Composable
-fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, pinned: Boolean, modifier: Modifier = Modifier) {
+fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, pinned: Boolean, hidden: Boolean, modifier: Modifier = Modifier) {
     val origin = drag.origin
     val fromDrawer = origin == DragOrigin.Drawer && entry != null
     val fromHome = removable && (origin is DragOrigin.Page || origin is DragOrigin.Dock || origin is DragOrigin.Folder)
@@ -140,6 +140,7 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, pi
                     ToolbarSlot(
                         action = action,
                         pinned = pinned,
+                        hidden = hidden,
                         active = drag.target == DropTarget.Action(action),
                         first = index == 0,
                         last = index == actions.lastIndex,
@@ -169,6 +170,7 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, pi
                         ToolbarSlot(
                             action = DragAction.Cancel,
                             pinned = false,
+                            hidden = false,
                             active = drag.target == DropTarget.Action(DragAction.Cancel),
                             first = true,
                             last = true,
@@ -190,12 +192,12 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, pi
 
 /** ツールバーの 1 つ。ふだんは印だけ、乗ったら横へ伸びて名前と丸い形・強い色。 */
 @Composable
-private fun ToolbarSlot(action: DragAction, pinned: Boolean, active: Boolean, first: Boolean, last: Boolean, solo: Boolean, modifier: Modifier) {
+private fun ToolbarSlot(action: DragAction, pinned: Boolean, hidden: Boolean, active: Boolean, first: Boolean, last: Boolean, solo: Boolean, modifier: Modifier) {
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
     val (icon, label) = when (action) {
         DragAction.Pin -> if (pinned) R.drawable.ic_huge_pin_off to R.string.menu_unpin else R.drawable.ic_huge_pin to R.string.menu_pin
-        DragAction.Hide -> R.drawable.ic_huge_view_off to R.string.menu_hide
+        DragAction.Hide -> if (hidden) R.drawable.ic_huge_view to R.string.unhide else R.drawable.ic_huge_view_off to R.string.menu_hide
         DragAction.AppSettings -> R.drawable.ic_huge_settings to R.string.menu_app_settings
         DragAction.Uninstall -> R.drawable.ic_huge_delete to R.string.menu_uninstall
         DragAction.Remove -> R.drawable.ic_huge_close to R.string.menu_remove
