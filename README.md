@@ -4,11 +4,7 @@ English | [日本語](README.ja.md)
 
 KobitoLauncher is a home screen app inspired by Pixel Launcher, designed for elegance with Material 3 Expressive and rich use of translucency. It also supports notification dots, gestures, hidden apps and backup.
 
-<p>
-  <img src="docs/media/home.jpg" width="220" alt="Home screen with folders, a dock and the search bar">
-  <img src="docs/media/home-theme-warm.jpg" width="220" alt="The same home screen with another wallpaper and theme colors">
-  <img src="docs/media/settings.jpg" width="220" alt="Launcher settings">
-</p>
+https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
 ## Requirements
 
