@@ -16,6 +16,7 @@
     <string name="page_indicator_cd">ページ %1$d / %2$d</string>
     <string name="folder_rename">名前を変更</string>
     <string name="folder_rename_done">決定</string>
+    <string name="folder_no_space">スペースがありません</string>
     <string name="folder_size">サイズ</string>
     <string name="folder_size_small">小</string>
     <string name="folder_size_large">大</string>

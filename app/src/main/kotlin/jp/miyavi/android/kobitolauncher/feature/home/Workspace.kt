@@ -9,6 +9,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
+import jp.miyavi.android.kobitolauncher.core.model.FolderItem
+import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -184,15 +189,88 @@ fun HomeGrid(
                 LaunchedEffect(target) {
                     if (removed) position.snapTo(target) else position.animateTo(target, motion.defaultSpatialSpec())
                 }
+                // フォルダの小・大の切り替えは、元の矩形から新しい矩形へばねで広がる・縮む（急に変わっていた。マスター指摘 2026-12-22）。
+                // 置き場所は新しい大きさで決め、見た目だけを描く所で縮めて元の矩形に合わせる（毎フレーム並べ直さない）
+                val boxSize = androidx.compose.ui.geometry.Size(cellWpx * item.span.w, cellHpx * item.span.h)
+                val drawnSize = remember { Animatable(boxSize, androidx.compose.ui.geometry.Size.VectorConverter) }
+                LaunchedEffect(boxSize) {
+                    // ウィジェットは縮むときは枠がもう小さいので、すぐ合わせる
+                    val growing = boxSize.width > drawnSize.value.width || boxSize.height > drawnSize.value.height
+                    if (removed || !(item is FolderItem || item is WidgetItem && growing)) drawnSize.snapTo(boxSize)
+                    else drawnSize.animateTo(boxSize, motion.defaultSpatialSpec())
+                }
+                // フォルダの大・小の入れ替わりは、前の姿が同じ矩形のまま薄れ、新しい姿が濃くなる（1 つのフォルダが形を変えて見える）
+                val last = remember { arrayOfNulls<FolderItem>(1) }
+                val swap = remember((item as? FolderItem)?.large) {
+                    last[0]?.takeIf { !removed && item is FolderItem && it.large != item.large }?.let { FolderSwap(it) }
+                }
+                SideEffect { last[0] = item as? FolderItem }
+                LaunchedEffect(swap) {
+                    swap?.fade?.animateTo(1f, motion.defaultEffectsSpec())
+                    swap?.done = true
+                }
                 Box(
                     Modifier
                         .offset { position.value }
-                        .size(cellW * item.span.w, cellH * item.span.h),
-                    contentAlignment = Alignment.Center,
-                ) { content(item, cellW, cellH) }
+                        .size(cellW * item.span.w, cellH * item.span.h)
+                        .graphicsLayer {
+                            // 大きくしたウィジェットは、新しい大きさで描いて、前の大きさから切り抜きを広げる（引き伸ばすと文字が歪む）
+                            val d = drawnSize.value
+                            if (item is WidgetItem && (d.width < size.width || d.height < size.height)) {
+                                clip = true
+                                shape = RevealShape(d)
+                            }
+                        },
+                ) {
+                    if (swap != null && !swap.done) {
+                        val before = swap.before
+                        val beforeSize = androidx.compose.ui.geometry.Size(cellWpx * before.span.w, cellHpx * before.span.h)
+                        Box(
+                            Modifier
+                                // 小にするときは箱より大きい。縮めずに左上から置く
+                                .wrapContentSize(Alignment.TopStart, unbounded = true)
+                                .size(cellW * before.span.w, cellH * before.span.h)
+                                .graphicsLayer {
+                                    stretchTo(drawnSize.value, beforeSize)
+                                    alpha = 1f - swap.fade.value.coerceIn(0f, 1f)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { content(before, cellW, cellH) }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (item is FolderItem) stretchTo(drawnSize.value, boxSize)
+                                alpha = swap?.fade?.value?.coerceIn(0f, 1f) ?: 1f
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) { content(item, cellW, cellH) }
+                }
             }
         }
     }
+}
+
+/** フォルダの大・小の入れ替わり（[before] は前の姿、[fade] は 0 → 1）。 */
+@Stable
+private class FolderSwap(val before: FolderItem) {
+    val fade = Animatable(0f)
+    var done by mutableStateOf(false)
+}
+
+/** 左上を起点に、大きさ [from] の中身を [to] の大きさに見せる。 */
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.stretchTo(to: androidx.compose.ui.geometry.Size, from: androidx.compose.ui.geometry.Size) {
+    if (to == from || from.width <= 0f || from.height <= 0f) return
+    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+    scaleX = to.width / from.width
+    scaleY = to.height / from.height
+}
+
+/** 左上から [shown] の大きさまでを見せる切り抜き。 */
+private class RevealShape(private val shown: androidx.compose.ui.geometry.Size) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density) =
+        androidx.compose.ui.graphics.Outline.Rectangle(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, shown))
 }
 
 /** ページの点。今のページは横に長い形で示す（色だけに頼らない。AGENTS.md 2.2）。 */

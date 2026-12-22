@@ -55,7 +55,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import jp.miyavi.android.kobitolauncher.R
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberBoundsRef
+import jp.miyavi.android.kobitolauncher.core.designsystem.trackBounds
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.ReportWindowDepth
@@ -156,32 +161,79 @@ fun FolderSheet(
             // 文字と点の明暗は、面の後ろに実際に見える色で決める（ライトで暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）
             val panelSpec = commonSpec(CommonOpacity.folder)
             val band = rememberGlassBand()
+            // 並べ替えのドラッグに格子を伝える。格子の場所はどのページも同じで、何番目からかは
+            // 行き先のページでその場で読む（ページ送りの途中で離しても、送った先で置く）
+            val gridRef = rememberBoundsRef()
+            fun reportGrid() {
+                val b = gridRef.value
+                if (b.isEmpty) return
+                onGeometry(
+                    FolderGeometry(
+                        folderId = folder.id,
+                        grid = b,
+                        cols = cols,
+                        cell = Size(b.width / cols, with(density) { cellH.toPx() }),
+                        count = folder.contents.size,
+                        startOf = { pager.targetPage * FOLDER_PAGE_SIZE },
+                        flip = { dir ->
+                            val next = pager.targetPage + dir
+                            (next in 0 until pager.pageCount).also { ok ->
+                                if (ok) scope.launch { pager.animateScrollToPage(next) }
+                            }
+                        },
+                    ),
+                )
+            }
             // 面の厚み（影）は開ききってから付ける。大きさが毎フレーム変わる間は影の絵を毎フレーム焼き直して重くなる
             val settled by remember { derivedStateOf { progress.value >= 0.999f } }
             // 影は開ききってから、ふわっと出す（急に出ると下側がちらついて見えた。マスター指摘 2026-12-21）
             val liftFade = remember(folder.id) { Animatable(0f) }
             val liftSpec = motion.defaultEffectsSpec<Float>()
             LaunchedEffect(settled) { if (settled) liftFade.animateTo(1f, liftSpec) else liftFade.snapTo(0f) }
-            // フォルダの位置（origin）から、画面の中央の大きさ（full）へ。面と表紙で同じ形の移り変わりを使う
-            val morph = Modifier.layout { measurable, _ ->
-                val p = progress.value
+            LaunchedEffect(settled, open, folder.contents.size, cols) { if (settled && open) reportGrid() }
+            // フォルダの位置（origin）から、画面の中央の大きさ（full）へ。面・中身・表紙が同じ矩形を使う
+            fun rectAt(p: Float): Rect {
                 val w = lerp(origin.width.coerceAtLeast(1f), fullW, p)
                 val h = lerp(origin.height.coerceAtLeast(1f), fullH, p)
                 val x = lerp(origin.left, (screenW - fullW) / 2f, p)
                 val y = lerp(origin.top, (screenH - fullH) / 2f, p)
-                val placeable = measurable.measure(Constraints.fixed(w.roundToInt(), h.roundToInt()))
-                layout(placeable.width, placeable.height) {
-                    placeable.place((x - (screenW - placeable.width) / 2f).roundToInt(), (y - (screenH - placeable.height) / 2f).roundToInt())
-                }
+                return Rect(Offset(x, y), Size(w, h))
             }
-            Column(
+            // 面: 中身を持たない 1 枚だけが大きさを変える
+            Box(
                 Modifier
-                    .then(morph)
+                    .align(Alignment.TopStart)
+                    .layout { measurable, constraints ->
+                        val r = rectAt(progress.value)
+                        val placeable = measurable.measure(Constraints.fixed(r.width.roundToInt(), r.height.roundToInt()))
+                        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(r.left.roundToInt(), r.top.roundToInt()) }
+                    }
                     // 開いた面は、表紙が広がるのに合わせて濃くなる（閉じる終わりは表紙だけが残り、元のフォルダとぴったり重なる）
                     .graphicsLayer { alpha = (progress.value / FOLDER_PANEL_FADE).coerceIn(0f, 1f) }
                     // 厚みは開ききってから描く。部品の並びは変えない（変えると透過効果が作り直され、開ききった瞬間に背景がちらついた）
                     .glassSurface(panelSpec, shape, depthWhen = { settled }, liftAlpha = { liftFade.value })
-                    .glassBand(band)
+                    .glassBand(band),
+            )
+            // 中身: 開いたときの大きさで 1 回だけ並べ、描く所で面の幅に合わせて縮め、面の外を切り抜く。大きさを毎フレーム変えて
+            // 並べ直していたので、開閉の間ずっと格子と文字を測り直していた（アプリ設定のシートと同じ直し方。レビュー 2026-12-22）
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .requiredSize(panelW, panelH)
+                    .graphicsLayer {
+                        val r = rectAt(progress.value)
+                        val k = r.width / fullW
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = k
+                        scaleY = k
+                        translationX = r.left
+                        translationY = r.top
+                        alpha = (progress.value / FOLDER_PANEL_FADE).coerceIn(0f, 1f)
+                    }
+                    .drawWithContent {
+                        val r = rectAt(progress.value)
+                        clipRect(bottom = r.height / (r.width / fullW)) { this@drawWithContent.drawContent() }
+                    }
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
                 GlassInk(panelSpec, band) {
@@ -210,27 +262,8 @@ fun FolderSheet(
                                 .fillMaxWidth()
                                 .height(cellH * rows.coerceAtLeast(1))
                                 .onGloballyPositioned {
-                                    // 並べ替えのドラッグに格子を伝える。格子の場所はどのページも同じで、何番目からかは
-                                    // 行き先のページでその場で読む（ページ送りの途中で離しても、送った先で置く）
-                                    val b = it.boundsInRoot()
-                                    if (open && progress.value > 0.99f) {
-                                        onGeometry(
-                                            FolderGeometry(
-                                                folderId = folder.id,
-                                                grid = b,
-                                                cols = cols,
-                                                cell = Size(b.width / cols, with(density) { cellH.toPx() }),
-                                                count = folder.contents.size,
-                                                startOf = { pager.targetPage * FOLDER_PAGE_SIZE },
-                                                flip = { dir ->
-                                                    val next = pager.targetPage + dir
-                                                    (next in 0 until pager.pageCount).also { ok ->
-                                                        if (ok) scope.launch { pager.animateScrollToPage(next) }
-                                                    }
-                                                },
-                                            ),
-                                        )
-                                    }
+                                    gridRef.coordinates = it
+                                    if (open && progress.value > 0.99f) reportGrid()
                                 },
                             verticalAlignment = Alignment.Top,
                             key = { it },
@@ -263,21 +296,20 @@ fun FolderSheet(
             // 見えている間だけ置く（開ききった面の上で指を取らない。切り替わるときだけ組み直す）
             val showCover by remember { derivedStateOf { progress.value < FOLDER_COVER_FADE } }
             if (showCover) Box(
-                morph.graphicsLayer { alpha = (1f - progress.value / FOLDER_COVER_FADE).coerceIn(0f, 1f) },
-                contentAlignment = Alignment.Center,
+                Modifier
+                    .align(Alignment.TopStart)
+                    .requiredSize(coverW, coverH)
+                    .graphicsLayer {
+                        val p = progress.value
+                        val r = rectAt(p)
+                        val k = minOf(r.width / origin.width.coerceAtLeast(1f), r.height / origin.height.coerceAtLeast(1f))
+                        scaleX = k
+                        scaleY = k
+                        translationX = r.center.x - size.width / 2f
+                        translationY = r.center.y - size.height / 2f
+                        alpha = (1f - p / FOLDER_COVER_FADE).coerceIn(0f, 1f)
+                    },
             ) {
-                Box(
-                    Modifier
-                        .requiredSize(coverW, coverH)
-                        .graphicsLayer {
-                            val p = progress.value
-                            val w = lerp(origin.width.coerceAtLeast(1f), fullW, p)
-                            val h = lerp(origin.height.coerceAtLeast(1f), fullH, p)
-                            val k = minOf(w / origin.width.coerceAtLeast(1f), h / origin.height.coerceAtLeast(1f))
-                            scaleX = k
-                            scaleY = k
-                        },
-                ) {
                     if (folder.large) {
                         LargeFolder(
                             folder = folder, state = state, spec = spec, inset = PaddingValues(0.dp),
@@ -287,7 +319,6 @@ fun FolderSheet(
                     } else {
                         FolderCover(folder, state, spec, coverW)
                     }
-                }
             }
         }
     }
@@ -304,7 +335,7 @@ private fun FolderTile(
     onLaunch: (LeafItem, Rect) -> Unit,
     onLongPress: (LeafItem, Rect, Offset) -> Unit,
 ) {
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val bounds = rememberBoundsRef()
     var pressed by remember { mutableStateOf(false) }
     val (image, label, badge, disabled) = jp.miyavi.android.kobitolauncher.feature.home.rememberLeafVisual(leaf, state, spec)
     ItemTile(
@@ -324,12 +355,12 @@ private fun FolderTile(
         modifier = Modifier
             .size(width = iconSize + 32.dp, height = cellH)
             .graphicsLayer { alpha = if (hidden) 0f else 1f }
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .trackBounds(bounds)
             .pointerInput(leaf.id) {
                 detectTapGestures(
                     onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { onLaunch(leaf, bounds) },
-                    onLongPress = { p -> pressed = false; onLongPress(leaf, bounds, bounds.topLeft + p) },
+                    onTap = { onLaunch(leaf, bounds.value) },
+                    onLongPress = { p -> pressed = false; bounds.value.let { b -> onLongPress(leaf, b, b.topLeft + p) } },
                 )
             },
     )

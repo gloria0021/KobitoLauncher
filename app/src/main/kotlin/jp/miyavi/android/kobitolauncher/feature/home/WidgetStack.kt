@@ -274,10 +274,14 @@ fun WidgetStack(
                     .glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), faceShape, depth = false),
             )
         }
-        // スタックの数が変わったら、中のウィジェットを部品ごと作り直す。外した後に残ったウィジェットの透過効果が、隠していた間の位置の
+        // スタックの数が減ったら、中のウィジェットを部品ごと作り直す（重ねて増えたときは作り直さない。落とした瞬間に
+        // ウィジェットを組み立て直すと、吸い込まれる動きが引っかかる）。外した後に残ったウィジェットの透過効果が、隠していた間の位置の
         // ずれを持ち越して 1 段上を映し、画面の上の外（壁紙の無い所）を映して白くなっていた。面だけを作り直しても直らず、新しい部品で
         // 作られた側は正しかった（時計を前にしたまま外すと残った天気が白くなった。マスター指摘・実機で確認 2026-12-22）
-        key(n) {
+        val rebuilt = remember(item.id) { intArrayOf(n, 0) }
+        if (n < rebuilt[0]) rebuilt[1]++
+        rebuilt[0] = n
+        key(rebuilt[1]) {
         members.forEachIndexed { i, m ->
             key(m.id) {
                 val visible by remember(i, n, pos) {

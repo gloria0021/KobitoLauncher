@@ -112,6 +112,11 @@
             android:exported="false"
             android:label="@string/badge_listener_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <!-- 進行中の通知（音楽・ダウンロード・道案内など）は件数に数えない（BadgeCounter）ので、OS に届けさせない。
+                 秒ごとに更新される通知のたびに起こされていた（レビュー 2026-12-22） -->
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="ongoing" />
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>

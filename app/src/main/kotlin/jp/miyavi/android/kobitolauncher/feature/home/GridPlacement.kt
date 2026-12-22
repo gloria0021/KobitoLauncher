@@ -282,19 +282,24 @@ object FolderRules {
         val items = if (!large) {
             page.items.map { if (it.id == folderId) resized else it }
         } else {
-            val span = FolderItem.LARGE_SPAN
-            if (cols < span.w || rows < span.h) return null
-            val cell = Cell(folder.cell.x.coerceAtMost(cols - span.w), folder.cell.y.coerceAtMost(rows - span.h))
-            val displaced = GridPlacement.makeRoom(page.items, folderId, cell, span, cols, rows, origin = null) ?: return null
-            page.items.map { o ->
-                when {
-                    o.id == folderId -> resized.moved(cell)
-                    else -> displaced[o.id]?.let { o.moved(it) } ?: o
-                }
-            }
+            // フォルダのセルを含む 2×2 のうち、空いている所へ広げる（右下 → 左下 → 右上 → 左上の順）。ほかの要素は押し出さない
+            // （左上を起点に広げて、隣のフォルダが押し出されて動いていた。マスター指摘 2026-12-22）。どこも空いていなければ null
+            val cell = largeCell(page.items, folder, cols, rows) ?: return null
+            page.items.map { if (it.id == folderId) resized.moved(cell) else it }
         }
         return layout.copy(pages = layout.pages.mapIndexed { i, p -> if (i == pageIndex) p.copy(items = items) else p })
     }
+
+    /** [folder] を大にするときの左上のセル。フォルダのセルを含む 2×2 で、ほかの要素と重ならない最初の所。無ければ null。 */
+    fun largeCell(items: List<HomeItem>, folder: FolderItem, cols: Int, rows: Int): Cell? {
+        val span = FolderItem.LARGE_SPAN
+        return LARGE_GROW_ORDER.asSequence()
+            .map { (dx, dy) -> Cell(folder.cell.x - dx, folder.cell.y - dy) }
+            .firstOrNull { GridPlacement.canPlace(items, it, span, cols, rows, ignoreId = folder.id) }
+    }
+
+    /** 大にするとき、フォルダのセルから見た 2×2 の左上のずれ（右下へ広がる → 左下 → 右上 → 左上）。 */
+    private val LARGE_GROW_ORDER = listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1)
 
     fun reorder(folder: FolderItem, from: Int, to: Int): FolderItem {
         if (from !in folder.contents.indices || to !in folder.contents.indices) return folder

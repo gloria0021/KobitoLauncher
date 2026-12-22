@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import jp.miyavi.android.kobitolauncher.R
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberBoundsRef
+import jp.miyavi.android.kobitolauncher.core.designsystem.trackBounds
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -332,7 +334,7 @@ fun LargeFolder(
     val colors = folderColors()
     val motion = MaterialTheme.motionScheme
     val scale by animateFloatAsState(if (mergeTarget) LARGE_FOLDER_TARGET_SCALE else 1f, motion.fastSpatialSpec(), label = "largeFolderScale")
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val bounds = rememberBoundsRef()
     val name = folder.name.ifEmpty { stringResource(R.string.folder_unnamed) }
     val nameStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
     val back = remember { FolderBackShape(FolderDimens.shoulderWidth, FolderDimens.rampWidth, FolderDimens.stepHeight, FolderDimens.corner) }
@@ -344,12 +346,12 @@ fun LargeFolder(
             .fillMaxSize()
             .padding(inset)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .trackBounds(bounds)
             .semantics { contentDescription = description }
             .pointerInput(folder.id) {
                 detectTapGestures(
-                    onTap = { onOpen(bounds) },
-                    onLongPress = { p -> onLongPress(bounds, bounds.topLeft + p) },
+                    onTap = { onOpen(bounds.value) },
+                    onLongPress = { p -> bounds.value.let { b -> onLongPress(b, b.topLeft + p) } },
                 )
             },
     ) {
@@ -444,7 +446,7 @@ private fun LargeFolderIcon(
     onLaunch: (LeafItem, Rect) -> Unit,
     onLongPress: (Rect, Offset) -> Unit,
 ) {
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val bounds = rememberBoundsRef()
     var pressed by remember { mutableStateOf(false) }
     val (image, label, badge, disabled) = rememberLeafVisual(leaf, state, spec)
     ItemTile(
@@ -461,12 +463,12 @@ private fun LargeFolderIcon(
         pressed = pressed,
         plate = if (spec.glass) IconPlate.Frosted else IconPlate.None,
         modifier = Modifier
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .trackBounds(bounds)
             .pointerInput(leaf.id) {
                 detectTapGestures(
                     onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { onLaunch(leaf, bounds) },
-                    onLongPress = { p -> pressed = false; onLongPress(bounds, bounds.topLeft + p) },
+                    onTap = { onLaunch(leaf, bounds.value) },
+                    onLongPress = { p -> pressed = false; bounds.value.let { b -> onLongPress(b, b.topLeft + p) } },
                 )
             },
     )

@@ -4,17 +4,29 @@ import android.content.Intent
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 
-const val LAUNCHER = "jp.miyavi.android.kobitolauncher"
-const val TARGET_PACKAGE = "$LAUNCHER.measure"
+/** コードの名前空間（クラス名に使う）。操作の対象にはしない。 */
+private const val NAMESPACE = "jp.miyavi.android.kobitolauncher"
+/** 操作・計測・プロファイルの生成の対象。普段のランチャーは決して対象にしない。 */
+const val TARGET_PACKAGE = "$NAMESPACE.measure"
+
+/**
+ * 対象が計測版でなければ止める。古い計測アプリが端末に残っていて、普段のランチャーを強制終了・操作したことがある（2026-12-22）。
+ */
+fun MacrobenchmarkScope.requireMeasureTarget() =
+    check(packageName == TARGET_PACKAGE && packageName.endsWith(".measure")) { "普段のランチャーは操作しない: $packageName" }
 
 /** ホームを前に出す（既定のホームでなくても直接開く）。 */
-fun MacrobenchmarkScope.openHome(pkg: String = TARGET_PACKAGE) {
+fun MacrobenchmarkScope.openHome() {
+    requireMeasureTarget()
+    val pkg = TARGET_PACKAGE
     startActivityAndWait(
         Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_HOME)
-            .setClassName(pkg, "$LAUNCHER.LauncherActivity")
+            .setClassName(pkg, "$NAMESPACE.LauncherActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
     check(device.wait(Until.hasObject(androidx.test.uiautomator.By.pkg(pkg)), 3_000))
@@ -46,6 +58,53 @@ fun MacrobenchmarkScope.openAndScrollDrawer() {
         it.fling(Direction.UP)
         device.waitForIdle()
     }
+    device.pressBack()
+    device.waitForIdle()
+}
+
+/** 計測用の配置・設定・壁紙を入れる（初回だけ配置が入る）。 */
+fun MacrobenchmarkScope.seedHome() {
+    device.executeShellCommand("am start -W -n $TARGET_PACKAGE/$NAMESPACE.BenchmarkSetupActivity")
+    device.waitForIdle()
+}
+
+fun MacrobenchmarkScope.target(tag: String): UiObject2 =
+    requireNotNull(device.wait(Until.findObject(By.pkg(TARGET_PACKAGE).res(tag)), 3_000)) { "計測ページに $tag がありません" }
+
+/** フォルダを開いて閉じる。 */
+fun MacrobenchmarkScope.openAndCloseFolder() {
+    val small = device.findObject(By.pkg(TARGET_PACKAGE).res("folder"))
+    if (small != null) small.click() else {
+        val box = target("largeFolder").visibleBounds
+        device.click(box.centerX(), box.top + box.height() / 6)
+    }
+    check(device.wait(Until.hasObject(By.pkg(TARGET_PACKAGE).clazz("android.widget.EditText")), 3_000))
+    device.waitForIdle()
+    device.pressBack()
+    device.waitForIdle()
+}
+
+/** 同じセル内で持ち上げて戻す。隣の項目・削除ボタンへ移動させない。 */
+fun MacrobenchmarkScope.dragInPlace(tag: String) {
+    val b = target(tag).visibleBounds
+    val x = b.centerX()
+    val y = b.centerY()
+    check(device.drag(x, y, x + b.width() / 5, y, 30))
+    device.waitForIdle()
+    // 元の場所へ吸い込まれるのを待ってから確かめる
+    val until = android.os.SystemClock.uptimeMillis() + 3_000
+    fun back() = device.findObjects(By.pkg(TARGET_PACKAGE).res(tag)).any { o -> runCatching { o.visibleBounds.contains(x, y) }.getOrDefault(false) }
+    while (!back() && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(100)
+    check(back()) { "$tag が元の場所に戻っていません" }
+}
+
+/** アプリの長押しのメニューからアプリ設定を開いて閉じる。 */
+fun MacrobenchmarkScope.openAppSettings() {
+    target("app").longClick()
+    val settings = By.pkg(TARGET_PACKAGE).text(Pattern.compile("アプリ設定|App settings"))
+    requireNotNull(device.wait(Until.findObject(settings), 3_000)).click()
+    check(device.wait(Until.hasObject(By.pkg(TARGET_PACKAGE).text(Pattern.compile("スワイプ.*|Swipe up to open"))), 3_000))
+    device.waitForIdle()
     device.pressBack()
     device.waitForIdle()
 }

@@ -115,10 +115,20 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
-// 普段使いのホームと保存領域を共有しない実機計測用。通常のリリースとプロファイル生成には影響させない。
-androidComponents.onVariants(androidComponents.selector().withBuildType("benchmarkRelease")) {
-    it.applicationId.set("jp.miyavi.android.kobitolauncher.measure")
+// 普段使いのホームと保存領域を共有しない実機計測用。プロファイルの生成（nonMinifiedRelease）も同じパッケージで行う
+// （普段のランチャーを対象にすると、生成の終わりのアンインストールでホームの配置が消える）。通常のリリースには影響させない。
+val measureBuildTypes = listOf("benchmarkRelease", "nonMinifiedRelease")
+measureBuildTypes.forEach { type ->
+    androidComponents.onVariants(androidComponents.selector().withBuildType(type)) {
+        it.applicationId.set("jp.miyavi.android.kobitolauncher.measure")
+    }
 }
-androidComponents.finalizeDsl {
-    it.sourceSets.getByName("benchmarkRelease").manifest.srcFile("src/benchmarkRelease/AndroidManifest.xml")
+androidComponents.finalizeDsl { dsl ->
+    measureBuildTypes.forEach { type ->
+        dsl.sourceSets.getByName(type).apply {
+            manifest.srcFile("src/benchmarkRelease/AndroidManifest.xml")
+            kotlin.directories.add("src/benchmarkRelease/kotlin")
+            res.directories.add("src/benchmarkRelease/res")
+        }
+    }
 }

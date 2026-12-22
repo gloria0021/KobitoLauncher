@@ -101,6 +101,12 @@ data class FolderGeometry(
     /** 隣のページへ送る（-1 / 1）。送れたら true。 */
     val flip: (Int) -> Boolean = { false },
 ) {
+    /** 全体で [index] 番目の要素の場所（今のページの中）。 */
+    fun slot(index: Int): Rect {
+        val i = (index - startOf()).coerceAtLeast(0)
+        return Rect(Offset(grid.left + i % cols * cell.width, grid.top + i / cols * cell.height), cell)
+    }
+
     fun indexAt(point: Offset): Int {
         val x = floor((point.x - grid.left) / cell.width).toInt().coerceIn(0, cols - 1)
         val y = floor((point.y - grid.top) / cell.height).toInt().coerceAtLeast(0)
@@ -528,14 +534,13 @@ class DragController(
             // 大のフォルダの中で並べ替えた: その区画へ吸い込まれる
             accepted && goal is DropTarget.FolderSlot && geometry.folder == null ->
                 (origin as? DragOrigin.Folder)?.let { largeFolderSlot(it.folderId, lastPointer) }?.first?.let { slotTopLeft(it) }
-            accepted && goal is DropTarget.FolderSlot -> null
+            // 開いたフォルダの中で並べ替えた: その場所へ吸い込まれる
+            accepted && goal is DropTarget.FolderSlot -> geometry.folder?.slot(goal.index)?.let { slotTopLeft(it) }
             // ピン留めの並び替え: 置いた位置へ吸い込まれる
             accepted && goal is DropTarget.PinSlot -> geometry.pins?.slot(goal.index)?.let { slotTopLeft(it) }
-            // × へ落として外した: 置き場の真ん中へ吸い込まれて消える
-            accepted && goal == DropTarget.Action(DragAction.Remove) -> geometry.actionTargets[DragAction.Remove]?.let { slotTopLeft(it) }
-            // キャンセルへ落とした: そのピルへ吸い込まれて消える（何も変わらない）
-            accepted && goal == DropTarget.Action(DragAction.Cancel) -> geometry.actionTargets[DragAction.Cancel]?.let { slotTopLeft(it) }
-            accepted && goal is DropTarget.Action -> null
+            // 上端の置き場へ落とした: どの置き場でも、その真ん中へ吸い込まれて消える（× とキャンセルだけで、ピン留め・非表示などは
+            // その場で消えていた。レビュー 2026-12-22）
+            accepted && goal is DropTarget.Action -> geometry.actionTargets[goal.action]?.let { slotTopLeft(it) }
             from is DragOrigin.Page && from.page == pager.currentPage -> geometry.cellTopLeft(from.cell)
             from is DragOrigin.Dock -> slotTopLeft(geometry.dockSlotRect(from.index))
             else -> null
@@ -544,12 +549,16 @@ class DragController(
         settling = true
         scope.launch {
             if (dest != null && !animationsRemoved()) {
-                val shrink = accepted && (goal is DropTarget.Merge || goal == DropTarget.Action(DragAction.Remove) || goal == DropTarget.Action(DragAction.Cancel))
+                val shrink = accepted && (goal is DropTarget.Merge || goal is DropTarget.Action)
                 // フォルダへ入れた: フォルダの中にはもう入れたアプリの絵が出ているので、吸い込まれながら薄れて消える
                 if (accepted && goal is DropTarget.Merge) launch { alpha.animateTo(0f, fadeOut()) }
                 launch { scale.animateTo(if (shrink) (if (goal is DropTarget.Merge) 0.4f else 0f) else 1f, fastScale()) }
                 offset.snapTo(lastPointer - grab)
                 offset.animateTo(dest, spatial())
+            } else if (!animationsRemoved()) {
+                // 戻る場所が見えていない（一覧・フォルダ・別のページから持ち出して置けなかった）: その場で縮みながら薄れる
+                launch { scale.animateTo(REJECT_SHRINK, fastScale()) }
+                alpha.animateTo(0f, fadeOut())
             }
             clear()
         }
@@ -615,6 +624,8 @@ class DragController(
         const val MERGE_ZONE = 0.4f
         /** スタックの台になる範囲（相手の各辺からこの割合を除いた真ん中）。 */
         const val STACK_EDGE = 0.25f
+        /** 戻る場所が無いとき、薄れながら縮む大きさ。 */
+        const val REJECT_SHRINK = 0.6f
         /** 指が止まってから、ほかのアイコンをずらすまでの時間。 */
         const val REORDER_DELAY_MS = 150L
         /** 端でページを送る幅（格子の幅に対する割合）。 */

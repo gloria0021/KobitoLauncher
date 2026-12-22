@@ -377,14 +377,15 @@ private fun androidx.compose.ui.draw.CacheDrawScope.bakedShadow(
     }
 }
 
-/** 面の厚みの影（下へずらした柔らかい影）。検索欄の入力中の光と入れ替えるときにも使う。 */
-fun glassLiftShadow(scrim: Color, dark: Boolean): androidx.compose.ui.graphics.shadow.Shadow =
-    androidx.compose.ui.graphics.shadow.Shadow(
-        radius = GLASS_SHADOW_RADIUS,
-        color = scrim,
-        offset = androidx.compose.ui.unit.DpOffset(0.dp, GLASS_SHADOW_Y),
-        alpha = if (dark) GLASS_SHADOW_ALPHA_DARK else GLASS_SHADOW_ALPHA_LIGHT,
-    )
+/**
+ * 面の厚みの影だけを敷く（検索欄。入力中の光と入れ替えるので、濃さ [fade] は描く所で読む）。大きさが変わったときに 1 回だけ焼く。
+ * DropShadowPainter に任せていたときは、アプリ一覧を開くたびに影の絵を焼き直して引っかかった（実機の計測 2026-12-22）。
+ */
+@Composable
+fun Modifier.glassLiftOnly(shape: androidx.compose.ui.graphics.Shape, fade: () -> Float): Modifier {
+    val colors = MaterialTheme.colorScheme
+    return glassLift(shape, colors.scrim, colors.surface.luminance() < 0.5f, { true }, fade)
+}
 
 /**
  * 形の外にだけ描く影・光（面の下に敷くと、薄い面の真ん中が透けて汚れて見える）。[shadows] は重ねる順に、

@@ -114,25 +114,40 @@ class GridPlacementTest {
         assertNull(GridPlacement.makeRoom(listOf(a, b) + fill, 1, Cell(2, 0), Span(2, 2), 4, 6, origin = Cell(0, 0)))
     }
 
-    @Test fun folderGrowsAndPushesNeighbours() {
-        // (0,0) の小さいフォルダを大きく: (1,0) と (0,1) のアイコンはどき、フォルダは 2×2 になる
-        val folder = jp.miyavi.android.kobitolauncher.core.model.FolderItem(1, "f", listOf(app(10, 0, 0), app(11, 0, 0)), Cell(0, 0))
-        val layout = HomeLayout(pages = listOf(Page(1, listOf(folder, app(2, 1, 0), app(3, 0, 1)))))
+    @Test fun folderGrowsIntoFreeSpaceWithoutPushing() {
+        // (1,1) の小さいフォルダ。右 (2,1) が埋まっていれば、押し出さずに、フォルダのセルを含む空いた 2×2 へ広がる
+        val folder = jp.miyavi.android.kobitolauncher.core.model.FolderItem(1, "f", listOf(app(10, 0, 0), app(11, 0, 0)), Cell(1, 1))
+        val layout = HomeLayout(pages = listOf(Page(1, listOf(folder, app(2, 2, 1)))))
         val next = FolderRules.resize(layout, 1, large = true, cols = 4, rows = 6)!!
         val items = next.pages[0].items
         val f = items.single { it.id == 1L }
         assertEquals(Span(2, 2), f.span)
-        val cells = items.filter { it.id != 1L }.map { it.cell }
-        assertTrue(cells.none { it.x < 2 && it.y < 2 })
-        // 小に戻すと 1×1、位置はそのまま
+        // 右下へは (2,1) が塞ぐので、左下へ広がる（左上が (0,1)）
+        assertEquals(Cell(0, 1), f.cell)
+        // ほかの要素は動かない
+        assertEquals(Cell(2, 1), items.single { it.id == 2L }.cell)
+        // 小に戻すと 1×1、位置は 2×2 の左上
         val back = FolderRules.resize(next, 1, large = false, cols = 4, rows = 6)!!
         assertEquals(Span(), back.pages[0].items.single { it.id == 1L }.span)
+    }
+
+    @Test fun folderGrowsRightDownWhenFree() {
+        val folder = jp.miyavi.android.kobitolauncher.core.model.FolderItem(1, "f", listOf(app(10, 0, 0), app(11, 0, 0)), Cell(1, 1))
+        val next = FolderRules.resize(HomeLayout(pages = listOf(Page(1, listOf(folder)))), 1, true, 4, 6)!!
+        assertEquals(Cell(1, 1), next.pages[0].items.single().cell)
     }
 
     @Test fun folderAtEdgeGrowsInward() {
         val folder = jp.miyavi.android.kobitolauncher.core.model.FolderItem(1, "f", listOf(app(10, 0, 0), app(11, 0, 0)), Cell(3, 5))
         val next = FolderRules.resize(HomeLayout(pages = listOf(Page(1, listOf(folder)))), 1, true, 4, 6)!!
         assertEquals(Cell(2, 4), next.pages[0].items.single().cell)
+    }
+
+    @Test fun folderDoesNotGrowWhenEverySideIsTaken() {
+        // (1,1) の周りの 8 マスが埋まっていれば、押し出さずに null（「スペースがありません」）
+        val folder = jp.miyavi.android.kobitolauncher.core.model.FolderItem(1, "f", listOf(app(10, 0, 0), app(11, 0, 0)), Cell(1, 1))
+        val around = listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1, 2 to 1, 0 to 2, 1 to 2, 2 to 2).mapIndexed { i, (x, y) -> app((100 + i).toLong(), x, y) }
+        assertNull(FolderRules.resize(HomeLayout(pages = listOf(Page(1, listOf(folder) + around))), 1, true, 4, 6))
     }
 
     @Test fun folderCannotGrowOnFullPage() {

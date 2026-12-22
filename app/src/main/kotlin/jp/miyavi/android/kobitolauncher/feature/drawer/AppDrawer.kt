@@ -1,8 +1,7 @@
 package jp.miyavi.android.kobitolauncher.feature.drawer
 
 import jp.miyavi.android.kobitolauncher.core.designsystem.LabelShadow
-import androidx.compose.ui.graphics.luminance
-import jp.miyavi.android.kobitolauncher.core.designsystem.glassLiftShadow
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassLiftOnly
 import jp.miyavi.android.kobitolauncher.core.designsystem.outerShadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
@@ -13,6 +12,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import jp.miyavi.android.kobitolauncher.core.designsystem.effectiveColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
@@ -115,7 +115,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
+import kotlinx.coroutines.flow.drop
 import jp.miyavi.android.kobitolauncher.R
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberBoundsRef
+import jp.miyavi.android.kobitolauncher.core.designsystem.trackBounds
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
 import jp.miyavi.android.kobitolauncher.core.designsystem.DRAWER_LABEL_SHADOW_BELOW
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
@@ -237,6 +240,8 @@ fun AppDrawerSheet(
     liftedKey: String? = null,
     /** ピン留めを並び替えている間の置き先（持ち上げたアプリと段の中の位置）。ほかのピン留めが場所を空ける。 */
     pinMove: Pair<String, Int>? = null,
+    /** 見えている（開いている・開きかけ）か。閉じている間も組んだまま画面の下に置くので、透過効果の面はこの間だけ作る。 */
+    active: Boolean = true,
 ) {
     val settings = state.settings
     var query by remember { mutableStateOf("") }
@@ -264,7 +269,8 @@ fun AppDrawerSheet(
 
     // 閉じ始めたら（ホームのジェスチャー・「戻る」・下へ引く）、検索欄のフォーカスと入力を消す（Pixel と同じ。次に開いたときは空から）
     LaunchedEffect(drawer) {
-        snapshotFlow { drawer.progress.targetValue == 0f }.collect { closing ->
+        // 最初の値は飛ばす（閉じたまま先に組んだときに、ほかの入力欄のフォーカスを奪わない）
+        snapshotFlow { drawer.progress.targetValue == 0f }.drop(1).collect { closing ->
             if (closing) {
                 focusManager.clearFocus()
                 keyboard?.hide()
@@ -272,12 +278,17 @@ fun AppDrawerSheet(
             }
         }
     }
+    // 閉じきったら一番上へ戻す（次に開いたときは先頭から。組み直していたときと同じ）
+    LaunchedEffect(drawer, active) {
+        if (!active) gridState.scrollToItem(0)
+    }
     // キーボードを閉じたら検索欄のフォーカスも外す（フォーカスが残ると入力欄が「戻る」を取り続け、
     // 入力中にホームへ戻れなかった。マスター指摘 2026-12-20）
     val imeVisible = androidx.compose.foundation.layout.WindowInsets.isImeVisible
     var imeWasVisible by remember { mutableStateOf(false) }
     LaunchedEffect(imeVisible) {
-        if (imeVisible) imeWasVisible = true
+        if (!active) imeWasVisible = false
+        else if (imeVisible) imeWasVisible = true
         else if (imeWasVisible) {
             imeWasVisible = false
             focusManager.clearFocus()
@@ -323,7 +334,9 @@ fun AppDrawerSheet(
     // ランチャーで選んだ壁紙を描けていないときは面を描かず、後ろの壁紙を開く割合で OS がぼかす（WindowBehindBlur）。
     // ぼかしのときは後ろの壁紙がもうぼけている（WallpaperDepthLayer）ので、面では何もしない
     val surface = settings.drawerSurface.withCommon(settings.glassKind, settings.commonStrength)
-    if (plain) {
+    if (!active) {
+        // 閉じている間は面を作らない（透過効果に、見えない間の仕事をさせない）
+    } else if (plain) {
         // 透過効果を切っているときは、Android 標準の透けない面（マスター指定 2026-12-21）
         Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = DRAWER_CORNER, topEnd = DRAWER_CORNER)))
     } else if (state.wallpaperImage != null && surface.kind != SurfaceKind.Blur) {
@@ -386,13 +399,16 @@ fun AppDrawerSheet(
                 // 並び替えの間は、スクロールの位置を先頭のアイテムの key ではなく位置で保つ。先頭のピン留めが動くと、一覧がそれを
                 // 追いかけてスクロールし、持ち上げた指とずれていた（マスター指摘 2026-12-22）
                 // （並びが変わった回の配置の前に走る SideEffect で、その時の位置を頼む）
-                val lastMove = remember { arrayOfNulls<Pair<String, Int>>(1) }
+                // ピン留めを外した・足したときも同じ（先頭のアプリが後ろへ移ると、それを追って一覧が飛ぶ）
+                val lastMove = remember { arrayOf<Any?>(pinMove, state.pinnedApps) }
                 androidx.compose.runtime.SideEffect {
-                    if (pinMove != lastMove[0]) {
+                    if (pinMove != lastMove[0] || state.pinnedApps != lastMove[1]) {
                         gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                         lastMove[0] = pinMove
+                        lastMove[1] = state.pinnedApps
                     }
                 }
+                val tray = rememberTrayForm(pinnedCount, columns)
                 val placement = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
                 val pinnedRows = (pinnedCount + columns - 1) / columns
                 LazyVerticalGrid(
@@ -414,7 +430,7 @@ fun AppDrawerSheet(
                             }
                         }
                         // ピン留めの棚（上端の消え方の中に描く）
-                        .pinnedTray(gridState, pinnedCount, columns, start = Spacing.s, top = DRAWER_TOP_FADE),
+                        .pinnedTray(gridState, pinnedCount, columns, tray, start = Spacing.s, top = DRAWER_TOP_FADE),
                     // 止まっているときは 1 行目が薄くならないよう、消える幅だけ上を空ける
                     contentPadding = PaddingValues(start = Spacing.s, top = DRAWER_TOP_FADE, end = Dimens.fastScrollerWidth, bottom = Spacing.xxl),
                 ) {
@@ -441,6 +457,10 @@ fun AppDrawerSheet(
                             onLongPress = { e, bounds, pointer -> onLongPress(e, bounds, pointer, null) },
                             // 検索の結果は棚に入れないので、ピン留めでも印は出さない（読み上げにだけ足す）
                             pinned = !browsing && state.isPinned(entry),
+                            // ピン留めを外して置き場へ吸い込まれている間は、一覧の側では見せない（二重に見えないように）
+                            lifted = entry.componentKey() == liftedKey,
+                            // ピン留めを外した・足したとき、並びがばねで詰まる（検索の結果は入れ替わりが多いので動かさない）
+                            modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = if (browsing) placement else null, fadeOutSpec = null),
                         )
                     }
                     if (query.isNotBlank()) {
@@ -478,7 +498,7 @@ private fun DrawerTile(
     /** ピン留めを並び替えている間、持ち上げているタイル（絵は指に付いているので、ここは空ける）。 */
     lifted: Boolean = false,
 ) {
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val bounds = rememberBoundsRef()
     var pressed by remember { mutableStateOf(false) }
     val image = rememberAppIcon(entry, spec)
     ItemTile(
@@ -498,12 +518,12 @@ private fun DrawerTile(
         modifier = modifier
             .height(cellH)
             .graphicsLayer { alpha = if (lifted) 0f else 1f }
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .trackBounds(bounds)
             .pointerInput(entry) {
                 detectTapGestures(
                     onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { onLaunch(entry, bounds) },
-                    onLongPress = { p -> pressed = false; onLongPress(entry, bounds, bounds.topLeft + p) },
+                    onTap = { onLaunch(entry, bounds.value) },
+                    onLongPress = { p -> pressed = false; bounds.value.let { b -> onLongPress(entry, b, b.topLeft + p) } },
                 )
             },
     )
@@ -565,8 +585,6 @@ private fun SearchFieldBody(
     val glowShadow = remember(energy) {
         androidx.compose.ui.graphics.shadow.Shadow(radius = SEARCH_GLOW_RADIUS, brush = Brush.horizontalGradient(energy), alpha = SEARCH_GLOW_ALPHA)
     }
-    val dark = colors.surface.luminance() < 0.5f
-    val liftShadow = remember(colors.scrim, dark) { glassLiftShadow(colors.scrim, dark) }
     val focusFill = colors.surfaceContainerHighest
     BasicTextField(
         value = query,
@@ -588,7 +606,8 @@ private fun SearchFieldBody(
                     .fillMaxSize()
                     // 面の厚みの影と入力中の光は、同じ所で形の外にだけ描き、入力すると影が光に入れ替わる。光を別の層に入れていたので
                     // 層の大きさで切れ、下へずらした暗い影が光を横切って、途切れて見えていた（マスター指摘 2026-12-19）
-                    .outerShadow(shape, liftShadow, glowShadow) { i -> if (i == 0) 1f - glow else glow }
+                    .glassLiftOnly(shape) { 1f - glow }
+                    .outerShadow(shape, glowShadow) { glow }
                     .searchBarSurface(shape, depth = false)
                     .drawBehind {
                         if (glow > 0f) drawRoundRect(focusFill, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow * SEARCH_FOCUS_FILL)
@@ -803,7 +822,7 @@ private fun FastScroller(apps: List<AppEntry>, pinned: Int, gapPx: Float, column
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Modifier.pinnedTray(grid: LazyGridState, count: Int, columns: Int, start: androidx.compose.ui.unit.Dp, top: androidx.compose.ui.unit.Dp): Modifier {
+private fun Modifier.pinnedTray(grid: LazyGridState, count: Int, columns: Int, form: Animatable<Rect, *>, start: androidx.compose.ui.unit.Dp, top: androidx.compose.ui.unit.Dp): Modifier {
     if (count <= 0) return this
     val plain = jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain
     val ink = drawerInk()
@@ -815,79 +834,125 @@ private fun Modifier.pinnedTray(grid: LazyGridState, count: Int, columns: Int, s
     val glyphFilter = remember(colors.onSecondaryContainer) { androidx.compose.ui.graphics.ColorFilter.tint(colors.onSecondaryContainer) }
     val cookie = androidx.compose.material3.MaterialShapes.Cookie6Sided.toShape()
     val pin = painterResource(R.drawable.ic_huge_pin)
-    return drawWithContent {
-        val info = grid.layoutInfo
-        val anchor = info.visibleItemsInfo.firstOrNull { it.index < count && it.key != PINNED_GAP_KEY }
-        if (anchor == null) { drawContent(); return@drawWithContent }
-        // 格子の配置は中身の余白の内側から数えるので、左と上の余白を足す
-        val cw = anchor.size.width.toFloat()
-        val ch = anchor.size.height.toFloat()
-        val left = anchor.offset.x + start.toPx() - (anchor.index % columns) * cw
-        val topY = anchor.offset.y + top.toPx() - (anchor.index / columns) * ch
-        val outline = pinnedTrayOutline(
-            left = left + Dimens.pinTrayInsetX.toPx(),
-            top = topY + Dimens.pinTrayInsetY.toPx(),
-            cellW = cw, cellH = ch, count = count, columns = columns,
-            insetX = Dimens.pinTrayInsetX.toPx(), insetY = Dimens.pinTrayInsetY.toPx(),
-            corner = Dimens.pinTrayCorner.toPx(), step = Dimens.pinTrayStepCorner.toPx(),
-        )
-        val hair = PIN_TRAY_RIM.toPx()
-        drawPath(outline.path, fill)
-        drawPath(outline.path, rim, style = androidx.compose.ui.graphics.drawscope.Stroke(hair))
-        drawContent()
-        // 印は棚の左上の角の丸みに半分かけて載せる（アイコンより手前）
+    return drawWithCache {
+        // 形の決まった部品（印のクッキー）は 1 回だけ作り、スクロールのたびに作り直さない
         val bs = Dimens.pinTrayBadge.toPx()
-        val c = Offset(outline.left + outline.corner * CORNER_MID, outline.top + outline.corner * CORNER_MID)
-        translate(c.x - bs / 2, c.y - bs / 2) {
-            val shape = cookie.createOutline(androidx.compose.ui.geometry.Size(bs, bs), layoutDirection, this)
-            drawOutline(shape, badgeFill)
-            drawOutline(shape, badgeRim, style = androidx.compose.ui.graphics.drawscope.Stroke(hair))
-            val g = Dimens.pinTrayBadgeGlyph.toPx()
-            translate((bs - g) / 2, (bs - g) / 2) { with(pin) { draw(androidx.compose.ui.geometry.Size(g, g), colorFilter = glyphFilter) } }
+        val badge = cookie.createOutline(androidx.compose.ui.geometry.Size(bs, bs), layoutDirection, this)
+        val hair = androidx.compose.ui.graphics.drawscope.Stroke(PIN_TRAY_RIM.toPx())
+        val g = Dimens.pinTrayBadgeGlyph.toPx()
+        val insetX = Dimens.pinTrayInsetX.toPx()
+        val insetY = Dimens.pinTrayInsetY.toPx()
+        val corner = Dimens.pinTrayCorner.toPx()
+        val step = Dimens.pinTrayStepCorner.toPx()
+        val path = androidx.compose.ui.graphics.Path()
+        onDrawWithContent {
+            val anchor = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index < count && it.key != PINNED_GAP_KEY }
+            // 検索から戻った最初の 1 コマは、まだ形が決まっていない
+            if (anchor == null || form.value.bottom <= 0f) { drawContent(); return@onDrawWithContent }
+            // 格子の配置は中身の余白の内側から数えるので、左と上の余白を足す
+            val cw = anchor.size.width.toFloat()
+            val ch = anchor.size.height.toFloat()
+            val left = anchor.offset.x + start.toPx() - (anchor.index % columns) * cw + insetX
+            val topY = anchor.offset.y + top.toPx() - (anchor.index / columns) * ch + insetY
+            path.trayOutline(form.value, columns, left, topY, cw, ch, insetX, insetY, corner, step)
+            drawPath(path, fill)
+            drawPath(path, rim, style = hair)
+            drawContent()
+            // 印は棚の左上の角の丸みに半分かけて載せる（アイコンより手前）
+            translate(left + corner * CORNER_MID - bs / 2, topY + corner * CORNER_MID - bs / 2) {
+                drawOutline(badge, badgeFill)
+                drawOutline(badge, badgeRim, style = hair)
+                translate((bs - g) / 2, (bs - g) / 2) { with(pin) { draw(androidx.compose.ui.geometry.Size(g, g), colorFilter = glyphFilter) } }
+            }
         }
     }
 }
 
-private class TrayOutline(val path: androidx.compose.ui.graphics.Path, val left: Float, val top: Float, val corner: Float)
+/**
+ * 棚の形（セルの数で表す）。上の段までの行（top）・一番下の行（bottom）・一番下の段の列（right）を Rect に入れて、ばねでまとめて動かす。
+ * 足す・外すと、段差が横へ伸びる・新しい段が下へ生える・最後の段が引っ込む（一瞬で変わっていた。レビュー 2026-12-22）。
+ */
+@Composable
+private fun rememberTrayForm(count: Int, columns: Int): Animatable<Rect, androidx.compose.animation.core.AnimationVector4D> {
+    val removed = jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved()
+    val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
+    val goal = trayForm(count, columns)
+    val form = remember { Animatable(goal, Rect.VectorConverter) }
+    val shown = remember { intArrayOf(count, columns) }
+    LaunchedEffect(count, columns) {
+        val fromCount = shown[0]
+        val sameGrid = shown[1] == columns
+        shown[0] = count
+        shown[1] = columns
+        if (removed || !sameGrid || fromCount <= 0 || count <= 0) {
+            form.snapTo(goal)
+            return@LaunchedEffect
+        }
+        val (start, end) = trayMorph(form.value, goal, columns)
+        form.snapTo(start)
+        form.animateTo(end, spec)
+        form.snapTo(goal)
+    }
+    return form
+}
 
-/** ピン留め [count] 個（[columns] 列）の並びに沿う棚の輪郭。最後の段が途中なら右下が段差（内側の角も丸める）。 */
-private fun pinnedTrayOutline(left: Float, top: Float, cellW: Float, cellH: Float, count: Int, columns: Int, insetX: Float, insetY: Float, corner: Float, step: Float): TrayOutline {
+/** ピン留め [count] 個の棚の形。left は使わない。 */
+internal fun trayForm(count: Int, columns: Int): Rect {
+    if (count <= 0) return Rect.Zero
     val rows = (count + columns - 1) / columns
-    val lastCols = count - (rows - 1) * columns
-    val notch = rows > 1 && lastCols < columns
-    val right = left + (if (rows == 1) lastCols else columns) * cellW - insetX * 2
+    return Rect(left = 0f, top = rows - 1f, right = (count - (rows - 1) * columns).toFloat(), bottom = rows.toFloat())
+}
+
+/**
+ * [from] から [to] へなめらかにつながる始まりと終わり。段が満ちている形は 2 通りに書ける（最後の段が全部の列 ＝ 上の段までで終わり）ので、
+ * 段が増える・減るときに、段差が横へ走らず下へ生える・引っ込む方の書き方を選ぶ。
+ */
+internal fun trayMorph(from: Rect, to: Rect, columns: Int): Pair<Rect, Rect> = when {
+    to.bottom > from.bottom && from.right >= columns -> Rect(0f, from.bottom, to.right, from.bottom) to to
+    to.bottom < from.bottom && to.right >= columns -> from to Rect(0f, to.bottom, from.right, to.bottom)
+    else -> from to to
+}
+
+/** 棚の形 [form]（セルの数）から輪郭を作る。最後の段が途中なら右下が段差（内側の角も丸める）。 */
+private fun androidx.compose.ui.graphics.Path.trayOutline(form: Rect, columns: Int, left: Float, top: Float, cellW: Float, cellH: Float, insetX: Float, insetY: Float, corner: Float, step: Float) {
+    reset()
+    val full = form.top.coerceAtLeast(0f)
+    val rows = form.bottom.coerceAtLeast(full)
+    val lastRight = left + form.right.coerceAtLeast(0.5f) * cellW - insetX * 2
+    val right = if (full < TRAY_EPSILON) lastRight else maxOf(left + columns * cellW - insetX * 2, lastRight)
     val bottom = top + rows * cellH - insetY * 2
-    val lastRight = left + lastCols * cellW - insetX * 2
-    val stepY = top + (rows - 1) * cellH - insetY * 2
+    val stepY = top + full * cellH - insetY * 2
+    val notch = full >= TRAY_EPSILON && bottom - stepY > 1f && right - lastRight > 1f
     val r = minOf(corner, (right - left) / 2, (bottom - top) / 2)
-    val p = androidx.compose.ui.graphics.Path()
     fun arc(cx: Float, cy: Float, radius: Float, from: Float, sweep: Float) =
-        p.arcTo(Rect(cx - radius, cy - radius, cx + radius, cy + radius), from, sweep, false)
-    p.moveTo(left + r, top)
-    p.lineTo(right - r, top)
+        arcTo(Rect(cx - radius, cy - radius, cx + radius, cy + radius), from, sweep, false)
+    moveTo(left + r, top)
+    lineTo(right - r, top)
     arc(right - r, top + r, r, -90f, 90f)
     if (notch) {
         val r1 = minOf(step, (stepY - top) / 2, (right - lastRight) / 2)
         val r2 = minOf(step, (bottom - stepY) / 2, (right - lastRight) / 2)
-        val rb = minOf(r, (lastRight - left) / 2)
-        p.lineTo(right, stepY - r1)
+        val rb = minOf(r, (lastRight - left) / 2, (bottom - stepY) / 2)
+        lineTo(right, stepY - r1)
         arc(right - r1, stepY - r1, r1, 0f, 90f)
-        p.lineTo(lastRight + r2, stepY)
+        lineTo(lastRight + r2, stepY)
         // 内側の角（へこんだ角）は逆向きに回る
         arc(lastRight + r2, stepY + r2, r2, -90f, -90f)
-        p.lineTo(lastRight, bottom - rb)
+        lineTo(lastRight, bottom - rb)
         arc(lastRight - rb, bottom - rb, rb, 0f, 90f)
     } else {
-        p.lineTo(right, bottom - r)
+        lineTo(right, bottom - r)
         arc(right - r, bottom - r, r, 0f, 90f)
     }
-    p.lineTo(left + r, bottom)
+    lineTo(left + r, bottom)
     arc(left + r, bottom - r, r, 90f, 90f)
-    p.lineTo(left, top + r)
+    lineTo(left, top + r)
     arc(left + r, top + r, r, 180f, 90f)
-    p.close()
-    return TrayOutline(p, left, top, r)
+    close()
 }
+
+/** 上の段が無いとみなす行の数。 */
+private const val TRAY_EPSILON = 0.02f
 
 /** 棚の面と縁の濃さ（文字の色を重ねる割合）、縁の太さ、印の縁の濃さ。 */
 private const val PIN_TRAY_FILL_ALPHA = 0.09f

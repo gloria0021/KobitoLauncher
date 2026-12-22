@@ -70,4 +70,37 @@ class GoogleMarkColorsTest {
         assertEquals(stops.first().second, stops.last().second)
         assertTrue(stops.toList().zipWithNext().all { (a, b) -> b.first >= a.first })
     }
+
+    @Test
+    fun rightArcStaysNearPrimaryHue() {
+        // tertiary の色相が primary から大きく離れるテーマ（紫の primary に黄土色の tertiary）でも、右は primary の同系色
+        val scheme = lightColorScheme(
+            primary = Color(0xFF4F4A8E), secondary = Color(0xFF7A5A6E), tertiary = Color(0xFF6B5A1F),
+            primaryContainer = Color(0xFFE3DFFF), secondaryContainer = Color(0xFFFFD8EC), tertiaryContainer = Color(0xFFF7E09A),
+            inversePrimary = Color(0xFFC5C0FF), surface = Color(0xFFFCF8FF), onSurface = Color(0xFF1C1B22),
+        )
+        val pill = Color(0xFFDCC4BA)
+        val (right, _, _, top) = parts(googleMarkStops(MarkRoles.of(scheme), pill))
+        fun hue(c: Color) = FloatArray(3).also { ColorUtils.colorToHSL(c.toArgb(), it) }[0]
+        val d = Math.abs(hue(right) - hue(top)).let { if (it > 180f) 360f - it else it }
+        assertTrue("右と上の色相の差 $d", d < 60f)
+        assertTrue(contrast(right, pill) >= 3.0)
+    }
+
+    @Test
+    fun orangePrimaryDoesNotTurnYellow() {
+        // 茶色の壁紙のダイナミック（オレンジの primary）で、右が黄色に飛ばない（マスター指摘 2026-12-22）
+        val scheme = darkColorScheme(
+            primary = Color(0xFFFFB59A), secondary = Color(0xFFE7BDB0), tertiary = Color(0xFFD9C68E),
+            primaryContainer = Color(0xFF733520), secondaryContainer = Color(0xFF5D4037), tertiaryContainer = Color(0xFF574719),
+            surface = Color(0xFF1A110E), onSurface = Color(0xFFF1DFDA),
+        )
+        val pill = Color(0xFF624F41)
+        val (right, _, _, top) = parts(googleMarkStops(MarkRoles.of(scheme), pill))
+        val r = com.materialkolor.hct.Hct.fromInt(right.toArgb())
+        val t = com.materialkolor.hct.Hct.fromInt(top.toArgb())
+        val d = Math.abs(r.hue - t.hue).let { if (it > 180.0) 360.0 - it else it }
+        assertTrue("右と上の色相の差 $d", d in 10.0..30.0)
+        assertTrue("右が黄色 ${r.hue}", !com.materialkolor.hct.Hct.isYellow(r.hue))
+    }
 }

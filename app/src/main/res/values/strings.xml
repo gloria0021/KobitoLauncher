@@ -18,6 +18,7 @@
     <string name="page_indicator_cd">Page %1$d of %2$d</string>
     <string name="folder_rename">Rename</string>
     <string name="folder_rename_done">Done</string>
+    <string name="folder_no_space">No space</string>
     <string name="folder_size">Size</string>
     <string name="folder_size_small">S</string>
     <string name="folder_size_large">L</string>

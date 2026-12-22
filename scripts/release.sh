@@ -59,6 +59,11 @@ git tag "v$VERSION"
 step "署名した APK と App Bundle を作る"
 # 同じビルドで両方を作る（難読化の対応表も共通）
 ./gradlew :app:assembleRelease :app:bundleRelease -q
+# Baseline Profile にランチャー自身のコードが入っていること。1.0.5 まではライブラリの分だけで、入れた直後の引っかかりに効いていなかった
+# （作り方: ./gradlew :app:generateBaselineProfile。端末が要る）
+PROFILE=app/build/intermediates/merged_art_profile/release/mergeReleaseArtProfile/baseline-prof.txt
+OWN=$(grep -c 'jp/miyavi/android/kobitolauncher' "$PROFILE" 2>/dev/null || true)
+[ "${OWN:-0}" -gt 0 ] || fail "Baseline Profile にランチャーのコードが入っていません（./gradlew :app:generateBaselineProfile で作ってコミットしてください）"
 mkdir -p "$OUT"
 APK=$OUT/kobitolauncher-$VERSION.apk
 AAB=$OUT/kobitolauncher-$VERSION.aab

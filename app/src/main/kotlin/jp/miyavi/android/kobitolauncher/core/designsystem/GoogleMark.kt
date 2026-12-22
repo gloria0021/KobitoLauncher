@@ -158,7 +158,8 @@ internal data class MarkRoles(
 /**
  * G の 4 つの部分の色と、回るグラデーションの止め位置（3 時の向きから時計回り、1 周 = 1）。
  * Pixel のホーム（ライト）から拾った並び: 上 = primary、下 = primary を少し後ろへ溶かした色、
- * 左 = secondary を後ろへ半分溶かした淡い色、右下と横棒 = tertiary。境目は 25〜35° かけて溶かす。
+ * 左 = secondary を後ろへ半分溶かした淡い色、右下と横棒 = primary の色相を HCT で 20° 回した色（以前は tertiary。壁紙によっては
+ * tertiary の色相が primary から大きく離れ、紫の G の右だけ黄土色に浮いた。マスター指摘・指定 2026-12-22）。境目は 25〜35° かけて溶かす。
  * 上と下は後ろに対して 4:1、右は 3:1、左は 2:1 を下回らない（左は Pixel でも淡い差し色）。
  */
 internal fun googleMarkStops(r: MarkRoles, backdrop: Color): Array<Pair<Float, Color>> {
@@ -167,7 +168,8 @@ internal fun googleMarkStops(r: MarkRoles, backdrop: Color): Array<Pair<Float, C
     val ink = if (lightBehind) r.darkInk else r.lightInk
     val primary = if (lightBehind) r.deepPrimary else r.lightPrimary
     val secondary = if (lightBehind) r.deepSecondary else r.lightSecondary
-    val tertiary = if (lightBehind) r.deepTertiary else r.lightTertiary
+    // 右は primary の色相を回し、明るさと彩度は primary のまま（同系色の差し色。tertiary の明るさの段と同じ側を使う）
+    val tertiary = hueTurned(primary, MARK_RIGHT_HUE_TURN)
     val top = contrastAtLeast(primary, bg, ink, MARK_MAIN_CONTRAST)
     val bottom = contrastAtLeast(lerp(primary, bg, MARK_BOTTOM_SOFTEN), bg, ink, MARK_MAIN_CONTRAST)
     val left = contrastAtLeast(lerp(secondary, bg, MARK_LEFT_SOFTEN), bg, ink, MARK_LEFT_CONTRAST)
@@ -194,6 +196,23 @@ private const val BACKDROP_LIGHT = 0.4f
 private const val MARK_BOTTOM_SOFTEN = 0.15f
 /** 左の弧を後ろへ溶かす割合（淡い差し色）。 */
 private const val MARK_LEFT_SOFTEN = 0.5f
+/**
+ * 右の弧と横棒の色を、primary から回す色相（度。見た目の色相 HCT で）。HSL で 40° 回すと、オレンジの primary が黄色へ飛んで
+ * 浮いた（マスター指摘 2026-12-22）。HCT は見た目の色相の差がそろうので、小さく回せば同系色のまま差が見える。
+ */
+private const val MARK_RIGHT_HUE_TURN = -20.0
+
+/**
+ * [c] の色相を [degrees] だけ回した色（HCT。明るさ（トーン）と鮮やかさはそのまま）。回した先が黄色なら逆へ回す
+ * （黄色は暗い所では濁り、明るい所では白に溶けて浮く）。
+ */
+private fun hueTurned(c: Color, degrees: Double): Color {
+    val hct = com.materialkolor.hct.Hct.fromInt(c.toArgb())
+    fun turn(d: Double) = hct.withHue((hct.hue + d + 360.0) % 360.0)
+    val turned = turn(degrees).let { if (com.materialkolor.hct.Hct.isYellow(it.hue)) turn(-degrees) else it }
+    return Color(turned.toInt())
+}
+
 /** 右の弧と横棒を後ろへ溶かす割合。 */
 private const val MARK_RIGHT_SOFTEN = 0.2f
 /** G と後ろの明るさの比の下限。上と下の弧で G の形を保ち、左右は差し色として少し淡くてよい。 */

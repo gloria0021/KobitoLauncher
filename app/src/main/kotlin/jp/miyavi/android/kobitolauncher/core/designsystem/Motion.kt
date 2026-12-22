@@ -70,6 +70,9 @@ const val PRESS_SCALE = 0.94f
 /** アプリ一覧を離したとき、この割合より開いていれば開く（速さが小さいとき）。 */
 const val SHEET_OPEN_THRESHOLD = 0.5f
 
+/** ホームを出してから、アプリ一覧を画面の下に先に組んでおくまでの間（最初の表示・動きと重ねない）。 */
+const val DRAWER_PREPARE_DELAY_MS = 800L
+
 /** この速さ（px/秒、dp 換算前）より速く払えば、位置によらず払った向きへ。 */
 const val FLING_VELOCITY_DP = 600f
 

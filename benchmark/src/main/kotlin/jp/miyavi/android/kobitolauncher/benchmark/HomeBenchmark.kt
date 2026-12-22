@@ -2,7 +2,6 @@ package jp.miyavi.android.kobitolauncher.benchmark
 
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.CompilationMode
-import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import java.util.regex.Pattern
@@ -56,30 +55,7 @@ class HomeBenchmark {
 
     @Test fun drawer() = measureHome { openAndScrollDrawer() }
 
-    private fun MacrobenchmarkScope.target(tag: String): UiObject2 =
-        requireNotNull(device.findObject(By.pkg(TARGET_PACKAGE).res(tag))) { "計測ページに $tag がありません" }
-
-    @Test fun folder() = measureHome {
-        val small = device.findObject(By.pkg(TARGET_PACKAGE).res("folder"))
-        if (small != null) small.click() else {
-            val box = target("largeFolder").visibleBounds
-            device.click(box.centerX(), box.top + box.height() / 6)
-        }
-        check(device.wait(Until.hasObject(By.pkg(TARGET_PACKAGE).clazz("android.widget.EditText")), 3_000))
-        device.waitForIdle()
-        device.pressBack()
-        device.waitForIdle()
-    }
-
-    // 同じセル内で持ち上げて戻す。隣の項目・削除ボタンへ移動させない。
-    private fun MacrobenchmarkScope.dragInPlace(tag: String) {
-        val b = target(tag).visibleBounds
-        val x = b.centerX()
-        val y = b.centerY()
-        check(device.drag(x, y, x + b.width() / 5, y, 30))
-        device.waitForIdle()
-        check(target(tag).visibleBounds.contains(x, y))
-    }
+    @Test fun folder() = measureHome { openAndCloseFolder() }
 
     @Test fun drag() = measureHome { dragInPlace("app") }
     @Test fun widgetDrag() = measureHome { dragInPlace("widget") }
@@ -105,13 +81,5 @@ class HomeBenchmark {
         device.waitForIdle()
     }
 
-    @Test fun appSettings() = measureHome {
-        target("app").longClick()
-        val settings = By.pkg(TARGET_PACKAGE).text(Pattern.compile("アプリ設定|App settings"))
-        requireNotNull(device.wait(Until.findObject(settings), 3_000)).click()
-        check(device.wait(Until.hasObject(By.pkg(TARGET_PACKAGE).text(Pattern.compile("スワイプ|Swipe up to open"))), 3_000))
-        device.waitForIdle()
-        device.pressBack()
-        device.waitForIdle()
-    }
+    @Test fun appSettings() = measureHome { openAppSettings() }
 }

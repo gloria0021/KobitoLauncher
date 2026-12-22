@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.VectorConverter
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
@@ -172,6 +173,14 @@ fun StackEditor(
         val top0 = maxOf(margin, (screenH - contentH) / 2f)
         val left = (screenW - cardW) / 2f
         fun slotTop(slot: Float) = top0 + slot * pitch - scroll.value
+        // カードが減ると、残りの大きさと並びの間が変わる。描くときはばねで追う値を使う（急に大きくなっていた。レビュー 2026-12-22）。
+        // 指の判定・置き場の計算は行き先の値のまま
+        val goal = androidx.compose.ui.geometry.Rect(scale, pitch, top0, left)
+        val shown = remember { Animatable(goal, androidx.compose.ui.geometry.Rect.VectorConverter) }
+        LaunchedEffect(goal) { if (removed) shown.snapTo(goal) else shown.animateTo(goal, LargeMotionScheme.defaultSpatialSpec()) }
+        fun drawnScale() = shown.value.left
+        fun drawnLeft() = shown.value.bottom
+        fun drawnTop(slot: Float) = shown.value.right + slot * shown.value.top - scroll.value
 
         /** その位置にあるカード（並びの順）。 */
         fun cardAt(at: androidx.compose.ui.geometry.Offset): Long? {
@@ -310,10 +319,10 @@ fun StackEditor(
                         leaving = m.id
                         closing = true
                         val p = progress.value
-                        val start = androidx.compose.ui.geometry.Offset(from.left + (left - from.left) * p, from.top + (slotTop(slotAnim.value) - from.top) * p)
+                        val start = androidx.compose.ui.geometry.Offset(from.left + (drawnLeft() - from.left) * p, from.top + (drawnTop(slotAnim.value) - from.top) * p)
                         val goal = landing(m)
                         val end = goal?.topLeft ?: androidx.compose.ui.geometry.Offset(screenW + cardW * FLY_AWAY_GAP, start.y)
-                        val f = Flight(m.id, start, 1f + (scale - 1f) * p, end, Animatable(0f))
+                        val f = Flight(m.id, start, 1f + (drawnScale() - 1f) * p, end, Animatable(0f))
                         flying = f
                         scope.launch {
                             if (!removed) {
@@ -347,11 +356,12 @@ fun StackEditor(
                                     translationY = fl.start.y + (fl.end.y - fl.start.y) * t
                                 } else {
                                     val p = progress.value
-                                    val s = (1f + (scale - 1f) * p) * lift.value
+                                    val sc = drawnScale()
+                                    val s = (1f + (sc - 1f) * p) * lift.value
                                     scaleX = s
                                     scaleY = s
-                                    translationX = from.left + (left - from.left) * p - (lift.value - 1f) * cardW / 2f
-                                    translationY = from.top + (slotTop(slotAnim.value) - from.top) * p - (lift.value - 1f) * cardH / 2f
+                                    translationX = from.left + (drawnLeft() - from.left) * p - (lift.value - 1f) * from.width * sc / 2f
+                                    translationY = from.top + (drawnTop(slotAnim.value) - from.top) * p - (lift.value - 1f) * from.height * sc / 2f
                                 }
                             }
                             .semantics {
@@ -391,8 +401,8 @@ fun StackEditor(
                     val cardTopLeft = {
                         val p = progress.value
                         androidx.compose.ui.geometry.Offset(
-                            from.left + (left - from.left) * p,
-                            from.top + (slotTop(slotAnim.value) - from.top) * p,
+                            from.left + (drawnLeft() - from.left) * p,
+                            from.top + (drawnTop(slotAnim.value) - from.top) * p,
                         )
                     }
                     val buttonAlpha = { if (dragging == m.id) 0f else progress.value * presence.value }
@@ -409,7 +419,7 @@ fun StackEditor(
                         onClick = { leave(onDelete) },
                     )
                     CornerButton(
-                        at = { touchPx -> cardTopLeft() + androidx.compose.ui.geometry.Offset(cardW - buttonInset - touchPx / 2f, inset * scale - touchPx / 4f) },
+                        at = { touchPx -> cardTopLeft() + androidx.compose.ui.geometry.Offset(from.width * drawnScale() - buttonInset - touchPx / 2f, inset * scale - touchPx / 4f) },
                         alpha = buttonAlpha,
                         enabled = !closing && leaving == null && dragging == null,
                         icon = R.drawable.ic_huge_arrow_up_right,

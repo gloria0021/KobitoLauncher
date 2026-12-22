@@ -93,9 +93,7 @@ fun WidgetFrame(
             .onGloballyPositioned { coordsRef[0] = it },
     ) {
         val backing = background
-        // 置き直しの合図が変わったら面を作り直し、映す壁紙の場所を測り直す（スタックの編集の後、映す場所がずれて暗く沈んでいた。
-        // 透過効果は置き直されたときにしか場所を測らない。マスター指摘 2026-12-22）
-        if (translucent && backing != null && backing.shape != BackingShape.Empty) androidx.compose.runtime.key(LocalWidgetGlassEpoch.current) {
+        if (translucent && backing != null && backing.shape != BackingShape.Empty) {
             val bg = backing.bounds
             val mask = (backing.shape as? BackingShape.Shaped)?.mask
             val maskImage = remember(mask) { mask?.asImageBitmap() }
@@ -135,9 +133,6 @@ fun WidgetFrame(
         ) }
     }
 }
-
-/** ウィジェットの透過効果の面を作り直す合図（スタックの編集を閉じるたびに増える）。 */
-val LocalWidgetGlassEpoch = androidx.compose.runtime.compositionLocalOf { 0 }
 
 /** 提供元の大きさから、格子のセルの数を決める（targetCell があればそれを使う）。 */
 fun spanFor(info: AppWidgetProviderInfo, cellWidthPx: Float, cellHeightPx: Float, cols: Int, rows: Int): Pair<Int, Int> {
