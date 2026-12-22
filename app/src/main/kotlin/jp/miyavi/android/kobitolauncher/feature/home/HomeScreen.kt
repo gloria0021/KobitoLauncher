@@ -281,6 +281,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     var showPicker by remember { mutableStateOf(false) }
     // 編集しているスタック。スタックで無くなった（1 つになった）ら、その同じ回の組み立てから元の場所のウィジェットを見せる
     // （編集の状態が消えるのを待っていて、1 コマだけどちらも出ていなかった。レビュー 2026-12-22）
+    // スタックの id は先頭のウィジェットのものなので、先頭を消す・並べ替えると変わる。編集の間は、開いたときの id で同じ要素として扱う
+    // （別の要素とみなすと置いてあるウィジェットごと作り直され、借りて見せているカードが空になる）
+    var stackEditKey by remember { mutableStateOf<Long?>(null) }
     val editedStack = stackEdit?.first?.let { ids ->
         layout.pages.asSequence().flatMap { it.items }.filterIsInstance<WidgetItem>()
             .firstOrNull { it.stack.isNotEmpty() && it.members.any { m -> m.id in ids } }
@@ -292,6 +295,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val menuVisibleRef = rememberUpdatedState(menuVisible)
     fun dismissMenu() { menuVisibleRef.value.targetState = false }
 
+    /** ピン留めを外して、一覧の元の場所に現れるところのアプリ。 */
+    var arrivingKey by remember { mutableStateOf<String?>(null) }
+    // フォルダの出入りの動き（ドラッグの処理と互いに使うので、後から入れる）
+    val fxRef = remember { arrayOfNulls<FolderFx>(1) }
     val drag = remember {
         DragController(
             scope = scope,
@@ -309,7 +316,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     // × の置き場: ホームから外す（ウィジェットは番号も返す。ピン留めのショートカットは外す）
                     viewModel.unpinIfShortcut(item)
                     if (item is WidgetItem) item.members.forEach { if (!it.unbound) context.launcherApp.widgets.deleteId(it.appWidgetId) }
-                    optimistic = GridPlacement.trimEmptyPages(GridPlacement.removeItem(layoutRef.value, item.id))
+                    val after = GridPlacement.removeItem(layoutRef.value, item.id)
+                    if (!removed) fxRef[0]?.onCommit(layoutRef.value, after, item.id, origin, target)
+                    optimistic = GridPlacement.trimEmptyPages(after)
                     viewModel.removeItem(item.id)
                     true
                 } else if (target == DropTarget.Action(DragAction.Cancel)) {
@@ -331,7 +340,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         when (target.action) {
                             DragAction.Pin -> {
                                 val key = AppKey(entry.component.packageName, entry.component.className)
-                                if (stateRef.value.isPinned(entry)) viewModel.unpin(key) else viewModel.pin(key)
+                                if (stateRef.value.isPinned(entry)) {
+                                    // 段から外したら、一覧の元の場所にばねで現れる
+                                    if (geometry.pins != null && !removed) arrivingKey = entry.componentKey()
+                                    viewModel.unpin(key)
+                                } else viewModel.pin(key)
                             }
                             // 検索で出した非表示のアプリなら、表示に戻す（マスター指定 2026-12-22）
                             DragAction.Hide -> viewModel.setShown(entry.key, shown = entry.componentKey() in stateRef.value.hidden)
@@ -346,6 +359,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     val s = stateRef.value.settings
                     val next = DropRules.apply(layoutRef.value, item, origin, target, s.columns, s.rows)
                     if (next == null) false else {
+                        if (!removed) fxRef[0]?.onCommit(layoutRef.value, next, item.id, origin, target)
                         optimistic = GridPlacement.trimEmptyPages(next)
                         viewModel.updateLayout { DropRules.apply(it, item, origin, target, s.columns, s.rows) ?: it }
                         viewModel.pinShortcutIfNeeded(item)
@@ -359,7 +373,27 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             },
             // ピン留めの段から下へ出た: アプリ一覧を閉じて、ふだんの持ち出しにする
             onLeavePins = { drawer.close() },
+            onAbsorb = { item ->
+                layoutRef.value.allItems().filterIsInstance<FolderItem>().firstOrNull { f -> f.contents.any { it.id == item.id } }
+                    ?.let { fxRef[0]?.gulp(it.id, FolderFx.GULP_IN * if (it.large) FolderFx.LARGE_FACTOR else 1f) }
+            },
+            onTakeOut = { id ->
+                val large = (GridPlacement.findItem(layoutRef.value, id) as? FolderItem)?.large == true
+                fxRef[0]?.gulp(id, FolderFx.GULP_OUT * if (large) FolderFx.LARGE_FACTOR else 1f)
+            },
         )
+    }
+    val folderFx = remember { FolderFx(scope, drag, { motion.defaultSpatialSpec() }, { motion.fastSpatialSpec() }).also { fxRef[0] = it } }
+    // 持ち上げた絵・入る場所を、ホームのアイコンの実際の大きさから決める
+    val homeStyle = labelStyle(settings.home, shadow = true)
+    val homeLabelH = labelHeightFor(homeStyle)
+    with(density) {
+        val cell = geometry.cellSize
+        geometry.dockIconPx = (Dimens.iconBase * (settings.home.iconScale / 100f)).toPx()
+        if (cell.width > 0f) {
+            geometry.iconPx = iconSizeFor(settings.home.copy(showLabel = true), cell.width.toDp(), cell.height.toDp(), homeLabelH).toPx()
+            geometry.labelShift = (Dimens.iconLabelGap.toPx() + homeStyle.lineHeight.toPx()) / 2f
+        }
     }
     pageCount.intValue = layout.pages.size + if (drag.extraPage) 1 else 0
 
@@ -452,7 +486,23 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
     fun startItemDrag(item: HomeItem, entry: AppEntry?, origin: DragOrigin, bounds: Rect, pointer: Offset, withMenu: Boolean = true) {
         haptics.grab()
-        drag.start(item, origin, bounds, pointer) {
+        // ドック・フォルダの中のアイコンは、その見えている大きさから、ホームの 1 マス分の絵へ変わりながら持ち上がる
+        // （元の枠のまま描いていて、大のフォルダから出すと絵が急に小さくなり、置いた瞬間に場所も飛んだ）
+        val ready = geometry.iconPx > 0f && item.span == Span()
+        val inSheet = folder?.open == true
+        val iconScale = when {
+            origin is DragOrigin.Dock -> geometry.dockIconPx / geometry.iconPx
+            origin is DragOrigin.Folder && !inSheet -> bounds.width / geometry.iconPx
+            else -> 1f
+        }
+        val visual = when {
+            !ready -> bounds
+            origin is DragOrigin.Dock || origin is DragOrigin.Folder && !inSheet -> geometry.homeBox(bounds.center, iconScale)
+            origin is DragOrigin.Folder -> geometry.homeBox(bounds.center - Offset(0f, geometry.labelShift), 1f)
+            else -> bounds
+        }
+        val fromLabel = !(origin is DragOrigin.Dock || origin is DragOrigin.Folder && !inSheet)
+        drag.start(item, origin, visual, pointer, fromScale = if (ready) iconScale else 1f, fromLabel = fromLabel) {
             dismissMenu()
             // ピン留めを並び替えるときは、段から出るまでアプリ一覧を開いたまま
             if (origin == DragOrigin.Drawer && geometry.pins == null) drawer.close()
@@ -635,7 +685,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             if (dim > 0f) scrimColor.copy(alpha = dim).compositeOver(c) else c
         }
     }
-    CompositionLocalProvider(LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides wallpaperTone) {
+    CompositionLocalProvider(LocalFolderFx provides folderFx, LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides wallpaperTone) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -806,6 +856,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                 rows = settings.rows,
                                 displaced = drag.displacedFor(index),
                                 modifier = Modifier.fillMaxSize(),
+                                meltedFrom = { item -> folderFx.meltOf(item.id)?.was?.takeIf { it.large } },
+                                keyOf = { item ->
+                                    val key = stackEditKey
+                                    // 開いたときの先頭が外れて、別の要素として置かれたら、その id は使わない
+                                    if (key != null && editedStack?.id == item.id && pageItems.none { it.id == key && it.id != item.id }) key else item.id
+                                },
                             ) { item, cellW, cellH ->
                                 HomeItemView(
                                     item = item,
@@ -820,6 +876,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     // ウィジェットは動かし始めるまで元の場所に見せたまま
                                     hidden = (drag.item?.id == item.id && !(item is WidgetItem && drag.pending)) || flight.itemId == item.id || folder?.id == item.id ||
                                         (item is WidgetItem && editedStack?.id == item.id),
+                                    editing = item is WidgetItem && editedStack?.id == item.id,
                                     mergeTarget = drag.mergeTargetId() == item.id,
                                     onTap = { bounds ->
                                         when (item) {
@@ -926,6 +983,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     },
                     onWebSearch = actions.webSearch,
                     liftedKey = geometry.pins?.key?.takeIf { drag.isActive && !drag.pending && drag.origin == DragOrigin.Drawer },
+                    arrivingKey = arrivingKey,
+                    onArrived = { arrivingKey = null },
                     pinMove = geometry.pins?.let { pins -> (drag.target as? DropTarget.PinSlot)?.let { pins.key to it.index } },
                 )
             }
@@ -1020,6 +1079,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onWidgetSettings = { item -> dismissMenu(); actions.reconfigureWidget(item.appWidgetId) },
                     onEditStack = { item, anchor ->
                         dismissMenu()
+                        stackEditKey = item.id
                         stackEdit = item.members.map { it.id }.toSet() to (WidgetStacks.area(item.id) ?: anchor)
                     },
                     onResize = { item -> dismissMenu(); resizing = item.id },
@@ -1131,6 +1191,8 @@ private fun HomeItemView(
     onLongPress: (Rect, Offset) -> Unit,
     onWidgetLongPress: (Rect, Offset, WidgetItem) -> Unit = { _, _, _ -> },
     onWidgetTap: () -> Unit = {},
+    /** スタックを編集している（中のウィジェットを作り直さない）。 */
+    editing: Boolean = false,
     /** アプリを開くとき、このウィジェットが手前へ迫る割合（0〜1）。毎フレームの値なのでラムダ。 */
     launching: () -> Float = { 0f },
     /** スワイプで開くときに上へ弾む割合（0〜1。毎フレームの値なのでラムダ）。 */
@@ -1147,6 +1209,8 @@ private fun HomeItemView(
     floating: Boolean = false,
     /** 大のフォルダの前の板の区画の範囲（2×2 のセルの左上から。px）。 */
     onLargeFolderSlots: (Rect) -> Unit = {},
+    /** 名前の濃さ（描く所で読む）。 */
+    labelAlpha: (() -> Float)? = null,
 ) {
     val bounds = rememberBoundsRef()
     var pressed by remember { mutableStateOf(false) }
@@ -1218,6 +1282,7 @@ private fun HomeItemView(
                 fontName = state.settings.fontFamily?.takeIf { state.settings.widgetCustomFont },
                 onLongPress = { member, b, p -> onWidgetLongPress(b, p, member) },
                 onTap = onWidgetTap,
+                editing = editing,
             )
         }
         return
@@ -1231,6 +1296,11 @@ private fun HomeItemView(
     var badge = 0
     var dimmed = false
     var cover: (@Composable () -> Unit)? = null
+    // フォルダになる・ほどける途中（アイコンとフォルダの間を行き来する）
+    val fx = LocalFolderFx.current
+    val birth = if (item is FolderItem) fx?.birthOf(item.id) else null
+    val melt = if (item is LeafItem && !floating) fx?.meltOf(item.id)?.takeIf { !it.was.large } else null
+    val gulp = if (item is FolderItem) fx?.gulpOf(item.id) else null
     when (item) {
         is LeafItem -> {
             val v = rememberLeafVisual(item, state, spec)
@@ -1238,12 +1308,13 @@ private fun HomeItemView(
             label = v.label
             badge = v.badge
             dimmed = v.disabled
+            if (melt != null) cover = { FolderCover(melt.was, state, spec, iconSize, morph = { melt.progress.value }) }
         }
         is FolderItem -> {
             // 名前の無いフォルダも、大と同じく「名前なし」と出す（下が空に見えないように）
             label = item.name.ifEmpty { stringResource(R.string.folder_unnamed) }
             badge = FolderRules.badgeTotal(item) { state.badgeFor(it) }
-            cover = { FolderCover(item, state, spec, iconSize) }
+            cover = { FolderCover(item, state, spec, iconSize, morph = birth?.let { b -> { b.value } }) }
         }
         else -> Unit
     }
@@ -1270,6 +1341,8 @@ private fun HomeItemView(
         mergeTarget = mergeTarget,
         pressed = pressed,
         cover = cover,
+        labelAlpha = labelAlpha ?: birth?.let { b -> { b.value } } ?: melt?.let { m -> { 1f - m.progress.value } },
+        bump = gulp?.let { g -> { g.value } },
         plate = if (spec.glass) IconPlate.Live else IconPlate.None,
         modifier = Modifier
             .fillMaxSize()
@@ -1331,12 +1404,14 @@ private fun Dock(
                 val slotH = maxHeight
                 val removed = rememberAnimationsRemoved()
                 val motion = MaterialTheme.motionScheme
+                val shift = drag.dockShift()
                 layout.dock.take(s.dockSize).forEachIndexed { index, item ->
                     if (item != null) androidx.compose.runtime.key(item.id) {
                         // 入れ替わった相手は、新しい場所へばねで動く（ホームの格子と同じ。瞬間に入れ替わっていた。レビュー 2026-12-22）
-                        val target = slotPx * index
+                        // 運んでいる間も、入れ替わる相手は先にずれて見せる。持ち上げている本人は隠れているので、すぐ合わせる
+                        val target = slotPx * (shift?.takeIf { it.first == item.id }?.second ?: index)
                         val x = remember { Animatable(target) }
-                        LaunchedEffect(target) { if (removed) x.snapTo(target) else x.animateTo(target, motion.defaultSpatialSpec()) }
+                        LaunchedEffect(target) { if (removed || drag.item?.id == item.id) x.snapTo(target) else x.animateTo(target, motion.defaultSpatialSpec()) }
                         Box(Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.size(slotW, slotH), contentAlignment = Alignment.Center) {
                             HomeItemView(
                                 item = item,
@@ -1418,7 +1493,7 @@ private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag
         Modifier
             .offset { IntOffset(drag.offset.value.x.roundToInt(), drag.offset.value.y.roundToInt()) }
             .size(w, h)
-            .graphicsLayer { scaleX = drag.scale.value; scaleY = drag.scale.value; alpha = drag.alpha.value },
+            .graphicsLayer { drag.scale.value.coerceAtLeast(0f).let { scaleX = it; scaleY = it }; alpha = drag.alpha.value },
         contentAlignment = Alignment.Center,
     ) {
         if (item is WidgetItem) {
@@ -1443,6 +1518,7 @@ private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag
                 onTap = {},
                 onLongPress = { _, _ -> },
                 floating = true,
+                labelAlpha = { drag.label.value },
             )
         }
     }

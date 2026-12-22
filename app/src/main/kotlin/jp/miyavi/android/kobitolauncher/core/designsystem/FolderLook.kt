@@ -144,3 +144,20 @@ object SmallFolderRatio {
     /** 小さなアイコンの間（小さなアイコンに対する割合）。 */
     const val TILE_GAP = 0.28f
 }
+
+/** 小のフォルダの前の板に並ぶ小さなアイコンの場所（表紙の真ん中から。アイコンの大きさに対する割合）。飛び込む先と描く所で同じものを使う。 */
+object FolderSlots {
+    const val SHOWN = 4
+    const val TILE = SmallFolderRatio.HEIGHT * (1f - SmallFolderRatio.FLAP_TOP) * SmallFolderRatio.TILE
+    private const val STEP = TILE * (1f + SmallFolderRatio.TILE_GAP) / 2f
+    /** 前の板の真ん中（表紙の真ん中より少し下）。 */
+    private const val MIDDLE = SmallFolderRatio.HEIGHT * SmallFolderRatio.FLAP_TOP / 2f
+
+    /** [count] 個を見せているときの [index] 番目。1 つだけなら真ん中、見せない番号（5 つ目から）も真ん中。 */
+    fun offset(index: Int, count: Int): androidx.compose.ui.geometry.Offset {
+        val shown = count.coerceAtMost(SHOWN)
+        if (shown <= 1 || index >= SHOWN) return androidx.compose.ui.geometry.Offset(0f, MIDDLE)
+        val y = if (shown <= 2) MIDDLE else MIDDLE + if (index < 2) -STEP else STEP
+        return androidx.compose.ui.geometry.Offset(if (index % 2 == 0) -STEP else STEP, y)
+    }
+}

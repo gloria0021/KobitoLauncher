@@ -64,6 +64,14 @@ object DropRules {
                         if (i != target.page) p else p.copy(items = p.items.map { o -> target.displaced[o.id]?.let { o.moved(it) } ?: o })
                     })
                 }
+                // ドックで、ずれて見えていた相手に重ねた: 見えていた場所（持ち上げた側の空いた所）でフォルダにする
+                if (target.dockIndex != null) {
+                    val at = target.displaced[target.targetId]?.x
+                    val now = next.dock.indexOfFirst { it?.id == target.targetId }
+                    if (at != null && now >= 0 && at != now && at in next.dock.indices && next.dock[at] == null) {
+                        next = next.copy(dock = next.dock.toMutableList().also { it[at] = it[now]?.moved(Cell(at, 0)); it[now] = null })
+                    }
+                }
                 val host = GridPlacement.findItem(next, target.targetId) ?: return null
                 // 同じ大きさのウィジェットに重ねるとスタック（重ねた方が後ろに入る。ホームが新しい方を見せる。マスター指定 2026-12-20）
                 if (item is WidgetItem) {

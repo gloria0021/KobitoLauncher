@@ -84,10 +84,13 @@ private val HIT_SLOP_BELOW = 28.dp
  */
 @Composable
 fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, pinned: Boolean, hidden: Boolean, modifier: Modifier = Modifier) {
+    // 持ち上げたときの状態で出し続ける（落として変わった瞬間に、名前が逆の操作へ変わって見えないように）
+    val wasPinned = remember(entry?.component, drag.isActive) { pinned }
+    val wasHidden = remember(entry?.component, drag.isActive) { hidden }
     val origin = drag.origin
     val fromDrawer = origin == DragOrigin.Drawer && entry != null
     val fromHome = removable && (origin is DragOrigin.Page || origin is DragOrigin.Dock || origin is DragOrigin.Folder)
-    val show = drag.isActive && !drag.pending && (fromDrawer || fromHome)
+    val show = drag.isActive && !drag.pending && !drag.warping && (fromDrawer || fromHome)
     val showing by rememberUpdatedState(show)
     val uninstallable = remember(entry) { entry?.isUninstallable() == true }
     val actions = remember(uninstallable, fromDrawer) {
@@ -139,8 +142,8 @@ fun DragActionBar(drag: DragController, entry: AppEntry?, removable: Boolean, pi
                 actions.forEachIndexed { index, action ->
                     ToolbarSlot(
                         action = action,
-                        pinned = pinned,
-                        hidden = hidden,
+                        pinned = wasPinned,
+                        hidden = wasHidden,
                         active = drag.target == DropTarget.Action(action),
                         first = index == 0,
                         last = index == actions.lastIndex,

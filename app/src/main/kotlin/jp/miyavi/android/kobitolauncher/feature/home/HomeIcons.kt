@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import jp.miyavi.android.kobitolauncher.core.designsystem.FolderSlots
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.key
 import androidx.compose.animation.core.animateIntOffsetAsState
@@ -215,6 +218,10 @@ fun ItemTile(
     plate: IconPlate = IconPlate.None,
     /** アプリ一覧の先頭にピン留めしている（見た目は棚が示すので、読み上げにだけ足す）。 */
     pinned: Boolean = false,
+    /** 名前の濃さ（描く所で読む）。 */
+    labelAlpha: (() -> Float)? = null,
+    /** 絵に掛ける弾み（描く所で読む）。 */
+    bump: (() -> Float)? = null,
 ) {
     val motion = MaterialTheme.motionScheme
     val scale by animateFloatAsState(
@@ -233,7 +240,7 @@ fun ItemTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(iconSize).graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (dimmed) 0.45f else 1f }) {
+        Box(Modifier.size(iconSize).graphicsLayer { val k = scale * (bump?.invoke() ?: 1f); scaleX = k; scaleY = k; alpha = if (dimmed) 0.45f else 1f }) {
             when {
                 cover != null -> cover()
                 image != null -> Image(image, contentDescription = null, modifier = Modifier.size(iconSize).iconPlate(plate, shape.composeShape()))
@@ -253,7 +260,8 @@ fun ItemTile(
                 color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(iconSize + 24.dp).padding(horizontal = 2.dp),
+                modifier = Modifier.width(iconSize + 24.dp).padding(horizontal = 2.dp)
+                    .then(if (labelAlpha == null) Modifier else Modifier.graphicsLayer { alpha = labelAlpha().coerceIn(0f, 1f) }),
             )
         }
     }
@@ -264,18 +272,41 @@ fun ItemTile(
  * 中の先頭 4 つを小さく並べる（FR-059）。名前はアイコンの下（アプリと同じ）。
  */
 @Composable
-fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp) {
+fun FolderCover(
+    folder: FolderItem,
+    state: HomeUiState,
+    spec: IconSpec,
+    size: Dp,
+    /** 0 = 1 つ目のアプリのアイコンだけ、1 = フォルダ（描く所で読む）。null ならフォルダ。 */
+    morph: (() -> Float)? = null,
+) {
     val colors = folderColors()
     val h = size * SmallFolderRatio.HEIGHT
     val flapH = h * (1f - SmallFolderRatio.FLAP_TOP)
     val tile = flapH * SmallFolderRatio.TILE
-    val gap = tile * SmallFolderRatio.TILE_GAP
     val back = remember(size) {
         FolderBackShape(size * SmallFolderRatio.SHOULDER_WIDTH, size * SmallFolderRatio.RAMP_WIDTH, h * SmallFolderRatio.STEP, size * SmallFolderRatio.CORNER)
     }
     val flapShape = RoundedCornerShape(size * SmallFolderRatio.FLAP_CORNER)
+    val fx = LocalFolderFx.current
+    // 外へ持ち出しているアプリを除いて詰める。飛び込んでくるアプリは、着くまで場所だけ空ける
+    val away = fx?.takenFrom(folder.id)
+    val flying = fx?.flying
+    val shown = remember(folder.contents, away) { folder.contents.filterNot { it.id == away }.take(FolderSlots.SHOWN) }
+    val initial = remember { folder.contents.mapTo(HashSet()) { it.id } }
+    val motion = MaterialTheme.motionScheme
+    val removed = jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved()
+    val sizePx = with(LocalDensity.current) { size.toPx() }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(size, h)) {
+        Box(
+            Modifier.size(size, h).graphicsLayer {
+                val m = morph?.invoke() ?: return@graphicsLayer
+                alpha = (m * PLATE_FADE_SPEED).coerceIn(0f, 1f)
+                val k = PLATE_FROM + (1f - PLATE_FROM) * m.coerceAtLeast(0f)
+                scaleX = k
+                scaleY = k
+            },
+        ) {
             // 後ろの板は上の肩の部分だけ。前の板の下へ入る所は薄れて消える（下や横から覗かない。マスター指摘 2026-12-18）
             val topH = h - flapH
             Box(Modifier.matchParentSize().background(backStrip(colors.back, topH, topH * BACK_FADE_RATIO), back))
@@ -286,21 +317,46 @@ fun FolderCover(folder: FolderItem, state: HomeUiState, spec: IconSpec, size: Dp
                     .align(Alignment.BottomCenter)
                     // 前の板は壁紙を映すガラス（ほかの面と同じ透過効果。マスター指摘 2026-12-18）
                     .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                    folder.contents.take(4).chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            // 透過効果のアイコンのときは、中の小さなアイコンも透過効果でそろえる（2026-12-19 改訂。以前は元の絵。マスター指定）
-                            row.forEach { leaf -> Box(Modifier.size(tile)) { LeafImage(leaf, state, spec, tile) } }
-                            if (row.size == 1) Spacer(Modifier.size(tile))
-                        }
-                    }
-                }
+            )
+        }
+        shown.forEachIndexed { i, leaf ->
+            key(leaf.id) {
+                // 数が変わると、残りがばねで詰まる・場所を空ける
+                val target = FolderSlots.offset(i, shown.size) * sizePx
+                val at = remember { Animatable(target, Offset.VectorConverter) }
+                LaunchedEffect(target) { if (removed) at.snapTo(target) else at.animateTo(target, motion.defaultSpatialSpec()) }
+                val appear = rememberAppear(removed || leaf.id in initial || leaf.id == flying)
+                Box(
+                    Modifier.size(tile).graphicsLayer {
+                        // 1 つ目は、フォルダになる・ほどけるとき、アイコンの大きさ・場所との間を行き来する
+                        val m = if (i == 0) morph?.invoke() ?: 1f else 1f
+                        translationX = at.value.x * m
+                        translationY = at.value.y * m
+                        val full = sizePx / this.size.width
+                        val k = (full + (1f - full) * m) * appear.value.coerceAtLeast(0f)
+                        scaleX = k
+                        scaleY = k
+                        alpha = if (leaf.id == flying) 0f else 1f
+                    },
+                    // 透過効果のアイコンのときは、中の小さなアイコンも透過効果でそろえる（2026-12-19 改訂。以前は元の絵。マスター指定）
+                ) { LeafImage(leaf, state, spec, tile) }
             }
         }
     }
 }
+
+/** 後から現れたもの（戻ってきた・隠れていて見えるようになった）は、小さい所からばねで出る。[shown] なら初めからそのまま。 */
+@Composable
+private fun rememberAppear(shown: Boolean): Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val appear = remember { Animatable(if (shown) 1f else 0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, spec) }
+    return appear
+}
+
+/** フォルダになる・ほどけるときの、板の始まりの大きさと濃くなる速さ。 */
+private const val PLATE_FROM = 0.6f
+private const val PLATE_FADE_SPEED = 1.6f
 
 /**
  * 大のフォルダ（2×2。マスター選択 2026-12-18）。タブに名前と件数、前の板に中のアイコン 4 つ（5 個以上なら 3 つと、残りをまとめた「+n」）。
@@ -333,6 +389,12 @@ fun LargeFolder(
 ) {
     val colors = folderColors()
     val motion = MaterialTheme.motionScheme
+    val fx = LocalFolderFx.current
+    val gulp = fx?.gulpOf(folder.id)
+    val away = fx?.takenFrom(folder.id)
+    val flying = fx?.flying
+    val removed = jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved()
+    val initial = remember { folder.contents.take(LARGE_FOLDER_SLOTS).mapTo(HashSet()) { it.id } }
     val scale by animateFloatAsState(if (mergeTarget) LARGE_FOLDER_TARGET_SCALE else 1f, motion.fastSpatialSpec(), label = "largeFolderScale")
     val bounds = rememberBoundsRef()
     val name = folder.name.ifEmpty { stringResource(R.string.folder_unnamed) }
@@ -345,7 +407,7 @@ fun LargeFolder(
         modifier
             .fillMaxSize()
             .padding(inset)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer { val k = scale * (gulp?.value ?: 1f); scaleX = k; scaleY = k }
             .trackBounds(bounds)
             .semantics { contentDescription = description }
             .pointerInput(folder.id) {
@@ -377,7 +439,7 @@ fun LargeFolder(
                     val style = nameStyle.onGlass()
                     Text(name, style = style, color = ink.copy(alpha = FolderDimens.NAME_ALPHA), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(FolderDimens.nameGap))
-                    Text(folder.contents.size.toString(), style = style, color = ink.copy(alpha = FolderDimens.COUNT_ALPHA), maxLines = 1)
+                    Text((folder.contents.size - if (away != null) 1 else 0).toString(), style = style, color = ink.copy(alpha = FolderDimens.COUNT_ALPHA), maxLines = 1)
                 }
             }
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -400,7 +462,9 @@ fun LargeFolder(
             val reportArea by rememberUpdatedState(onSlotArea)
             LaunchedEffect(area) { reportArea(area) }
             // 並べ替えの途中は、置こうとしている所へ移した並びで見せる（離すと同じ並びで確定する。マスター指摘 2026-12-19）
-            val order = remember(folder.contents, hiddenLeafId, dropIndex) {
+            // 外へ持ち出している間は、残りが詰まる
+            val order = remember(folder.contents, hiddenLeafId, dropIndex, away) {
+                if (away != null) return@remember folder.contents.filterNot { it.id == away }
                 val from = folder.contents.indexOfFirst { it.id == hiddenLeafId }
                 if (from < 0 || dropIndex == null) folder.contents
                 else folder.contents.toMutableList().apply { add(dropIndex.coerceIn(0, lastIndex), removeAt(from)) }
@@ -415,11 +479,15 @@ fun LargeFolder(
                         // 場所が変わったアイコンは、ばねで新しい区画へ動く
                         val target = with(density) { IntOffset((originX + cellW * (i % 2)).roundToPx(), (originY + cellH * (i / 2)).roundToPx()) }
                         val pos by animateIntOffsetAsState(target, motion.defaultSpatialSpec(), label = "largeFolderSlot")
+                        val appear = rememberAppear(removed || leaf.id in initial || leaf.id == flying)
                         Box(
                             Modifier
                                 .offset { pos }
                                 .size(cellW, cellH)
-                                .graphicsLayer { alpha = if (leaf.id == hiddenLeafId) 0f else 1f },
+                                .graphicsLayer {
+                                    alpha = if (leaf.id == hiddenLeafId || leaf.id == flying) 0f else 1f
+                                    appear.value.coerceAtLeast(0f).let { scaleX = it; scaleY = it }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             LargeFolderIcon(leaf, state, spec, iconSize, onLaunch) { b, p -> onLeafLongPress(leaf, b, p) }
@@ -427,7 +495,8 @@ fun LargeFolder(
                     }
                 }
                 if (rest.isNotEmpty()) {
-                    Box(Modifier.offset(originX + cellW, originY + cellH).size(cellW, cellH), contentAlignment = Alignment.Center) {
+                    val appear = rememberAppear(removed || folder.contents.size > LARGE_FOLDER_SLOTS && initial.size == LARGE_FOLDER_SLOTS && rest.none { it.id == flying })
+                    Box(Modifier.offset(originX + cellW, originY + cellH).size(cellW, cellH).graphicsLayer { appear.value.coerceAtLeast(0f).let { scaleX = it; scaleY = it } }, contentAlignment = Alignment.Center) {
                         MoreTile(rest, state, spec, iconSize, colors)
                     }
                 }

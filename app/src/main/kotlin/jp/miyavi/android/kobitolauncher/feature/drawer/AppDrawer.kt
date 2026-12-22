@@ -116,6 +116,9 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberBoundsRef
 import jp.miyavi.android.kobitolauncher.core.designsystem.trackBounds
@@ -240,6 +243,9 @@ fun AppDrawerSheet(
     liftedKey: String? = null,
     /** ピン留めを並び替えている間の置き先（持ち上げたアプリと段の中の位置）。ほかのピン留めが場所を空ける。 */
     pinMove: Pair<String, Int>? = null,
+    /** ピン留めを外して、50 音順の場所に現れるところのアプリ（段で消えた後）。現れ終わったら [onArrived]。 */
+    arrivingKey: String? = null,
+    onArrived: () -> Unit = {},
     /** 見えている（開いている・開きかけ）か。閉じている間も組んだまま画面の下に置くので、透過効果の面はこの間だけ作る。 */
     active: Boolean = true,
 ) {
@@ -277,6 +283,17 @@ fun AppDrawerSheet(
                 query = ""
             }
         }
+    }
+    // ピン留めを外したアプリは、段から外れた並びになってから、小さい所からばねで弾んで現れる（ワープ。マスター指定 2026-12-22）。
+    // 画面の外の場所でも同じだけ進めて終える（後でスクロールしたときに急に現れないように）
+    val arrival = remember(arrivingKey) { Animatable(0f) }
+    val pinnedNow by rememberUpdatedState(state.pinnedApps)
+    val arrivalSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(arrivingKey) {
+        if (arrivingKey == null) return@LaunchedEffect
+        withTimeoutOrNull(ARRIVAL_WAIT_MS) { snapshotFlow { pinnedNow }.first { arrivingKey !in it } }
+        arrival.animateTo(1f, arrivalSpec)
+        onArrived()
     }
     // 閉じきったら一番上へ戻す（次に開いたときは先頭から。組み直していたときと同じ）
     LaunchedEffect(drawer, active) {
@@ -445,7 +462,7 @@ fun AppDrawerSheet(
                                     onLongPress(e, bounds, pointer, if (from < 0) null else PinGeometry(key, from, pinnedCount, columns, bounds))
                                 },
                                 pinned = true,
-                                lifted = key == liftedKey,
+                                lifted = key == liftedKey || key == arrivingKey,
                                 modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = placement, fadeOutSpec = null),
                             )
                         }
@@ -459,8 +476,9 @@ fun AppDrawerSheet(
                             pinned = !browsing && state.isPinned(entry),
                             // ピン留めを外して置き場へ吸い込まれている間は、一覧の側では見せない（二重に見えないように）
                             lifted = entry.componentKey() == liftedKey,
+                            appear = if (entry.componentKey() == arrivingKey) ({ arrival.value }) else null,
                             // ピン留めを外した・足したとき、並びがばねで詰まる（検索の結果は入れ替わりが多いので動かさない）
-                            modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = if (browsing) placement else null, fadeOutSpec = null),
+                            modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = if (browsing && entry.componentKey().let { it != liftedKey && it != arrivingKey }) placement else null, fadeOutSpec = null),
                         )
                     }
                     if (query.isNotBlank()) {
@@ -497,6 +515,8 @@ private fun DrawerTile(
     pinned: Boolean = false,
     /** ピン留めを並び替えている間、持ち上げているタイル（絵は指に付いているので、ここは空ける）。 */
     lifted: Boolean = false,
+    /** 現れる途中の大きさ（0 → 1。描く所で読む）。null ならそのまま。 */
+    appear: (() -> Float)? = null,
 ) {
     val bounds = rememberBoundsRef()
     var pressed by remember { mutableStateOf(false) }
@@ -517,7 +537,10 @@ private fun DrawerTile(
         pinned = pinned,
         modifier = modifier
             .height(cellH)
-            .graphicsLayer { alpha = if (lifted) 0f else 1f }
+            .graphicsLayer {
+                alpha = if (lifted) 0f else 1f
+                appear?.invoke()?.coerceAtLeast(0f)?.let { scaleX = it; scaleY = it }
+            }
             .trackBounds(bounds)
             .pointerInput(entry) {
                 detectTapGestures(
@@ -1007,6 +1030,9 @@ private fun WebSearchRow(query: String, onClick: () -> Unit) {
 @Composable
 private fun drawerInk(): Color =
     if (jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain) MaterialTheme.colorScheme.onSurface else OnWallpaper
+
+/** ピン留めを外した並びが届くのを待つ上限（届かなくても、隠したままにしない）。 */
+private const val ARRIVAL_WAIT_MS = 1000L
 
 /** アプリ一覧の上端を消す幅。 */
 private val DRAWER_TOP_FADE = Spacing.l

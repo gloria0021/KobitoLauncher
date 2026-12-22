@@ -171,6 +171,10 @@ fun HomeGrid(
     rows: Int,
     displaced: Map<Long, Cell>,
     modifier: Modifier = Modifier,
+    /** 同じ要素とみなす番号。編集中のスタックは、先頭が変わって id が変わっても同じ要素として扱う。 */
+    keyOf: (HomeItem) -> Long = { it.id },
+    /** ほどけて、このアプリだけが残った大のフォルダ（その姿から縮みながら変わる）。 */
+    meltedFrom: (HomeItem) -> FolderItem? = { null },
     content: @Composable (item: HomeItem, cellWidth: Dp, cellHeight: Dp) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -182,7 +186,7 @@ fun HomeGrid(
         val cellWpx = with(density) { cellW.toPx() }
         val cellHpx = with(density) { cellH.toPx() }
         for (item in items) {
-            key(item.id) {
+            key(keyOf(item)) {
                 val cell = displaced[item.id] ?: item.cell
                 val target = IntOffset((cell.x * cellWpx).roundToInt(), (cell.y * cellHpx).roundToInt())
                 val position = remember { Animatable(target, IntOffset.VectorConverter) }
@@ -192,17 +196,18 @@ fun HomeGrid(
                 // フォルダの小・大の切り替えは、元の矩形から新しい矩形へばねで広がる・縮む（急に変わっていた。マスター指摘 2026-12-22）。
                 // 置き場所は新しい大きさで決め、見た目だけを描く所で縮めて元の矩形に合わせる（毎フレーム並べ直さない）
                 val boxSize = androidx.compose.ui.geometry.Size(cellWpx * item.span.w, cellHpx * item.span.h)
-                val drawnSize = remember { Animatable(boxSize, androidx.compose.ui.geometry.Size.VectorConverter) }
+                val former = remember { meltedFrom(item) }
+                val drawnSize = remember { Animatable(former?.let { androidx.compose.ui.geometry.Size(cellWpx * it.span.w, cellHpx * it.span.h) } ?: boxSize, androidx.compose.ui.geometry.Size.VectorConverter) }
                 LaunchedEffect(boxSize) {
                     // ウィジェットは縮むときは枠がもう小さいので、すぐ合わせる
                     val growing = boxSize.width > drawnSize.value.width || boxSize.height > drawnSize.value.height
-                    if (removed || !(item is FolderItem || item is WidgetItem && growing)) drawnSize.snapTo(boxSize)
+                    if (removed || !(item is FolderItem || former != null || item is WidgetItem && growing)) drawnSize.snapTo(boxSize)
                     else drawnSize.animateTo(boxSize, motion.defaultSpatialSpec())
                 }
                 // フォルダの大・小の入れ替わりは、前の姿が同じ矩形のまま薄れ、新しい姿が濃くなる（1 つのフォルダが形を変えて見える）
-                val last = remember { arrayOfNulls<FolderItem>(1) }
+                val last = remember { arrayOf(former) }
                 val swap = remember((item as? FolderItem)?.large) {
-                    last[0]?.takeIf { !removed && item is FolderItem && it.large != item.large }?.let { FolderSwap(it) }
+                    last[0]?.takeIf { !removed && (item !is FolderItem || it.large != item.large) }?.let { FolderSwap(it) }
                 }
                 SideEffect { last[0] = item as? FolderItem }
                 LaunchedEffect(swap) {

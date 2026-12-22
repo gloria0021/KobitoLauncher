@@ -94,6 +94,28 @@ object WidgetSnapshots {
     internal fun remove(id: Long, layer: GraphicsLayer) { if (layers[id] === layer) layers.remove(id) }
 }
 
+/**
+ * スタックの中のウィジェットを作り直す時を決める。重ねて増えただけなら作り直さない（落とした瞬間に組み立てると、吸い込まれる動きが
+ * 引っかかる）。編集の間は待つ: 編集のカードは置いてあるウィジェットの描画を借りていて、作り直すと借り元が消え、残りのカードが
+ * 空になっていた（マスター指摘 2026-12-22）。待った分は、編集が終わった回にまとめて 1 回だけ作り直す。
+ */
+internal class StackRebuild(private var shown: List<Long>) {
+    private var pending = false
+    private var epoch = 0
+
+    fun epoch(ids: List<Long>, editing: Boolean): Int {
+        if (ids != shown) {
+            if (ids.take(shown.size) != shown) pending = true
+            shown = ids
+        }
+        if (pending && !editing) {
+            pending = false
+            epoch++
+        }
+        return epoch
+    }
+}
+
 /** スタックの中での、[i] 番の位置（0 が見えている所、+1 が下、-1 が上。最後の次は最初に戻る）。 */
 internal fun stackOffset(i: Int, pos: Float, n: Int): Float {
     val d = i - pos
@@ -116,6 +138,8 @@ fun WidgetStack(
     fontName: String?,
     onLongPress: (member: WidgetItem, Rect, Offset) -> Unit,
     onTap: () -> Unit,
+    /** このスタックを編集している（カードがここの描画を借りているので、終わるまで中のウィジェットを作り直さない）。 */
+    editing: Boolean = false,
 ) {
     val members = item.members
     val n = members.size
@@ -274,14 +298,10 @@ fun WidgetStack(
                     .glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), faceShape, depth = false),
             )
         }
-        // スタックの数が減ったら、中のウィジェットを部品ごと作り直す（重ねて増えたときは作り直さない。落とした瞬間に
-        // ウィジェットを組み立て直すと、吸い込まれる動きが引っかかる）。外した後に残ったウィジェットの透過効果が、隠していた間の位置の
-        // ずれを持ち越して 1 段上を映し、画面の上の外（壁紙の無い所）を映して白くなっていた。面だけを作り直しても直らず、新しい部品で
-        // 作られた側は正しかった（時計を前にしたまま外すと残った天気が白くなった。マスター指摘・実機で確認 2026-12-22）
-        val rebuilt = remember(item.id) { intArrayOf(n, 0) }
-        if (n < rebuilt[0]) rebuilt[1]++
-        rebuilt[0] = n
-        key(rebuilt[1]) {
+        // 並びが変わったら、中のウィジェットを部品ごと作り直す（[StackRebuild]）。外した後に残ったウィジェットの透過効果が、隠していた間の
+        // 位置のずれを持ち越して 1 段上（壁紙の無い所）を映し、白くなっていた。面だけを作り直しても直らなかった（実機で確認 2026-12-22）
+        val rebuild = remember { StackRebuild(ids) }
+        key(rebuild.epoch(ids, editing)) {
         members.forEachIndexed { i, m ->
             key(m.id) {
                 val visible by remember(i, n, pos) {
