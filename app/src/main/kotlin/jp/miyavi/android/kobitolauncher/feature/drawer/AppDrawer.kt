@@ -48,7 +48,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -331,7 +332,9 @@ fun AppDrawerSheet(
     Column(
         modifier
             .fillMaxSize()
-            .statusBarsPadding(),
+            // ピン留めを並び替える間は置き場のためにステータスバーを隠すが、その間も高さは変えない（隠れた分だけ一覧がせり上がり、
+            // 持ち上げた指とずれていた。ホームと同じ。マスター指摘 2026-12-22）
+            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility),
     ) {
         // 面に色を塗らないので、中身は壁紙の上の文字（白＋影）として描く（マスター指摘 2026-12-18: 黒文字で見えない）
         CompositionLocalProvider(LocalContentColor provides ink) {
