@@ -442,7 +442,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 folder != null -> folder = folder?.copy(open = false)
                 resizing != null -> resizing = null
                 drawer.isOpenOrOpening -> drawer.close()
-                else -> if (removed) pager.scrollToPage(0) else pager.animateScrollToPage(0)
+                // 別に動かす。ページ送りの途中だと、指の動きが優先されてこの動きは取り消される。同じ所で待っていると、その取り消しで
+                // ホームを受ける処理ごと終わり、以後ホームでアプリ一覧が閉じなくなった（マスター指摘 2026-12-23。HomePressTest）
+                else -> scope.launch { if (removed) pager.scrollToPage(0) else pager.animateScrollToPage(0) }
             }
         }
     }
