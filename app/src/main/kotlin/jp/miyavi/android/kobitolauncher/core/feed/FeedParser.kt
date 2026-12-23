@@ -153,6 +153,19 @@ object PageHead {
         return Card(image, description)
     }
 
+    /** ページが知らせているサイトのアイコンの場所（きれいに出る順）。SVG は端末で読めないので除く。 */
+    fun icons(html: String, url: String): List<String> = LINK.findAll(html).mapNotNull { m ->
+        val rel = FeedText.attribute(m.value, "rel")?.lowercase()?.split(' ').orEmpty()
+        val touch = rel.any { it.startsWith("apple-touch-icon") }
+        if (!touch && "icon" !in rel) return@mapNotNull null
+        val href = FeedText.attribute(m.value, "href")?.takeIf { !it.substringBefore('?').endsWith(".svg", true) && "svg" !in FeedText.attribute(m.value, "type").orEmpty() } ?: return@mapNotNull null
+        val size = FeedText.attribute(m.value, "sizes")?.lowercase()?.split(' ')?.maxOfOrNull { it.substringBefore('x').toIntOrNull() ?: 0 } ?: if (touch) TOUCH_SIZE else 0
+        FeedText.resolve(url, href)?.let { it to minOf(size, TOUCH_SIZE) + if (touch) 1 else 0 }
+    }.sortedByDescending { it.second }.map { it.first }.distinct().toList()
+
+    /** ホーム画面用のアイコンの、決まりの大きさ。 */
+    private const val TOUCH_SIZE = 180
+
     /** ページが知らせているフィードの場所。 */
     fun feeds(html: String, url: String): List<String> = LINK.findAll(html).mapNotNull { m ->
         val type = FeedText.attribute(m.value, "type")?.lowercase().orEmpty()

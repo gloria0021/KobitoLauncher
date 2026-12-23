@@ -283,7 +283,7 @@
     <string name="feed_source_original">オリジナル</string>
     <string name="feed_source_neo">Neo Feed</string>
     <string name="feed_neo_get">Neo Feed を入手</string>
-    <string name="feed_neo_get_summary">無料でオープンソースのニュースリーダー。配布ページを開きます</string>
+    <string name="feed_neo_get_summary">配布ページを表示</string>
     <string name="feed_neo_open">Neo Feed を開く</string>
     <string name="feed_neo_open_summary">読みたいサイトは Neo Feed で登録します</string>
     <string name="feed_neo_blend_note">壁紙になじませるには、Neo Feed の「設定」→「Theme」で「オーバーレイ背景の不透明度」を 0% にしてください。そのままだと、スワイプした瞬間に無地の背景が画面を覆います。</string>
@@ -351,14 +351,8 @@
     <string name="feed_layout">並べ方</string>
     <string name="feed_layout_magazine">紙面</string>
     <string name="feed_layout_list">一覧</string>
-    <string name="feed_open_how">記事の開き方</string>
-    <string name="feed_open_here">ここで</string>
-    <string name="feed_open_browser">ブラウザ</string>
     <string name="feed_fill">画像を補完</string>
     <string name="feed_fill_summary">画像の無い記事は、記事のページから画像と説明を取ります</string>
-    <string name="feed_wifi">画像は Wi-Fi のときだけ</string>
-    <string name="feed_wifi_summary">モバイル通信では文字だけにします</string>
-    <string name="feed_page_size">一度に出す件数</string>
     <string name="feed_mute">ミュートする言葉</string>
     <string name="feed_mute_none">なし</string>
     <string name="feed_mute_summary">見出しか説明に含む記事を出しません</string>

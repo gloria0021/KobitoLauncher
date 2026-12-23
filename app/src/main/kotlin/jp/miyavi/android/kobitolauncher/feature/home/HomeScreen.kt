@@ -279,8 +279,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val usesOriginal = settings.feedSource == jp.miyavi.android.kobitolauncher.core.model.FeedSource.Original
     val feed: jp.miyavi.android.kobitolauncher.core.feed.FeedSurface = if (usesOriginal) original else actions.feed
     val feedRef = rememberUpdatedState(feed)
-    // オリジナルは背景がベタ塗りで壁紙を覆うので、後ろのぼかしは要らない（Neo Feed は壁紙に載る）
-    fun feedDepth(): Float = if (feedRef.value === original) 0f else feedRef.value.progress
+    // 引き出した割合で、後ろの壁紙をぼかす。オリジナルは、透過効果を切っていればベタ塗りなので要らない
+    fun feedDepth(): Float = if (feedRef.value === original && !settings.translucency) 0f else feedRef.value.progress
     LaunchedEffect(usesOriginal, settings.feedEnabled) {
         original.enabled = usesOriginal && settings.feedEnabled
         if (!original.enabled) original.close(animate = false)
@@ -504,12 +504,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    // フィードの背景はベタ塗りなので、明るいテーマではステータスバーの印を濃くする（壁紙の上ではいつも白）
+    // 記事を開いている間と、透過効果を切っている間は、後ろの明るさでステータスバーの印の明暗を決める（壁紙の上ではいつも白）
     val feedSurface = MaterialTheme.colorScheme.surface
-    LaunchedEffect(original, feedSurface) {
+    val feedPlain = !settings.translucency
+    LaunchedEffect(original, feedSurface, feedPlain) {
         val window = (context as? android.app.Activity)?.window ?: return@LaunchedEffect
         val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
-        snapshotFlow { if (original.progress > 0.5f) (original.statusBack ?: feedSurface) to feedSurface else null }.distinctUntilChanged().collect { back ->
+        snapshotFlow { if (original.progress > 0.5f) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null }.distinctUntilChanged().collect { back ->
             bars.isAppearanceLightStatusBars = back != null && back.first.luminance() > LIGHT_BACK
             bars.isAppearanceLightNavigationBars = back != null && back.second.luminance() > LIGHT_BACK
         }
@@ -901,12 +902,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             if (wallpaperImage != null) {
                 WallpaperLayer(
                     wallpaperImage, pager, dim, scroll = settings.wallpaperScroll,
-                    modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f),
+                    modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f).glassSource(original.haze, HAZE_KEY_WALLPAPER, 0f),
                     revealKey = (state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id,
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
-                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedDepth()) })
+                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedDepth()) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
                 }
             } else if (dim > 0f) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
@@ -1316,7 +1317,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         }),
                 )
             }
-            if (feedVisible && usesOriginal) jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original) { notice() } else notice()
+            if (feedVisible && usesOriginal) jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original, original.cardTone) { notice() } else notice()
 
             // アイコンが中央へ飛び込む動き
             LaunchFlightLayer(flight)

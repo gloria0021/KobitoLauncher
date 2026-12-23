@@ -102,6 +102,7 @@ class FeedNet(
         private const val HEAD_MAX = 512 * 1024
         const val FEED_MAX = 4 * 1024 * 1024
         const val IMAGE_MAX = 10 * 1024 * 1024
+        const val ICON_MAX = 1024 * 1024
         private val CHARSET = Regex("charset\\s*=\\s*[\"']?([\\w-]+)", RegexOption.IGNORE_CASE)
     }
 }

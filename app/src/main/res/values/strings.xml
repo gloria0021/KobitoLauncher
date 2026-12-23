@@ -288,7 +288,7 @@
     <string name="feed_source_original">Original</string>
     <string name="feed_source_neo">Neo Feed</string>
     <string name="feed_neo_get">Get Neo Feed</string>
-    <string name="feed_neo_get_summary">A free, open-source news reader. Opens its download page</string>
+    <string name="feed_neo_get_summary">Show download page</string>
     <string name="feed_neo_open">Open Neo Feed</string>
     <string name="feed_neo_open_summary">Add the sites you want to follow there</string>
     <string name="feed_neo_blend_note">To blend the feed into your wallpaper, open Neo Feed’s Settings → Theme and set “Overlay background opacity” to 0%. Otherwise a plain background covers the screen as you swipe.</string>
@@ -356,14 +356,8 @@
     <string name="feed_layout">Layout</string>
     <string name="feed_layout_magazine">Magazine</string>
     <string name="feed_layout_list">List</string>
-    <string name="feed_open_how">Open articles</string>
-    <string name="feed_open_here">Here</string>
-    <string name="feed_open_browser">Browser</string>
     <string name="feed_fill">Fill in images</string>
     <string name="feed_fill_summary">For articles without an image, get one and a description from the article’s page</string>
-    <string name="feed_wifi">Images on Wi-Fi only</string>
-    <string name="feed_wifi_summary">Text only on mobile data</string>
-    <string name="feed_page_size">Articles at a time</string>
     <string name="feed_mute">Muted words</string>
     <string name="feed_mute_none">None</string>
     <string name="feed_mute_summary">Hides articles with these words in the title or description</string>

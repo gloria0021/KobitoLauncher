@@ -40,6 +40,11 @@ data class FeedSiteStatus(
     val edges: List<String> = emptyList(),
     /** このサイトの画像は、どれも同じ型（見出しの文字だけ）だった。 */
     val template: Boolean = false,
+    /** サイトのアイコンの手元のファイルの名前（取れなければ null）と、最後に調べた時刻。 */
+    val icon: String? = null,
+    val iconAt: Long = 0,
+    /** フィードが知らせている、サイトのページ。 */
+    val home: String? = null,
 )
 
 /** 手元に持つフィードの全部（1 つのファイル。設定ではないのでバックアップには入れない）。 */

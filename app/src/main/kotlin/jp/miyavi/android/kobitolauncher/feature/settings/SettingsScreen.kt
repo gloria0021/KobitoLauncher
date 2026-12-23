@@ -10,7 +10,6 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.iconPlate
 import jp.miyavi.android.kobitolauncher.core.feed.FeedProtocol
 import jp.miyavi.android.kobitolauncher.core.feed.NeoFeed
 import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
-import jp.miyavi.android.kobitolauncher.core.model.FeedOpen
 import jp.miyavi.android.kobitolauncher.core.model.FeedSource
 import androidx.compose.foundation.layout.imePadding
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
@@ -621,10 +620,7 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                         item { Gated(locked || s.feedSites.isEmpty(), ask) { ActionRow(R.drawable.ic_huge_upload, stringResource(R.string.feed_opml_export), null, shape = groupShape(3, 4)) { feedOpml.second() } } }
                         section(R.string.feed_section_reading)
                         item { Gated(locked, ask) { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } } }
-                        item { Gated(locked, ask) { Choice(stringResource(R.string.feed_open_how), listOf(FeedOpen.Here to R.string.feed_open_here, FeedOpen.Browser to R.string.feed_open_browser), s.feedOpen) { commit(s.copy(feedOpen = it)) } } }
-                        item { Gated(locked, ask) { NumberChoice(stringResource(R.string.feed_page_size), LauncherSettings.FEED_PAGE_SIZES, s.feedPageSize) { commit(s.copy(feedPageSize = it)) } } }
                         item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_fill), stringResource(R.string.feed_fill_summary), s.feedFillImages) { on -> commit(s.copy(feedFillImages = on)); if (on) scope.launch { feedRepo.retryPictures() } } } }
-                        item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_wifi), stringResource(R.string.feed_wifi_summary), s.feedImagesOnWifiOnly) { on -> commit(s.copy(feedImagesOnWifiOnly = on)); if (!on) scope.launch { feedRepo.retryPictures() } } } }
                         item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_blocked, stringResource(R.string.feed_mute), if (s.feedMutedWords.isEmpty()) stringResource(R.string.feed_mute_none) else s.feedMutedWords.joinToString("、")) { page = SettingsPage.FeedMute } } }
                     } else {
                         item {
@@ -999,10 +995,6 @@ private fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled
 @Composable
 private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) =
     TextChoice(label, options.map { (v, text) -> v to stringResource(text) }, selected, onSelect)
-
-/** 数から 1 つを選ぶ。 */
-@Composable
-private fun NumberChoice(label: String, options: List<Int>, selected: Int, onSelect: (Int) -> Unit) = TextChoice(label, options.map { it to it.toString() }, selected, onSelect)
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable

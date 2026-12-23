@@ -45,8 +45,6 @@ class FeedSettingsScreenTest {
             assertTrue(runBlocking { app.store.feedConsent.first() })
             flip("画像を補完"); pass(300)
             assertFalse(settings().feedFillImages)
-            tap("20"); pass(300)
-            assertEquals(20, settings().feedPageSize)
             shot("g2_allowed")
             tap("2 件"); pass(800)
             tap("あさの技術"); pass(800)

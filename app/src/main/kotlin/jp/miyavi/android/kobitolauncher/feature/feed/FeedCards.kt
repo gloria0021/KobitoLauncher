@@ -2,17 +2,6 @@ package jp.miyavi.android.kobitolauncher.feature.feed
 
 import android.content.Context
 import android.text.format.DateUtils
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.onSizeChanged
-import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
-import jp.miyavi.android.kobitolauncher.core.designsystem.PHOTO_INK_FADED
-import jp.miyavi.android.kobitolauncher.core.designsystem.PhotoInk
-import jp.miyavi.android.kobitolauncher.core.designsystem.menuSpec
-import jp.miyavi.android.kobitolauncher.core.designsystem.photoGlass
-import jp.miyavi.android.kobitolauncher.core.designsystem.photoInk
-import jp.miyavi.android.kobitolauncher.core.feed.FeedPictures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -31,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -39,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -78,6 +67,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.rememberBoundsRef
 import jp.miyavi.android.kobitolauncher.core.designsystem.trackBounds
 import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
 import jp.miyavi.android.kobitolauncher.core.feed.FeedOrder
+import jp.miyavi.android.kobitolauncher.core.feed.FeedPictures
 import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.launch
 
@@ -114,17 +104,32 @@ internal fun feedAge(context: Context, time: Long): String {
     else DateUtils.getRelativeTimeSpanString(time, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
 }
 
+/** サイト（フィードの場所）→ 手元のアイコン。取れなかったサイトは入っていない。 */
+internal val LocalFeedIcons = compositionLocalOf { emptyMap<String, String>() }
+
+/** サイトのアイコン。読めるまでは場所だけ取る。 */
 @Composable
-internal fun FeedMeta(article: FeedArticle, color: Color, modifier: Modifier = Modifier) {
+internal fun FeedSiteIcon(key: String, modifier: Modifier) {
+    val icon = rememberFeedPicture(key)
+    Box(modifier) { if (icon != null) Image(icon.image, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+}
+
+/**
+ * サイトの名前と時刻。アイコンがあれば左に添える。取れなかったサイトは名前だけを右へ寄せる
+ * （頭文字の丸で代えない。マスター指摘 2026-12-23）。[badge] は、右下に保存の印が重なるカード。
+ */
+@Composable
+internal fun FeedMeta(article: FeedArticle, color: Color, modifier: Modifier = Modifier, badge: Boolean = false) {
     val context = LocalContext.current
-    val colors = MaterialTheme.colorScheme
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        Box(Modifier.size(Dimens.feedSiteMark).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-            Text(article.siteName.take(1).uppercase(), color = colors.onPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-        }
+    val icon = LocalFeedIcons.current[article.site]
+    Row(
+        modifier.fillMaxWidth().padding(end = if (badge && article.saved) Dimens.feedSavedBadge else 0.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s, if (icon != null) Alignment.Start else Alignment.End),
+    ) {
+        if (icon != null) FeedSiteIcon(icon, Modifier.size(Dimens.feedSiteMark).clip(MaterialTheme.shapes.extraSmall))
         Text(
             article.siteName + " ・ " + feedAge(context, article.time), style = MaterialTheme.typography.bodySmall,
-            color = color.copy(alpha = PHOTO_INK_FADED), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = color.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -132,34 +137,29 @@ internal fun FeedMeta(article: FeedArticle, color: Color, modifier: Modifier = M
 /** カードの中身。記事を開くときも同じものを重ねて、そのまま広がったように見せる。 */
 @Composable
 internal fun FeedCardFace(article: FeedArticle, kind: FeedOrder.Kind, picture: String?, modifier: Modifier = Modifier) {
-    val photo = rememberFeedPicture(picture)
-    // 透過効果を切っていれば、写真を映さずベタ塗り
-    val plain = LocalGlass.current.plain
-    val glass = if (photo == null || plain || kind == FeedOrder.Kind.Word || kind == FeedOrder.Kind.WordAlt) null else rememberPhotoInk(photo, if (kind == FeedOrder.Kind.Hero) 0f else FEED_ROW_VEIL)
-    val ink = glass?.ink ?: feedColors(kind).second
+    val (_, ink) = feedColors(kind)
     val type = MaterialTheme.typography
-    var photoHeight by remember { mutableIntStateOf(0) }
     val title = @Composable { style: androidx.compose.ui.text.TextStyle, lines: Int ->
-        Text(article.title, style = style, color = ink.copy(alpha = if (article.read) PHOTO_INK_FADED else 1f), maxLines = lines, overflow = TextOverflow.Ellipsis)
+        Text(article.title, style = style, color = ink.copy(alpha = if (article.read) 0.7f else 1f), maxLines = lines, overflow = TextOverflow.Ellipsis)
     }
     when (kind) {
         FeedOrder.Kind.Hero -> Column(modifier) {
-            if (picture != null) FeedImage(picture, Modifier.fillMaxWidth().aspectRatio(FEED_HERO_RATIO).onSizeChanged { photoHeight = it.height })
-            Column((if (glass != null) Modifier.fillMaxWidth().photoGlass(photo!!.frost, glass, SquareShape, mirror = true) { photoHeight.toFloat() } else Modifier).padding(horizontal = Spacing.xl - Spacing.xs, vertical = Spacing.l)) {
+            if (picture != null) FeedImage(picture, Modifier.fillMaxWidth().aspectRatio(FEED_HERO_RATIO))
+            Column(Modifier.padding(horizontal = Spacing.xl - Spacing.xs, vertical = Spacing.l)) {
                 title(type.titleLarge.copy(fontWeight = FontWeight.SemiBold), 4)
                 FeedMeta(article, ink, Modifier.padding(top = Spacing.s))
             }
         }
-        FeedOrder.Kind.Row -> Row((if (glass != null) modifier.fillMaxWidth().photoGlass(photo!!.frost, glass, SquareShape, mirror = false) else modifier).padding(Spacing.m + Spacing.xxs), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        FeedOrder.Kind.Row -> Row(modifier.padding(Spacing.m + Spacing.xxs), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             Column(Modifier.weight(1f).padding(start = Spacing.xs, top = Spacing.xxs)) {
                 title(type.titleMedium.copy(fontWeight = FontWeight.SemiBold), 4)
-                FeedMeta(article, ink, Modifier.padding(top = Spacing.s))
+                FeedMeta(article, ink, Modifier.padding(top = Spacing.s), badge = picture == null)
             }
             if (picture != null) FeedImage(picture, Modifier.size(Dimens.feedThumbWidth, Dimens.feedThumbHeight).clip(MaterialTheme.shapes.large))
         }
         else -> Column(modifier.padding(horizontal = Spacing.xl - Spacing.xxs, vertical = Spacing.l + Spacing.xs)) {
             title(type.titleLarge.copy(fontWeight = FontWeight.SemiBold), 5)
-            FeedMeta(article, ink, Modifier.padding(top = Spacing.m))
+            FeedMeta(article, ink, Modifier.padding(top = Spacing.m), badge = true)
         }
     }
 }
@@ -276,23 +276,6 @@ internal fun FeedCard(
         }
     }
 }
-
-/** 写真の上の文字と、覆う濃さ。濃さの下限は、設定の透過効果の不透明度。 */
-@Composable
-private fun rememberPhotoInk(photo: FeedPictures.Photo, least: Float): PhotoInk {
-    val colors = MaterialTheme.colorScheme
-    val floor = maxOf(least, menuSpec().opacity)
-    return remember(photo, colors, floor) {
-        val themeDark = colors.surface.luminance() < 0.5f
-        photoInk(Color(photo.dark), Color(photo.light), inkOnDark = if (themeDark) colors.onSurface else colors.surface, inkOnLight = if (themeDark) colors.surface else colors.onSurface, themeDark, floor)
-    }
-}
-
-/** 角はカードの形で切るので、面は四角でよい。 */
-private val SquareShape = RoundedCornerShape(0.dp)
-
-/** 小さい行は続けて並ぶので、写真の色はうっすらに留める。 */
-private const val FEED_ROW_VEIL = 0.55f
 
 /** 大きい写真の縦横の比（共有用の画像の決まりの 1.91:1 に近く、文字が切れにくい）。 */
 internal const val FEED_HERO_RATIO = 1.78f

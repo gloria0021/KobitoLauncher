@@ -200,6 +200,34 @@ class FeedRepositoryTest {
         assertTrue(store.feedConsent.first())
     }
 
+    /** アイコンは 1 サイトに 1 回だけ取る。取れないサイトは、しばらく試し直さない。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.icons"]) fun fetchesSiteIconsOnce(): Unit = runBlocking {
+        val sites = listOf(site("a").copy(home = "https://a.example/top"), site("b"))
+        setUp(*sites.toTypedArray())
+        web["https://a.example/feed"] = rss("a", 1 to ""); web["https://b.example/feed"] = rss("b", 2 to "")
+        web["https://a.example/top"] = Reply("<html><head><link rel=\"icon\" href=\"/i.svg\"><link rel=\"icon\" sizes=\"16x16\" href=\"/s.png\"><link rel=\"apple-touch-icon\" href=\"/t.png\"></head></html>".toByteArray())
+        val b = Bitmap.createBitmap(180, 180, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.RED) }
+        web["https://a.example/t.png"] = Reply(ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
+        val r = repo()
+        r.ready()
+        r.fetchIcons(sites)
+        assertEquals("許可するまでつながない", emptyList<String>(), asked)
+        r.setConsent(true); r.refresh(force = true); asked.clear()
+        r.fetchIcons(sites)
+        assertEquals("大きいものを先に", listOf("https://a.example/top", "https://a.example/t.png"), asked.filter { "a.example" in it })
+        val key = r.cache.value!!.status["https://a.example/feed"]!!.icon!!
+        assertTrue(r.pictures.has(key))
+        assertNull(r.cache.value!!.status["https://b.example/feed"]!!.icon)
+        // 更新しても残り、もう取りに行かない
+        r.refresh(force = true); Thread.sleep(300)
+        assertTrue(r.pictures.has(key))
+        asked.clear(); r.fetchIcons(sites)
+        assertEquals(emptyList<String>(), asked)
+        clock += 8 * 86_400_000L
+        r.fetchIcons(sites)
+        assertTrue(asked.isNotEmpty() && asked.none { "a.example" in it })
+    }
+
     @Test @Config(instrumentedPackages = ["kobito.repo.probe"]) fun findsTheFeedOfAPage(): Unit = runBlocking {
         setUp()
         web["https://a.example"] = Reply(code = 301, headers = mapOf("Location" to "https://www.a.example/"))

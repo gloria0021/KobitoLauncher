@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
 import jp.miyavi.android.kobitolauncher.core.feed.FeedCache
 import jp.miyavi.android.kobitolauncher.core.feed.FeedPicture
+import jp.miyavi.android.kobitolauncher.core.feed.FeedSiteStatus
 import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
@@ -54,18 +55,39 @@ class FeedScreenTest {
         }
     }
 
+    /** 片方のサイトだけアイコンがある（もう片方は調べ済みで、取れなかった）。 */
+    private fun status(): Map<String, FeedSiteStatus> {
+        val b = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        Canvas(b).apply { drawColor(0xFFE4572E.toInt()); drawCircle(64f, 64f, 34f, Paint().apply { color = Color.WHITE }) }
+        app.cacheDir.resolve("feed").apply { mkdirs() }.resolve("icon").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val now = System.currentTimeMillis()
+        return mapOf(sites[0].url to FeedSiteStatus(icon = "icon", iconAt = now), sites[1].url to FeedSiteStatus(iconAt = now))
+    }
+
     private fun home(count: Int = 25, consent: Boolean = true, withSites: Boolean = true, layout: FeedLayout = FeedLayout.Magazine, glass: Boolean = false, then: (ScreenDriver, LauncherActivity) -> Unit) {
         runBlocking {
             app.store.replaceAll(HomeLayout(pages = listOf(Page(1))), emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = true, feedSites = if (withSites) sites else emptyList(), feedLayout = layout, translucency = glass))
             app.store.setFeedConsent(consent)
         }
         // 前の更新は「今」。開いても更新しないので、通信しない
-        app.filesDir.resolve("feed.json").writeText(LauncherJson.encodeToString(FeedCache.serializer(), FeedCache(if (count > 0) articles(count) else emptyList(), refreshedAt = System.currentTimeMillis())))
+        app.filesDir.resolve("feed.json").writeText(LauncherJson.encodeToString(FeedCache.serializer(), FeedCache(if (count > 0) articles(count) else emptyList(), status = status(), refreshedAt = System.currentTimeMillis())))
+        if (glass) wallpaper()
         val controller = Robolectric.buildActivity(LauncherActivity::class.java).setup()
         val screen = ScreenDriver(controller.get())
         screen.pass(2500)
         then(screen, controller.get())
         controller.pause().stop().destroy()
+    }
+
+    /** ランチャーで選んだ壁紙を置く（透ける背景と、その上の文字を絵で確かめる）。 */
+    private fun wallpaper() {
+        val dir = app.filesDir.resolve("wallpaper").apply { mkdirs() }
+        val b = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 540f, 1200f, 0xFF2F4A3A.toInt(), 0xFFC98A4B.toInt(), Shader.TileMode.CLAMP) })
+        for (i in 0 until 9) c.drawCircle(60f + i * 53f, 120f + i * 120f, 70f, Paint().apply { color = Color.HSVToColor(floatArrayOf(i * 40f, 0.6f, 0.9f)) })
+        dir.resolve("home.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        dir.resolve("system-id").writeText(android.app.WallpaperManager.getInstance(app).getWallpaperId(android.app.WallpaperManager.FLAG_SYSTEM).toString())
     }
 
     private fun ScreenDriver.at(x: Float, y: Float) = Offset(decor.width * x, decor.height * y)
@@ -135,15 +157,14 @@ class FeedScreenTest {
         assertTrue(a.originalFeed.ready)
     }
 
-    /** タブは上に残り、送った後でも切り替えられる。タブの上からも下へ引ける。 */
-    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.glass"]) fun tabsStayOnTop() = home(glass = true) { s, a ->
+    /** タブは見出しの日付と同じく、上へ送ると消える（カードが沈む所に重ねない）。一番上へ戻ると、また押せる。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.glass"]) fun tabsLeaveWithTheList() = home(glass = true) { s, a ->
         s.openFeed(a)
         s.shot("j1_top")
-        val rest = s.find("まちの電波")!!.boundsInRoot.top
         repeat(2) { s.flick(s.at(0.5f, 0.85f), s.at(0.5f, 0.4f)); s.pass(500); s.shot("j2_scroll$it") }
-        val stuck = requireNotNull(s.find("まちの電波")).boundsInRoot
-        assertTrue("上に残る", stuck.top > 0f && stuck.top < rest)
-        s.touch(stuck.center, 40); s.pass(800)
+        assertNull("記事に重ねて残さない", s.find("まちの電波"))
+        repeat(3) { s.flick(s.at(0.5f, 0.35f), s.at(0.5f, 0.85f)); s.pass(700) }
+        s.touch(requireNotNull(s.find("まちの電波")).boundsInRoot.center, 40); s.pass(800)
         s.shot("j3_tab")
         val y = s.find("すべて")!!.boundsInRoot.center.y
         s.flick(Offset(s.decor.width * 0.5f, y), Offset(s.decor.width * 0.5f, y + 60f)); s.pass(600)
@@ -153,6 +174,8 @@ class FeedScreenTest {
     @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.feed.night"]) fun nightLook() = home(glass = true) { s, a ->
         s.openFeed(a)
         s.shot("j4_night")
+        s.touch(s.at(0.5f, 0.6f), 900); s.pass(500); s.shot("j6_menu")
+        s.touch(s.at(0.5f, 0.97f), 40); s.pass(500)
         s.flick(s.at(0.5f, 0.85f), s.at(0.5f, 0.45f)); s.pass(500)
         s.shot("j5_night")
     }

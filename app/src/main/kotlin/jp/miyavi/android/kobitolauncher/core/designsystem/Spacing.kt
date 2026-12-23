@@ -59,7 +59,7 @@ object Dimens {
     val feedBar = 56.dp
     val feedThumbWidth = 122.dp
     val feedThumbHeight = 86.dp
-    val feedSiteMark = 18.dp
+    val feedSiteMark = 20.dp
     val feedSaveMark = 64.dp
     val feedSavedBadge = 32.dp
     val feedLoader = 56.dp

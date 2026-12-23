@@ -26,6 +26,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 - 利用者が登録したサイトのフィード（新しい記事の一覧）
 - 画面に出る記事のページと、その画像（「画像を補完」がオンのとき。ページからは画像と短い説明の場所だけを読みます）
+- 登録したサイトのトップページと、そのサイトのアイコン（1 サイトに 1 回。取れなければ日をあけて試し直します）
 - サイトを追加するときに、利用者が入力したアドレス
 
 つなぐのは、フィードを開いたとき・更新したとき・サイトを追加するときだけです。相手のサイトには、通常のインターネットの通信と同じく IP アドレスが伝わります。本アプリは、利用者や端末を見分ける番号・Cookie・読んだ記事・保存した記事・アプリの情報を送りません。作者にも何も送りません。許可は同じ画面からいつでも取り消せ、取り消すと通信は止まります。
@@ -88,6 +89,7 @@ When you choose to, the following is handed to other apps and services on your d
 When you allow the connection under "Feed" in settings, the app connects directly to:
 
 - the feeds (lists of new articles) of the sites you added
+- the top pages of the sites you added and their site icons (once per site; retried some days later if unavailable)
 - the pages and images of the articles shown on screen (when "Fill in images" is on; only the location of the image and a short description are read from the page)
 - the address you enter when adding a site
 

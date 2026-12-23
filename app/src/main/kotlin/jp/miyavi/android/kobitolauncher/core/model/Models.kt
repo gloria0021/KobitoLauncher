@@ -196,10 +196,6 @@ enum class FeedSource { Original, NeoFeed }
 @Serializable
 enum class FeedLayout { Magazine, List }
 
-/** 記事の開き方。ここで（要約を開き、続きはサイトへ）か、すぐブラウザで。 */
-@Serializable
-enum class FeedOpen { Here, Browser }
-
 /** 登録したサイト。[url] はフィードの場所（これで見分ける）、[home] はサイトの場所。 */
 @Serializable
 data class FeedSite(val url: String, val name: String, val home: String? = null, val images: Boolean = true)
@@ -296,13 +292,9 @@ data class LauncherSettings(
     /** 登録したサイト（並びの順。バックアップに入る。通信の許可は端末ごとなので入れない。LauncherStore の feedConsent）。 */
     val feedSites: List<FeedSite> = emptyList(),
     val feedLayout: FeedLayout = FeedLayout.Magazine,
-    val feedOpen: FeedOpen = FeedOpen.Here,
     /** フィードに画像が無い記事を、記事のページの共有用の画像と説明で補う（マスター指定 2026-12-23）。 */
     val feedFillImages: Boolean = true,
-    val feedImagesOnWifiOnly: Boolean = false,
     val feedMutedWords: List<String> = emptyList(),
-    /** 一度に出す件数。一番下まで来たら、この数ずつ足す（既定 10。マスター指定 2026-12-23）。 */
-    val feedPageSize: Int = 10,
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {
@@ -331,7 +323,6 @@ data class LauncherSettings(
         const val DEFAULT_BLUR_KIND_STRENGTH = 5
         val WALLPAPER_DIM = 0..60
         val WALLPAPER_BLUR = 0..10
-        val FEED_PAGE_SIZES = listOf(10, 20, 30)
         const val FEED_SITES_MAX = 100
         const val FEED_NAME_MAX = 60
         /** アプリの名前の上書きの長さの上限。 */
@@ -373,7 +364,6 @@ data class LauncherSettings(
         drawerPins = drawerPins.distinct(),
         feedSites = feedSites.filter { it.url.startsWith("https://") }.distinctBy { it.url }.take(FEED_SITES_MAX).map { it.copy(name = it.name.trim().take(FEED_NAME_MAX).ifEmpty { it.url }) },
         feedMutedWords = feedMutedWords.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-        feedPageSize = if (feedPageSize in FEED_PAGE_SIZES) feedPageSize else FEED_PAGE_SIZES.first(),
     )
 }
 

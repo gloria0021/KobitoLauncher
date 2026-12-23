@@ -11,7 +11,7 @@
     <!-- フィードの記事を取りに行くためだけ（憲章 IV）。入れたときに自動で付くので、アプリの中の許可（feedConsent）を別に置き、
          許可するまでは接続を作らない。通信する所は core/feed/FeedNet.kt の 1 つだけ -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 「画像は Wi-Fi のときだけ」と、圏外の知らせ -->
+    <!-- 圏外の知らせ -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <queries>

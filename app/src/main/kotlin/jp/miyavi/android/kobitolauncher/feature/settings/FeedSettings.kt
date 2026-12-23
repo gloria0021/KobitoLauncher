@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -98,7 +99,7 @@ internal fun FeedSitesList(settings: LauncherSettings, commit: (LauncherSettings
                 val top = if (i == 0) 24.dp else 6.dp
                 val bottom = if (i == sites.lastIndex) 24.dp else 6.dp
                 SiteRow(
-                    site, failures = cache?.status?.get(site.url)?.failures ?: 0, open = opened == site.url,
+                    site, icon = cache?.status?.get(site.url)?.icon, failures = cache?.status?.get(site.url)?.failures ?: 0, open = opened == site.url,
                     shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
                     onOpen = { opened = if (opened == site.url) null else site.url },
                     onRename = { name -> if (name.isNotBlank()) change(sites.map { if (it.url == site.url) it.copy(name = name.trim()) else it }) },
@@ -115,7 +116,7 @@ internal fun FeedSitesList(settings: LauncherSettings, commit: (LauncherSettings
 
 @Composable
 private fun SiteRow(
-    site: FeedSite, failures: Int, open: Boolean, shape: RoundedCornerShape, onOpen: () -> Unit, onRename: (String) -> Unit, onImages: (Boolean) -> Unit,
+    site: FeedSite, icon: String?, failures: Int, open: Boolean, shape: RoundedCornerShape, onOpen: () -> Unit, onRename: (String) -> Unit, onImages: (Boolean) -> Unit,
     onMove: (Int) -> Unit, canUp: Boolean, canDown: Boolean, onDelete: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -130,7 +131,8 @@ private fun SiteRow(
             Box(Modifier.size(40.dp).background(if (failures > 0) colors.errorContainer else colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
                 // 続けて受け取れていないサイトは、印の形でも分かる（FR-042）
                 if (failures > 0) Icon(painterResource(R.drawable.ic_huge_info), contentDescription = null, tint = colors.onErrorContainer, modifier = Modifier.size(20.dp))
-                else Text(site.name.take(1).uppercase(), color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                else if (icon != null) jp.miyavi.android.kobitolauncher.feature.feed.FeedSiteIcon(icon, Modifier.fillMaxSize().clip(CircleShape))
+                else Icon(painterResource(R.drawable.ic_huge_news), contentDescription = null, tint = colors.onPrimaryContainer, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(site.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

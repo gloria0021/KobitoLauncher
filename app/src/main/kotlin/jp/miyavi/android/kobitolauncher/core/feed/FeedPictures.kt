@@ -21,11 +21,8 @@ class FeedPictures(private val dir: File) {
     /** 縮めた絵と、その特徴。 */
     class Look(val key: String, val solid: Boolean, val edge: IntArray, val inner: IntArray)
 
-    /**
-     * 読んだ画像。[frost] は小さくぼかした絵（写真に重ねる透過効果の面に、下の写真の色を映す）。[dark]・[light] はその中の
-     * いちばん暗い・明るい所の色（上の文字が、どこでも読めるようにするため）、[top] は上の端の色（ステータスバーの印の明暗）。
-     */
-    class Photo(val image: ImageBitmap, val frost: ImageBitmap, val dark: Int, val light: Int, val top: Int)
+    /** 読んだ画像。[mean] は全体の、[top] は上の端の平均の色（上に載る文字と、ステータスバーの印の明暗を決める）。 */
+    class Photo(val image: ImageBitmap, val mean: Int, val top: Int)
 
     private val memory = object : LruCache<String, Photo>(MEMORY_KB) {
         override fun sizeOf(key: String, value: Photo) = value.image.width * value.image.height * 4 / 1024
@@ -57,6 +54,31 @@ class FeedPictures(private val dir: File) {
         look(key, bitmap)
     }.getOrNull()
 
+    /**
+     * サイトのアイコンを、小さく描いて手元に置く。粗いもの・絵として読めないものは null。後ろが抜けた細い印は、
+     * 明るいカードでも暗いカードでも見えるように、印と反対の明るさの台に載せる（台を持つ丸・角丸の印は、そのまま）。
+     */
+    fun keepIcon(url: String, bytes: ByteArray): String? = runCatching {
+        val source = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ -> decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+        if (minOf(source.width, source.height) < ICON_MIN || maxOf(source.width, source.height) > minOf(source.width, source.height) * 1.2f) return null
+        val small = Bitmap.createScaledBitmap(source, ICON_LOOK, ICON_LOOK, true)
+        val px = IntArray(ICON_LOOK * ICON_LOOK).also { small.getPixels(it, 0, ICON_LOOK, 0, 0, ICON_LOOK, ICON_LOOK) }
+        val solid = px.filter { Color.alpha(it) > 127 }
+        if (solid.isEmpty()) return null
+        val out = Bitmap.createBitmap(ICON_SIDE, ICON_SIDE, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val bare = solid.size < px.size * ICON_FILLED
+        if (bare) canvas.drawColor(if (solid.sumOf { ColorUtils.calculateLuminance(it) } / solid.size > ICON_PALE) Color.DKGRAY else Color.WHITE)
+        val inset = if (bare) ICON_SIDE * 0.12f else 0f
+        canvas.drawBitmap(source, null, android.graphics.RectF(inset, inset, ICON_SIDE - inset, ICON_SIDE - inset), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG))
+        val key = name(url) + "i"
+        dir.mkdirs()
+        val temp = File.createTempFile("incoming", null, dir)
+        temp.outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        temp.renameTo(file(key))
+        key
+    }.getOrNull()
+
     /** [keep] に無いファイルを消す。 */
     fun prune(used: Set<String>) {
         dir.listFiles()?.forEach { if (it.name !in used) it.delete() }
@@ -73,6 +95,12 @@ class FeedPictures(private val dir: File) {
         /** これより小さい絵は、印や追跡用とみなす。 */
         private const val MIN_SIDE = 120
         private const val QUALITY = 82
+        /** サイトのアイコン: 手元に置く一辺と、これより粗ければ使わない一辺、台を敷くかを決める値。 */
+        private const val ICON_SIDE = 128
+        private const val ICON_MIN = 32
+        private const val ICON_LOOK = 24
+        private const val ICON_FILLED = 0.7f
+        private const val ICON_PALE = 0.75
         private const val SW = 32
         private const val SH = 18
         private const val SOLID_SPREAD = 9.0
@@ -84,33 +112,11 @@ class FeedPictures(private val dir: File) {
 
         fun name(url: String): String = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 
-        private const val FROST_W = 64
-        private const val FROST_H = 36
-        private const val FROST_BLUR = 4
-
         internal fun photo(bitmap: Bitmap): Photo {
-            val px = IntArray(FROST_W * FROST_H)
-            Bitmap.createScaledBitmap(bitmap, FROST_W, FROST_H, true).getPixels(px, 0, FROST_W, 0, 0, FROST_W, FROST_H)
-            // 縦横の平均を 2 回ずつ（なめらかなぼけになる）。端の画素は繰り返す
-            repeat(2) { blur(px, FROST_W, FROST_H, 1, FROST_W); blur(px, FROST_H, FROST_W, FROST_W, 1) }
-            val sorted = px.sortedBy { ColorUtils.calculateLuminance(it) }
-            fun mean(rows: IntRange): Int { val a = rows.flatMap { y -> (0 until FROST_W).map { px[y * FROST_W + it] } }; return Color.rgb(a.sumOf(Color::red) / a.size, a.sumOf(Color::green) / a.size, a.sumOf(Color::blue) / a.size) }
-            val frost = Bitmap.createBitmap(px, FROST_W, FROST_H, Bitmap.Config.ARGB_8888)
-            return Photo(bitmap.asImageBitmap(), frost.asImageBitmap(), dark = sorted.first(), light = sorted.last(), top = mean(0..4))
-        }
-
-        /** [n] 画素の並びを [lines] 本、[FROST_BLUR] の幅で平均する。 */
-        private fun blur(px: IntArray, n: Int, lines: Int, step: Int, line: Int) {
-            val src = IntArray(n)
-            for (l in 0 until lines) {
-                for (i in 0 until n) src[i] = px[l * line + i * step]
-                for (i in 0 until n) {
-                    var r = 0; var g = 0; var b = 0
-                    for (k in -FROST_BLUR..FROST_BLUR) { val c = src[(i + k).coerceIn(0, n - 1)]; r += Color.red(c); g += Color.green(c); b += Color.blue(c) }
-                    val w = FROST_BLUR * 2 + 1
-                    px[l * line + i * step] = Color.rgb(r / w, g / w, b / w)
-                }
-            }
+            val px = IntArray(SW * SH)
+            Bitmap.createScaledBitmap(bitmap, SW, SH, true).getPixels(px, 0, SW, 0, 0, SW, SH)
+            fun mean(n: Int) = Color.rgb((0 until n).sumOf { Color.red(px[it]) } / n, (0 until n).sumOf { Color.green(px[it]) } / n, (0 until n).sumOf { Color.blue(px[it]) } / n)
+            return Photo(bitmap.asImageBitmap(), mean = mean(px.size), top = mean(SW * 2))
         }
 
         internal fun look(key: String, bitmap: Bitmap): Look {

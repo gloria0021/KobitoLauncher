@@ -30,7 +30,7 @@ import java.io.IOException
 
 /**
  * フィードの倉庫（specs/002-original-feed）。通信するのは、[refresh]（開いたとき・引いて更新）・[prepare]（画面に出る記事の画像）・
- * [probe]（サイトを足すとき）だけ。裏では動かない（憲章 V）。記事は手元の 1 つのファイルに持つ。
+ * [fetchIcons]（まだ持っていないサイトのアイコン）・[probe]（サイトを足すとき）だけ。裏では動かない（憲章 V）。記事は手元の 1 つのファイルに持つ。
  */
 class FeedRepository(
     private val context: Context,
@@ -172,14 +172,14 @@ class FeedRepository(
         got.forEach { g ->
             val st = status[g.site.url] ?: FeedSiteStatus()
             status[g.site.url] = when (g) {
-                is Got.New -> st.copy(etag = g.etag, lastModified = g.lastModified, lastOk = at, failures = 0)
+                is Got.New -> st.copy(home = g.feed.home ?: st.home, etag = g.etag, lastModified = g.lastModified, lastOk = at, failures = 0)
                 is Got.Same -> st.copy(lastOk = at, failures = 0)
                 is Got.Failed -> st.copy(failures = st.failures + 1)
             }
         }
         // 1 つも受け取れなかったときは「更新した」ことにしない（次に開いたら試し直す）
         val next = FeedCache(fresh + kept, status, if (got.all { it is Got.Failed }) c.refreshedAt else at)
-        tidy(next.articles.mapNotNullTo(HashSet()) { it.picture?.key })
+        tidy(next.articles.mapNotNullTo(HashSet()) { it.picture?.key }.apply { status.values.mapNotNullTo(this) { it.icon } })
         next
     }
 
@@ -195,14 +195,13 @@ class FeedRepository(
         val todo = targets.filter { a -> a.picture == null || a.picture.key != null && !pictures.has(a.picture.key) }
         if (todo.isEmpty()) return
         val canFetch = _consent.value == true && online()
-        val images = canFetch && (!settings.feedImagesOnWifiOnly || !metered())
         val found = java.util.concurrent.ConcurrentHashMap<String, Ready>()
         if (canFetch) withTimeoutOrNull(PREPARE_MS) {
             coroutineScope {
                 todo.map { a ->
                     async {
                         val site = sites[a.site]
-                        val wants = images && site?.images != false && _cache.value?.status?.get(a.site)?.template != true
+                        val wants = site?.images != false && _cache.value?.status?.get(a.site)?.template != true
                         lanes.withPermit { found[a.id] = ready(a, wants, settings.feedFillImages) }
                     }
                 }.awaitAll()
@@ -224,7 +223,7 @@ class FeedRepository(
                         r == null -> FeedPicture(retry = true)
                         a.site in template -> FeedPicture()
                         r.look != null && !r.look.solid -> FeedPicture(r.look.key, r.fromPage)
-                        else -> FeedPicture(retry = r.retry || !images)
+                        else -> FeedPicture(retry = r.retry)
                     }
                     val words = r?.description?.takeIf { a.summary.isEmpty() && it !in repeated && isWorth(it, a) }
                     a.copy(picture = picture, summary = words ?: a.summary)
@@ -235,6 +234,29 @@ class FeedRepository(
                 },
             )
         }
+    }
+
+    /**
+     * 登録したサイトのアイコンを、まだ持っていないサイトだけ取る（1 サイトに 1 回。取れなかったサイトは [ICON_RETRY_MS] たったら試し直す）。
+     * 取れないサイトは、名前だけで出す。
+     */
+    suspend fun fetchIcons(sites: List<FeedSite>) {
+        val status = ready().status
+        val todo = sites.filter { s -> status[s.url].let { st -> if (st?.icon != null) !pictures.has(st.icon) else now() - (st?.iconAt ?: 0) !in 0 until ICON_RETRY_MS } }
+        if (todo.isEmpty() || _consent.value != true || !online()) return
+        val found = coroutineScope { todo.map { s -> async { lanes.withPermit { s.url to icon(s.home ?: status[s.url]?.home ?: s.url) } } }.awaitAll() }
+        update { c -> c.copy(status = c.status + found.map { (url, key) -> url to (c.status[url] ?: FeedSiteStatus()).copy(icon = key, iconAt = now()) }) }
+    }
+
+    private suspend fun icon(home: String): String? {
+        val page = attempt { net.head(home) }
+        val at = page?.first ?: home
+        val places = page?.let { (url, html) -> PageHead.icons(html, url) }.orEmpty().take(ICON_TRIES) + listOfNotNull(FeedText.resolve(at, "/apple-touch-icon.png"), FeedText.resolve(at, "/favicon.ico"))
+        for (url in places.distinct()) {
+            val bytes = attempt { net.get(url, FeedNet.ICON_MAX) { it.body.readBytes() } } ?: continue
+            withContext(Dispatchers.Default) { pictures.keepIcon(url, bytes) }?.let { return it }
+        }
+        return null
     }
 
     private class Ready(val look: FeedPictures.Look?, val fromPage: Boolean, val description: String?, val retry: Boolean)
@@ -314,12 +336,13 @@ class FeedRepository(
 
     private val connectivity get() = context.getSystemService(ConnectivityManager::class.java)
     private fun online(): Boolean = connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-    private fun metered(): Boolean = connectivity.isActiveNetworkMetered
 
     companion object {
         /** 開いたときに更新する間隔（FR-010）。 */
         const val STALE_MS = 30 * 60_000L
         private const val PARALLEL = 6
+        private const val ICON_RETRY_MS = 7 * 86_400_000L
+        private const val ICON_TRIES = 3
         private const val PREPARE_MS = 6_000L
         private const val SHORT_WORDS = 80
         private const val PROBE_ENTRIES = 3
