@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.asAndroidBitmap
 import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.iconPlate
+import jp.miyavi.android.kobitolauncher.core.feed.FeedProtocol
+import jp.miyavi.android.kobitolauncher.core.feed.NeoFeed
+import jp.miyavi.android.kobitolauncher.core.model.FeedSource
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import android.app.NotificationManager
 import android.app.role.RoleManager
@@ -231,12 +234,15 @@ fun SettingsScreen(onBack: () -> Unit) {
     var notifGranted by remember { mutableStateOf(false) }
     var gestureGranted by remember { mutableStateOf(false) }
     var defaultHome by remember { mutableStateOf(true) }
+    // Neo Feed を開くもの（入っていなければ null）
+    var neoFeed by remember { mutableStateOf<Intent?>(null) }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             notifGranted = context.getSystemService(NotificationManager::class.java)
                 .isNotificationListenerAccessGranted(ComponentName(context, BadgeListenerService::class.java))
             gestureGranted = LauncherGestureService.isEnabled
+            neoFeed = context.packageManager.getLaunchIntentForPackage(FeedProtocol.PACKAGE)
             defaultHome = context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
         }
     }
@@ -481,6 +487,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                             s.effectiveIconStyle,
                         ) { commit(s.copy(iconStyle = it, themedIcons = it == IconStyle.Minimal)) }
                     }
+                    // アプリ一覧だけ通常に戻せる（ホームだけミニマルにしたい人のため。通常なら違いが無いので出さない。マスター指定 2026-12-23）
+                    if (s.effectiveIconStyle != IconStyle.Normal) item {
+                        Choice(
+                            stringResource(R.string.drawer_icon_style),
+                            listOf(false to R.string.drawer_icon_style_same, true to R.string.icon_style_normal),
+                            s.drawerPlainIcons,
+                        ) { commit(s.copy(drawerPlainIcons = it)) }
+                    }
                     // アイコンパック（マスター指定 2026-12-20）。パックの絵をそのまま見たいなら形と見た目を「通常」に
                     item {
                         val packLabel = iconPacks?.firstOrNull { it.packageName == s.iconPack }?.label
@@ -565,6 +579,35 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 if (s.fontFamily == null) stringResource(R.string.widget_custom_font_none) else stringResource(R.string.widget_custom_font_summary, s.fontFamily),
                                 s.widgetCustomFont && s.fontFamily != null,
                             ) { commit(s.copy(widgetCustomFont = it)) }
+                        }
+                    }
+                    // 左端のフィード（マスター指定 2026-12-23）。オリジナルはこれから作るので、選択肢に出すだけ
+                    section(R.string.section_feed)
+                    item { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled) { commit(s.copy(feedEnabled = it)) } }
+                    if (s.feedEnabled) {
+                        item {
+                            Choice(
+                                stringResource(R.string.feed_source),
+                                listOf(FeedSource.Original to R.string.feed_source_original, FeedSource.NeoFeed to R.string.feed_source_neo),
+                                s.feedSource,
+                                disabled = setOf(FeedSource.Original),
+                            ) { commit(s.copy(feedSource = it)) }
+                        }
+                        item {
+                            if (neoFeed == null) {
+                                ActionRow(R.drawable.ic_huge_download, stringResource(R.string.feed_neo_get), stringResource(R.string.feed_neo_get_summary), highlight = true, external = true) {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FeedProtocol.DOWNLOAD_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                }
+                            } else {
+                                ActionRow(R.drawable.ic_huge_globe, stringResource(R.string.feed_neo_open), stringResource(R.string.feed_neo_open_summary), external = true) {
+                                    NeoFeed.visited = true
+                                    runCatching { context.startActivity(neoFeed) }
+                                }
+                            }
+                        }
+                        if (neoFeed != null) {
+                            item { Note(stringResource(R.string.feed_neo_blend_note)) }
+                            item { Note(stringResource(R.string.feed_neo_overlay_note)) }
                         }
                     }
 
@@ -929,7 +972,7 @@ private fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, disabled: Set<T> = emptySet(), onSelect: (T) -> Unit) {
     val toggle = withToggleHaptics { }
     Column(Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s)) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = Spacing.xs))
@@ -942,6 +985,7 @@ private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, 
             options.forEachIndexed { i, (value, text) ->
                 ToggleButton(
                     checked = value == selected,
+                    enabled = value !in disabled,
                     onCheckedChange = { if (value != selected) { toggle(true); onSelect(value) } },
                     shapes = when (i) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()

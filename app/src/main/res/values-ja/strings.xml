@@ -14,6 +14,7 @@
     <string name="folder_cd">フォルダ %1$s、%2$d 個</string>
     <string name="folder_unnamed">名前なし</string>
     <string name="page_indicator_cd">ページ %1$d / %2$d</string>
+    <string name="page_indicator_feed_cd">右へスワイプでフィード</string>
     <string name="folder_rename">名前を変更</string>
     <string name="folder_rename_done">決定</string>
     <string name="folder_no_space">スペースがありません</string>
@@ -23,6 +24,10 @@
     <string name="folder_name_hint">フォルダ名</string>
 
     <string name="menu_remove">ホームから削除</string>
+    <string name="menu_remove_short">削除</string>
+    <string name="menu_remove_stack">スタックを削除</string>
+    <string name="removed_from_home">ホームから削除しました</string>
+    <string name="undo">元に戻す</string>
     <string name="menu_app_info">アプリ情報</string>
     <string name="menu_pin">ピン留め</string>
     <string name="menu_unpin">ピン留めを外す</string>
@@ -111,7 +116,7 @@
     <string name="section_default_home">既定のホーム</string>
     <string name="page_look_summary">テーマ・アイコンと名前・フォント</string>
     <string name="page_glass_summary">壁紙・透過効果の種類と強さ・ウィジェット</string>
-    <string name="page_home_summary">格子・ウィジェットのフォント</string>
+    <string name="page_home_summary">格子・ウィジェットのフォント・フィード</string>
     <string name="page_dock_summary">角丸・不透明度・数</string>
     <string name="page_drawer_summary">非表示のアプリ</string>
     <string name="page_gestures_summary">下へのスワイプ・ダブルタップ</string>
@@ -139,6 +144,8 @@
     <string name="icon_style_minimal">ミニマル</string>
     <string name="icon_style_ai_era">AI Era</string>
     <string name="icon_style_glass">透過効果</string>
+    <string name="drawer_icon_style">アプリ一覧のアイコン</string>
+    <string name="drawer_icon_style_same">ホームと同じ</string>
     <string name="themed_icons_summary">すべてのアイコンをテーマの色でミニマルに描く（Pixel と同じ）</string>
     <string name="grid_columns">横の数</string>
     <string name="grid_rows">縦の数</string>
@@ -273,4 +280,16 @@
     <string name="app_settings_icon_photo_failed">その画像は読めなかった</string>
     <string name="version_label">バージョン</string>
     <string name="version_value">%1$s（%2$d）</string>
+    <string name="section_feed">フィード</string>
+    <string name="feed_show">フィードを表示</string>
+    <string name="feed_show_summary">ホームの 1 ページ目で右へスワイプすると出ます</string>
+    <string name="feed_source">ソース</string>
+    <string name="feed_source_original">オリジナル（準備中）</string>
+    <string name="feed_source_neo">Neo Feed</string>
+    <string name="feed_neo_get">Neo Feed を入手</string>
+    <string name="feed_neo_get_summary">無料でオープンソースのニュースリーダー。配布ページを開きます</string>
+    <string name="feed_neo_open">Neo Feed を開く</string>
+    <string name="feed_neo_open_summary">読みたいサイトは Neo Feed で登録します</string>
+    <string name="feed_neo_blend_note">壁紙になじませるには、Neo Feed の「設定」→「Theme」で「オーバーレイ背景の不透明度」を 0% にしてください。そのままだと、スワイプした瞬間に無地の背景が画面を覆います。</string>
+    <string name="feed_neo_overlay_note">記事を押しても開かないときは、Neo Feed に「他のアプリの上に重ねて表示」を許可してください。記事を取得するのは Neo Feed で、KobitoLauncher は通信しません。</string>
 </resources>

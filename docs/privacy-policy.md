@@ -1,6 +1,6 @@
 # KobitoLauncher プライバシーポリシー / Privacy Policy
 
-最終更新日 / Last updated: 2026-12-19
+最終更新日 / Last updated: 2026-12-23
 
 [日本語](#日本語) ・ [English](#english)
 
@@ -18,6 +18,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 - ブラウザで検索：アプリ一覧の「ブラウザで検索」を押したときだけ、入力した言葉で Google の検索結果を端末のブラウザで開きます。検索の扱いはブラウザと Google の方針に従います。
 - フォント：設定でフォントを選んだときだけ、フォントの名前を Google Play 開発者サービスのフォントの提供元に渡して取得します。本アプリが直接ダウンロードするのではなく、取得は Google Play 開発者サービスが行います。
+- フィード：設定の「フィードを表示」をオンにし、別のアプリ「Neo Feed」を入れているときだけ、ホームの左端に Neo Feed の画面を表示します。記事の取得と表示は Neo Feed が行い、その扱いは Neo Feed の方針に従います。本アプリが Neo Feed に渡すのは、画面を重ねて動かすための情報（画面の大きさ・言語・明暗などの表示の設定と、指で動かした位置）だけです。
 
 ### 端末の中だけに保存する情報
 
@@ -69,6 +70,7 @@ When you choose to, the following is handed to other apps and services on your d
 
 - Search in browser: only when you tap "Search in browser" in the app list, the words you typed are opened as a Google search in your browser. The search is handled under the policies of your browser and Google.
 - Fonts: only when you choose a font in settings, the font's name is passed to the font provider of Google Play services, which downloads it. The app itself does not download anything.
+- Feed: only when you turn on "Show feed" in settings and have the separate app "Neo Feed" installed, Neo Feed's screen is shown to the left of the home screen. Neo Feed downloads and displays the articles under its own policy. The app passes Neo Feed only what is needed to place and move that screen (display settings such as screen size, language, and light/dark mode, and the position of your swipe).
 
 ### Information stored only on your device
 

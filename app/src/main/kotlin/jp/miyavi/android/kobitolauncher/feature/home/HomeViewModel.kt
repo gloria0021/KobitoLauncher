@@ -250,6 +250,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeItem(id: Long) = updateLayout { GridPlacement.removeItem(it, id) }
 
+    /** 「元に戻す」: 外した [item] を戻す（[before] は外す前の配置）。 */
+    fun restoreRemoved(before: HomeLayout, item: HomeItem) = updateLayout { GridPlacement.restoreRemoved(it, before, item, settings.columns, settings.rows) }
+
+    /**
+     * 外したものの後始末（ウィジェットの番号を返し、ショートカットのピン留めを外す）。「元に戻す」が押せなくなってから呼ぶ。
+     * 待つ間に同じショートカットを置き直していたら（[layout]）、ピン留めは残す。
+     */
+    fun releaseRemoved(item: HomeItem, layout: HomeLayout) {
+        if (item is WidgetItem) item.members.forEach { if (!it.unbound) app.widgets.deleteId(it.appWidgetId) }
+        if (item is ShortcutItem) {
+            val used = layout.allItems().flatMap { if (it is FolderItem) it.contents.asSequence() else sequenceOf(it) }
+                .any { it is ShortcutItem && it.packageName == item.packageName && it.shortcutId == item.shortcutId }
+            if (!used) unpinIfShortcut(item)
+        }
+    }
+
     fun hide(key: AppKey) {
         // 隠したらピン留めも外す（戻したときに勝手に先頭へ出ないように）
         unpin(key)

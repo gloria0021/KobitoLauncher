@@ -188,6 +188,10 @@ enum class ColorTheme { Dynamic, Standard, Custom }
 @Serializable
 enum class DarkMode { Auto, Light, Dark }
 
+/** フィードの出どころ（マスター指定 2026-12-23）。オリジナルはまだ無く、設定に「準備中」として出すだけ（選べない）。 */
+@Serializable
+enum class FeedSource { Original, NeoFeed }
+
 @Serializable
 data class LauncherSettings(
     val colorTheme: ColorTheme = ColorTheme.Dynamic,
@@ -223,6 +227,10 @@ data class LauncherSettings(
     val themedIcons: Boolean = false,
     /** アイコンの見た目。null は古い保存（[themedIcons] から決める）。 */
     val iconStyle: IconStyle? = null,
+    /**
+     * アプリ一覧のアイコンは通常の見た目のままにする（ホームだけミニマルなどにしたい人のため。既定はホームと同じ。マスター指定 2026-12-23）。
+     */
+    val drawerPlainIcons: Boolean = false,
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
     val columns: Int = 4,
     val rows: Int = 6,
@@ -270,6 +278,9 @@ data class LauncherSettings(
     val iconPack: String? = null,
     /** アプリごとのアイコンの差し替え（キーは「パッケージ名/クラス名」）。全体のパックより先に当てる。 */
     val iconOverrides: Map<String, IconOverride> = emptyMap(),
+    /** ホームの 1 ページ目の左にフィードを出すか（既定オフ。マスター指定 2026-12-23）。 */
+    val feedEnabled: Boolean = false,
+    val feedSource: FeedSource = FeedSource.NeoFeed,
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {
@@ -311,6 +322,9 @@ data class LauncherSettings(
 
     /** 今のアイコンの見た目（古い保存は「ミニマルアイコン」のスイッチから）。 */
     val effectiveIconStyle: IconStyle get() = iconStyle ?: if (themedIcons) IconStyle.Minimal else IconStyle.Normal
+
+    /** アプリ一覧のアイコンの見た目。 */
+    val drawerIconStyle: IconStyle get() = if (drawerPlainIcons) IconStyle.Normal else effectiveIconStyle
 
     fun sanitized(): LauncherSettings = copy(
         // 内蔵していた LINE Seed JP は外した（マスター指定 2026-12-19）。選んでいたら端末のフォントに戻す

@@ -32,7 +32,10 @@ import jp.miyavi.android.kobitolauncher.feature.home.LauncherActions
 import jp.miyavi.android.kobitolauncher.feature.settings.SettingsActivity
 import jp.miyavi.android.kobitolauncher.feature.widgets.spanFor
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import jp.miyavi.android.kobitolauncher.core.model.FeedSource
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +77,8 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         if (result.resultCode == RESULT_OK) placeWidget(p) else cancelWidget()
     }
 
+    override val feed by lazy { jp.miyavi.android.kobitolauncher.core.feed.NeoFeed(this) }
+
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshDefaultHome() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,6 +89,10 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         super.onCreate(savedInstanceState)
         // ウィジェットの許可・設定の画面に出ている間にランチャーが作り直されても、結果を受け取れるようにする
         savedInstanceState?.let(::restorePending)
+        // 左端のフィード。オフの間はつながない
+        lifecycleScope.launch {
+            launcherApp.store.settings.map { it.feedEnabled && it.feedSource == FeedSource.NeoFeed }.distinctUntilChanged().collect { feed.setEnabled(it) }
+        }
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             LauncherTheme(state.settings.colorTheme, state.settings.customSeedArgb, state.settings.fontFamily) {
@@ -101,6 +110,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         started = true
         viewModel.setVisible(true)
         launcherApp.widgets.startListening()
+        feed.onStart()
         launcherApp.wallpaper.refresh()
         refreshDefaultHome()
     }
@@ -168,7 +178,23 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         started = false
         viewModel.setVisible(false)
         launcherApp.widgets.stopListening()
+        feed.onStop()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        feed.onDestroy()
+        super.onDestroy()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        feed.attach()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        feed.attach()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -178,7 +204,8 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             // ホームの画面が見えている間に届いたら「ホームにいるときのホーム」。ジェスチャーでは onPause の後に届き、
             // 検索欄に入力中（キーボードが出ている）だとフォーカスも外れていて、アプリ一覧が閉じなかった（マスター指摘 2026-12-20）。
             // 別のアプリから戻ってきたときは、ランチャーは止まっている（onStop の後）ので、ここには入らない
-            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit)
+            // フィードから開いた記事を見ているときのホームは、フィードではなくホームへ戻る（「戻る」ならフィードのまま）
+            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit) else feed.close(animate = false)
         }
     }
 
@@ -211,6 +238,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         if (isEmpty) null else Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
 
     override fun launchApp(entry: AppEntry, bounds: androidx.compose.ui.geometry.Rect, icon: androidx.compose.ui.graphics.ImageBitmap?, systemAnimation: Boolean) {
+        if (entry.component.packageName == jp.miyavi.android.kobitolauncher.core.feed.FeedProtocol.PACKAGE) jp.miyavi.android.kobitolauncher.core.feed.NeoFeed.visited = true
         // 押した所（sourceBounds）はいつも渡す。動きの指定は、ランチャー側で飛び込む動きをしないときだけ
         runCatching { launcherApp.apps.launch(entry, bounds.toAndroid(), if (systemAnimation) options(bounds, icon) else null) }
     }

@@ -5,7 +5,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands
+import jp.miyavi.android.kobitolauncher.core.designsystem.readableAccent
 import jp.miyavi.android.kobitolauncher.core.designsystem.shouldInvertInk
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +26,14 @@ class GlassInkTest {
     fun lightThemeOnDarkWallpaperTurnsInkLight() {
         val darkHills = Color(0xFF34371F)
         assertTrue(shouldInvertInk(ink, inverse, lightTint.compositeOver(darkHills)))
+    }
+
+    /** お知らせの「元に戻す」が、ライトの濃い差し色のまま暗い壁紙に沈んだ（マスター指摘 2026-12-23）。 */
+    @Test
+    fun accentThatSinksFallsBackToInk() {
+        val back = lightTint.compositeOver(Color(0xFF34371F))
+        assertEquals(inverse, readableAccent(Color(0xFF5C5E22), inverse, back))
+        assertEquals(Color(0xFFD5D69A), readableAccent(Color(0xFFD5D69A), inverse, back))
     }
 
     @Test

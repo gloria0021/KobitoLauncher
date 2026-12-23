@@ -12,7 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +46,7 @@ fun LauncherSnackbarHost(host: SnackbarHostState, modifier: Modifier = Modifier)
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 val action = data.visuals.actionLabel
-                if (action != null) TextButton(onClick = data::performAction) { Text(action) } else Spacer(Modifier.width(Spacing.m))
+                if (action != null) GlassTextButton(action, onClick = data::performAction) else Spacer(Modifier.width(Spacing.m))
             }
         }
     }

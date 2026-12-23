@@ -53,7 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -187,7 +186,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherSnackbarHost
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.DisposableEffect
@@ -213,6 +214,8 @@ interface LauncherActions {
     /** Google アプリがあれば検索を渡す関数、無ければ null（FR-036）。 */
     val webSearch: ((String) -> Unit)?
     fun requestDefaultHome()
+    /** ホームの 1 ページ目の左のフィード（設定でオンのときだけつながる）。 */
+    val feed: jp.miyavi.android.kobitolauncher.core.feed.NeoFeed
 }
 
 /** 長押しのメニューの中身。 */
@@ -221,7 +224,7 @@ private sealed interface MenuRequest {
     data class Item(val item: HomeItem, val entry: AppEntry?, val origin: DragOrigin, override val anchor: Rect) : MenuRequest
     data class Home(override val anchor: Rect) : MenuRequest
     /** [member] はスタックの中で見えていたウィジェット（スタックでなければ [item]）。 */
-    data class Widget(val item: WidgetItem, override val anchor: Rect, val member: WidgetItem = item) : MenuRequest
+    data class Widget(val item: WidgetItem, val origin: DragOrigin, override val anchor: Rect, val member: WidgetItem = item) : MenuRequest
 }
 
 private data class OpenFolder(val id: Long, val origin: Rect, val open: Boolean)
@@ -253,6 +256,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     // 透過効果のアイコンの印の明暗は、ページ全体の壁紙の主な色で決める
     val iconWallpaper = (state.wallpaperLook?.primary ?: state.wallpaperBottom)?.let { androidx.compose.ui.graphics.Color(it) }
     val iconSpec = rememberIconSpec(settings.iconShape, settings.effectiveIconStyle, iconWallpaper)
+    // アプリ一覧だけ通常の見た目にもできる（マスター指定 2026-12-23）
+    val drawerIconSpec = rememberIconSpec(settings.iconShape, settings.drawerIconStyle, iconWallpaper)
     val flingPx = with(density) { FLING_VELOCITY_DP.dp.toPx() }
     /** ページの止まり方（行き過ぎない標準のスキーム。AGENTS.md 2.8 の 5）。 */
     val pageSettleSpec = LargeMotionScheme.defaultSpatialSpec<Float>()
@@ -299,6 +304,42 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     var arrivingKey by remember { mutableStateOf<String?>(null) }
     // フォルダの出入りの動き（ドラッグの処理と互いに使うので、後から入れる）
     val fxRef = remember { arrayOfNulls<FolderFx>(1) }
+
+    /**
+     * ホーム・ドック・フォルダから外し、「元に戻す」を出す（上端の置き場へ落とした・メニューの「削除」。マスター指定 2026-12-23）。
+     * ウィジェットの番号とショートカットのピン留めは、戻せなくなってから手放す（先に手放すと、戻しても中身が無い）。
+     */
+    fun removeFromHome(item: HomeItem, origin: DragOrigin) {
+        val before = layoutRef.value
+        val after = GridPlacement.removeItem(before, item.id)
+        if (!removed) fxRef[0]?.onCommit(before, after, item.id, origin, DropTarget.Action(DragAction.Remove))
+        optimistic = GridPlacement.trimEmptyPages(after)
+        viewModel.removeItem(item.id)
+        // 続けて外したら、前のお知らせは閉じて新しい方をすぐ出す（前のものはそこで確定する）
+        snackbar.currentSnackbarData?.dismiss()
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            var undone = false
+            try {
+                undone = snackbar.showSnackbar(
+                    resources.getString(R.string.removed_from_home), resources.getString(R.string.undo), duration = SnackbarDuration.Short,
+                ) == SnackbarResult.ActionPerformed
+            } finally {
+                // 画面が作り直されて待てなくなったときも、ここで手放す
+                if (!undone) viewModel.releaseRemoved(item, layoutRef.value)
+            }
+            if (!undone) return@launch
+            val s = stateRef.value.settings
+            val restored = GridPlacement.restoreRemoved(layoutRef.value, before, item, s.columns, s.rows)
+            optimistic = restored
+            viewModel.restoreRemoved(before, item)
+            // 別のページに戻ったら、そこを見せる
+            val page = restored.pages.indexOfFirst { p -> p.items.any { it.id == item.id || it is FolderItem && it.contents.any { c -> c.id == item.id } } }
+            if (page >= 0 && page != pager.currentPage) {
+                snapshotFlow { pager.pageCount }.first { it > page }
+                if (removed) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = pageSettleSpec)
+            }
+        }
+    }
     val drag = remember {
         DragController(
             scope = scope,
@@ -313,13 +354,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             animationsRemoved = { removed },
             commit = { item, origin, target ->
                 if (target == DropTarget.Action(DragAction.Remove)) {
-                    // × の置き場: ホームから外す（ウィジェットは番号も返す。ピン留めのショートカットは外す）
-                    viewModel.unpinIfShortcut(item)
-                    if (item is WidgetItem) item.members.forEach { if (!it.unbound) context.launcherApp.widgets.deleteId(it.appWidgetId) }
-                    val after = GridPlacement.removeItem(layoutRef.value, item.id)
-                    if (!removed) fxRef[0]?.onCommit(layoutRef.value, after, item.id, origin, target)
-                    optimistic = GridPlacement.trimEmptyPages(after)
-                    viewModel.removeItem(item.id)
+                    // × の置き場: ホームから外す
+                    removeFromHome(item, origin)
                     true
                 } else if (target == DropTarget.Action(DragAction.Cancel)) {
                     // キャンセル: 何もしない（アプリ一覧から持ち出したのをやめる。マスター指定 2026-12-20）
@@ -401,6 +437,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     LaunchedEffect(homePressed) {
         homePressed.collect {
             when {
+                actions.feed.close(animate = !removed) -> Unit
                 menu != null -> dismissMenu()
                 folder != null -> folder = folder?.copy(open = false)
                 resizing != null -> resizing = null
@@ -465,7 +502,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
         max = if (settings.translucency) drawerBackdropRadius(settings.commonStrength) else WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         enabled = windowBlur && !state.powerSave && wallpaperImage == null,
-        depth = { maxOf(drawer.progress.value, windowDepth.value()) },
+        depth = { maxOf(drawer.progress.value, windowDepth.value(), actions.feed.progress) },
     )
 
     /**
@@ -571,11 +608,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
     // 透過効果のアイコンは印だけなので、飛び込む動きの地の色はテーマの面の色にする
     val flightFallback = MaterialTheme.colorScheme.surfaceContainerHigh
-    fun launchEntry(entry: AppEntry, bounds: Rect, itemId: Long? = null) {
+    fun launchEntry(entry: AppEntry, bounds: Rect, itemId: Long? = null, spec: IconSpec = iconSpec) {
         // 透過効果のアイコンは、取ってあればアプリの元のアイコンで飛ぶ（アプリの起動画面の色へつながる）
         val iconKey = appIconKey(entry, context.launcherApp.iconSource.state.value)
-        val icon = (if (iconSpec.glass) context.launcherApp.icons.peek(iconKey, iconSpec.copy(glass = false)) else null)
-            ?: context.launcherApp.icons.peek(iconKey, iconSpec)
+        val icon = (if (spec.glass) context.launcherApp.icons.peek(iconKey, spec.copy(glass = false)) else null)
+            ?: context.launcherApp.icons.peek(iconKey, spec)
         // アイコンがゆったり中央へ広がり、少し遅れて開いた OS の窓が、広がりきる頃に重なる（AGENTS.md 2.8 の例外。マスター承認）
         val flying = icon != null && !removed && !bounds.isEmpty
         recede()
@@ -638,6 +675,34 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         scope.launch { if (removed) pager.scrollToPage(target) else pager.animateScrollToPage(target, animationSpec = pageSettleSpec) }
     }
 
+    // 右から左へ書く言語では、左右が入れ替わる
+    val feedSide = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
+    val feedSideRef = rememberUpdatedState(feedSide)
+
+    /** 1 ページ目で止まっていて、[dx] がフィードを引き出す向きか。 */
+    fun pullsFeed(dx: Float): Boolean =
+        actions.feed.ready && dx * feedSideRef.value > 0f && pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f
+
+    /** フィードを指に付けて引き出す。離した後にどちらへ止まるかは、速さと位置から Neo Feed が決める。 */
+    suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.pullFeed(id: androidx.compose.ui.input.pointer.PointerId, first: Float) {
+        val feed = actions.feed
+        val width = size.width.toFloat().coerceAtLeast(1f)
+        var x = first * feedSideRef.value
+        feed.startScroll()
+        try {
+            feed.scrollTo(x / width)
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
+                change.consume()
+                if (!change.pressed) break
+                x += change.positionChangeIgnoreConsumed().x * feedSideRef.value
+                feed.scrollTo(x / width)
+            }
+        } finally {
+            feed.endScroll()
+        }
+    }
+
     fun swipeTargetAt(p: Offset): Triple<AppEntry, Rect, Long>? {
         val st = stateRef.value
         if (st.settings.swipeApps.isEmpty()) return null
@@ -685,6 +750,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             if (dim > 0f) scrimColor.copy(alpha = dim).compositeOver(c) else c
         }
     }
+    // フィードは壁紙の上に載るので、文字の明暗を壁紙に合わせてもらう
+    val feedNight = wallpaperTone?.at(0f, 1f)?.let {
+        jp.miyavi.android.kobitolauncher.core.designsystem.shouldInvertInk(androidx.compose.ui.graphics.Color.Black, androidx.compose.ui.graphics.Color.White, it)
+    } ?: dark
+    LaunchedEffect(feedNight) { actions.feed.setNight(feedNight) }
     CompositionLocalProvider(LocalFolderFx provides folderFx, LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides wallpaperTone) {
         BoxWithConstraints(
             Modifier
@@ -716,7 +786,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null) return@awaitEachGesture
+                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null || actions.feed.progress > 0f) return@awaitEachGesture
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
@@ -732,6 +802,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             if (drag.isActive || change.isConsumed) return@awaitEachGesture
                             total += change.positionChangeIgnoreConsumed()
                             if (kotlin.math.abs(total.x) > slop && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) {
+                                if (pullsFeed(total.x)) {
+                                    change.consume()
+                                    pullFeed(down.id, total.x - slop * kotlin.math.sign(total.x))
+                                    return@awaitEachGesture
+                                }
                                 // ページの中はページ送りに任せる。ドック・検索欄など、ページの外からの横のスワイプは、こちらでページを送る
                                 // （ページの外では横のスワイプが効かなかった。Pixel と同じくドックの上でも送れる。マスター指摘 2026-12-19）
                                 val area = geometry.workspace
@@ -767,7 +842,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                 pulledDown += dy
                                 if (!notified && pulledDown > SWIPE_DOWN_DP.dp.toPx() && stateRef.value.settings.gestureNotifications) {
                                     notified = true
-                                    LauncherGestureService.openNotifications()
+                                    if (LauncherGestureService.isEnabled) {
+                                        hapticsRef.value.threshold()
+                                        LauncherGestureService.openNotifications()
+                                    }
                                 }
                             }
                         }
@@ -792,7 +870,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
-                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { drawer.progress.value })
+                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, actions.feed.progress) })
                 }
             } else if (dim > 0f) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
@@ -806,7 +884,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         val p = drawer.progress.value
                         // 一覧の面は色を塗らないので、ホームは消えきる（二重に見せない）
                         val l = launchDepth.value
-                        alpha = (1f - p) * (1f - LAUNCH_DEPTH_FADE * l)
+                        // 左からフィードが出るぶん、ホームは右へ押し出されて薄くなる（ページ送りと同じ向き）
+                        val f = actions.feed.progress
+                        translationX = size.width * f * feedSide
+                        alpha = (1f - p) * (1f - LAUNCH_DEPTH_FADE * l) * (1f - f)
                         val scale = (1f - (1f - HOME_DEPTH_SCALE) * p) * (1f - (1f - LAUNCH_DEPTH_SCALE) * l)
                         scaleX = scale
                         scaleY = scale
@@ -836,7 +917,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                             val root = geometry.workspace.topLeft + p
                                             val cell = geometry.cellUnder(root)
                                             val occupied = cell != null && pageItems.any { GridPlacement.canPlace(listOf(it), cell, Span(), geometry.cols, geometry.rows).not() }
-                                            if (!occupied && stateRef.value.settings.gestureDoubleTapLock) LauncherGestureService.lockScreen()
+                                            if (!occupied && stateRef.value.settings.gestureDoubleTapLock && LauncherGestureService.isEnabled) {
+                                                // 画面が消えると振動も止まるので、先に鳴らす
+                                                hapticsRef.value.threshold()
+                                                LauncherGestureService.lockScreen()
+                                            }
                                         },
                                         onLongPress = { p ->
                                             val root = geometry.workspace.topLeft + p
@@ -901,7 +986,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     onWidgetLongPress = { bounds, pointer, member ->
                                         haptics.grab()
                                         drag.start(item, DragOrigin.Page(index, item.cell), bounds, pointer) { dismissMenu() }
-                                        menu = MenuRequest.Widget(item as WidgetItem, bounds, member)
+                                        menu = MenuRequest.Widget(item as WidgetItem, DragOrigin.Page(index, item.cell), bounds, member)
                                     },
                                 )
                             }
@@ -925,6 +1010,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     pager,
                     Modifier.align(Alignment.CenterHorizontally).padding(vertical = Spacing.s).glassBand(dotsBand),
                     color = jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperInk(dotsBand),
+                    feedEnabled = settings.feedEnabled,
+                    feedShown = actions.feed.ready,
                 )
                 Dock(
                     state = state,
@@ -953,8 +1040,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
-            if (drawerVisible && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = drawer.progress.value * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
+            val feedVisible by remember { derivedStateOf { actions.feed.progress > 0f } }
+            if ((drawerVisible || feedVisible) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, actions.feed.progress) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
             // 開くたびに一から組み立てない。ホームが落ち着いたら画面の下に先に組んでおき、閉じている間は描かない（[prepared]）
@@ -970,9 +1058,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     state = state,
                     drawer = drawer,
                     active = drawerVisible || drawerOpen,
-                    iconSpec = iconSpec,
+                    iconSpec = drawerIconSpec,
                     flingPx = flingPx,
-                    onLaunch = { entry, bounds -> launchEntry(entry, bounds) },
+                    onLaunch = { entry, bounds -> launchEntry(entry, bounds, spec = drawerIconSpec) },
                     onLongPress = { entry, bounds, pointer, pins ->
                         if (drag.settling) return@AppDrawerSheet
                         val item = viewModel.newLeafFromApp(entry, layoutRef.value.nextId)
@@ -1086,6 +1174,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pager.currentPage) },
                     onFolderRename = { id, name -> viewModel.renameFolder(id, name) },
                     onAppSettings = { appSettings = it },
+                    onRemove = { item, origin -> removeFromHome(item, origin) },
                     onFolderSize = { id, large ->
                         // 大にする所が空いていなければ、何も動かさずに知らせる（マスター指定 2026-12-22）
                         val s = stateRef.value.settings
@@ -1168,7 +1257,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             LaunchFlightLayer(flight)
             // ドラッグ中の項目（いちばん上の層）
             drag.item?.let { item ->
-                DraggedItem(item, state, iconSpec, drag)
+                // アプリ一覧から持ち出している間は、一覧で見えていた絵のまま（置くとホームの見た目になる）
+                DraggedItem(item, state, if (drag.origin == DragOrigin.Drawer) drawerIconSpec else iconSpec, drag)
             }
         }
     }
@@ -1472,7 +1562,7 @@ private fun DefaultHomeBanner(onClick: () -> Unit) {
     ) {
         jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk(spec, band) {
             Text(stringResource(R.string.default_home_title), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onClick) { Text(stringResource(R.string.default_home_action)) }
+            jp.miyavi.android.kobitolauncher.core.designsystem.GlassTextButton(stringResource(R.string.default_home_action), onClick)
         }
     }
 }
@@ -1543,6 +1633,7 @@ private fun MenuOverlay(
     onShortcutAdd: (android.content.pm.ShortcutInfo) -> Unit,
     onFolderRename: (Long, String) -> Unit,
     onAppSettings: (AppEntry) -> Unit,
+    onRemove: (HomeItem, DragOrigin) -> Unit,
     onFolderSize: (Long, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1577,15 +1668,26 @@ private fun MenuOverlay(
             val shortcuts by produceState(emptyList<android.content.pm.ShortcutInfo>(), entry) {
                 if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
             }
-            // アプリの長押し（マスター指定 2026-12-20）: 真ん中にショートカット、一番下にバブルと「アプリ設定」のピル（バブルの右）。
-            // スワイプ・名前・表示・アプリ情報はアプリ設定のシートにまとめる。ホームから外すのは上端の × へドラッグ
+            // アプリの長押し（案 B の上下を入れ替えた形。マスター指定 2026-12-23）: 上から、アプリの操作の「アプリ設定」と「削除」の
+            // つながったボタン、ショートカット、独立した機能の「バブル」。スワイプ・名前・表示・アプリ情報はアプリ設定のシートにまとめる。
+            // 「削除」はホームから外す（上端の × へのドラッグと同じ。ドラッグで外せることに気づきにくいので戻した）
             val list = emptyList<MenuAction>()
             val quick = buildList {
                 if (entry != null && entry.user == android.os.Process.myUserHandle() && entry.component.packageName != context.packageName) {
                     add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_bubble)) { onDismiss(); onBubble(entry) })
                 }
+            }
+            val appActions = buildList {
                 if (entry != null) {
                     add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_app_settings)) { onDismiss(); onAppSettings(entry) })
+                }
+                val onHome = request.origin is DragOrigin.Page || request.origin is DragOrigin.Dock || request.origin is DragOrigin.Folder
+                if (onHome && LayoutLock.allows(locked, LayoutLock.Action.Remove)) {
+                    add(
+                        MenuAction(R.drawable.ic_huge_close, stringResource(R.string.menu_remove), shortLabel = stringResource(R.string.menu_remove_short)) {
+                            onDismiss(); onRemove(request.item, request.origin)
+                        },
+                    )
                 }
             }
             GlassMenu(
@@ -1594,6 +1696,7 @@ private fun MenuOverlay(
                 onDismiss = onDismiss,
                 actions = list,
                 quickActions = quick,
+                appActions = appActions,
                 shortcuts = shortcuts,
                 shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.kobitolauncher.core.model.IconShape.Circle, themed = false, glass = false, aiEra = false),
                 onShortcut = { info, bounds -> onDismiss(); actions.startShortcut(info.`package`, info.id, bounds) },
@@ -1630,7 +1733,12 @@ private fun MenuOverlay(
             val list = buildList {
                 if (configurable) add(MenuAction(R.drawable.ic_huge_settings, stringResource(R.string.menu_widget_settings)) { onWidgetSettings(request.member) })
                 if (LayoutLock.allows(locked, LayoutLock.Action.Resize)) add(MenuAction(R.drawable.ic_huge_resize, stringResource(R.string.menu_resize)) { onResize(request.item) })
-                // 外すのは上端の × へドラッグ（アイコンと同じ。マスター指定 2026-12-18）
+                // 外す（上端の × へのドラッグと同じ。アイコンにそろえた。マスター指定 2026-12-23）。スタックは丸ごとなので、そう分かる名前にする
+                if (LayoutLock.allows(locked, LayoutLock.Action.Remove)) {
+                    add(MenuAction(R.drawable.ic_huge_close, stringResource(if (request.item.stack.isEmpty()) R.string.menu_remove_short else R.string.menu_remove_stack)) {
+                        onDismiss(); onRemove(request.item, request.origin)
+                    })
+                }
             }
             // スタックだけ、一番上にバブルと同じピルで「スタックを編集」（マスター指定 2026-12-20）
             val quick = buildList {

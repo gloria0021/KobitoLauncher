@@ -31,6 +31,8 @@
             <data android:scheme="https" />
         </intent>
         <package android:name="com.google.android.googlequicksearchbox" />
+        <!-- 左端のフィード（設定でオンにしたときだけつなぐ。記事の取得と表示は Neo Feed が行う） -->
+        <package android:name="com.saulhdev.neofeed" />
         <!-- フォント（Google Play 開発者サービスのフォントの提供元に頼む。ランチャー自身は通信しない） -->
         <provider android:authorities="com.google.android.gms.fonts" />
         <!-- アイコンパック（ADW・Nova・Apex・GO の決まり。IconPackRepository.THEME_ACTIONS と合わせる） -->

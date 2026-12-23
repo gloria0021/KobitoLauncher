@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -285,22 +288,54 @@ fun PageIndicator(
     modifier: Modifier = Modifier,
     /** 点の色。面の上ならその面の文字の色、壁紙の上なら壁紙に合わせた色（wallpaperInk）。 */
     color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    /** 左端のフィードを使う設定か。1 ページだけでも場所を取っておく（つながったときに格子の大きさが変わらないように）。 */
+    feedEnabled: Boolean = false,
+    /** フィードにつながっていて引き出せる。点の左に印を出す（マスター指定 2026-12-23）。 */
+    feedShown: Boolean = false,
 ) {
     val count = pager.pageCount
-    if (count <= 1) return
+    if (count <= 1 && !feedEnabled) return
     val active = color.copy(alpha = INDICATOR_ACTIVE_ALPHA)
     val idle = color.copy(alpha = INDICATOR_IDLE_ALPHA)
     val d = Dimens.pageIndicatorDot
     val pill = d * INDICATOR_PILL
     val step = d * INDICATOR_STEP
     val width = step * (count - 1) + pill
-    val description = androidx.compose.ui.res.stringResource(jp.miyavi.android.kobitolauncher.R.string.page_indicator_cd, pager.currentPage + 1, count)
+    val pages = androidx.compose.ui.res.stringResource(jp.miyavi.android.kobitolauncher.R.string.page_indicator_cd, pager.currentPage + 1, count)
+    val feedHint = androidx.compose.ui.res.stringResource(jp.miyavi.android.kobitolauncher.R.string.page_indicator_feed_cd)
+    val description = if (feedShown) "$pages, $feedHint" else pages
     // 今のページは横に長い形（色だけに頼らない。AGENTS.md 2.2）。指に付いて動き、ページの間では前を先に伸ばしてから
     // 後ろを引き寄せる（尺取り虫のように。M3 Expressive。マスター指定 2026-12-19）。値は描く所で読み、再構成しない
-    Spacer(
-        modifier
+    androidx.compose.foundation.layout.Row(
+        modifier.height(d).clearAndSetSemantics { contentDescription = description },
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+    val motion = MaterialTheme.motionScheme
+    androidx.compose.animation.AnimatedVisibility(
+        feedShown,
+        enter = androidx.compose.animation.expandHorizontally(motion.defaultSpatialSpec(), clip = false) + androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
+        exit = androidx.compose.animation.shrinkHorizontally(motion.defaultSpatialSpec(), clip = false) + androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
+        label = "feedMark",
+    ) {
+        // 二本線（長い行と短い行。案 E。マスター選択 2026-12-23。モック kobitolauncher-feed-mark）。高さも濃さも点と同じにして、列を乱さない
+        Spacer(
+            Modifier
+                .padding(end = step - (pill + d) / 2)
+                .size(d * FEED_MARK_WIDTH, d)
+                .drawBehind {
+                    val line = size.height * FEED_MARK_LINE
+                    val corner = androidx.compose.ui.geometry.CornerRadius(line / 2f, line / 2f)
+                    val short = size.width * FEED_MARK_SHORT
+                    // 行の頭をそろえる（右から左へ書く言語では右）
+                    val left = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - short else 0f
+                    drawRoundRect(idle, size = androidx.compose.ui.geometry.Size(size.width, line), cornerRadius = corner)
+                    drawRoundRect(idle, topLeft = androidx.compose.ui.geometry.Offset(left, size.height - line), size = androidx.compose.ui.geometry.Size(short, line), cornerRadius = corner)
+                },
+        )
+    }
+    if (count > 1 || feedShown) Spacer(
+        Modifier
             .size(width, d)
-            .semantics { contentDescription = description }
             .drawBehind {
                 val dotR = d.toPx() / 2f
                 val stepPx = step.toPx()
@@ -325,10 +360,15 @@ fun PageIndicator(
                 )
             },
     )
+    }
 }
 
 /** 点の濃さと、今のページの長さ・点の間隔（点の大きさに対する倍率）。 */
 private const val INDICATOR_ACTIVE_ALPHA = 0.9f
 private const val INDICATOR_IDLE_ALPHA = 0.35f
+/** フィードの印（二本線）の幅（点の大きさに対する倍率）・1 本の太さ（高さに対する割合）・短い行の長さ（幅に対する割合）。 */
+private const val FEED_MARK_WIDTH = 4f / 3f
+private const val FEED_MARK_LINE = 0.38f
+private const val FEED_MARK_SHORT = 0.625f
 private const val INDICATOR_PILL = 3f
 private const val INDICATOR_STEP = 2.6f

@@ -1,0 +1,75 @@
+package jp.miyavi.android.kobitolauncher
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import org.robolectric.Shadows.shadowOf
+import java.io.File
+import java.time.Duration
+
+/**
+ * Robolectric で画面を実際に組み立てて、指で触る。環境変数 KOBITO_SHOTS にフォルダを入れると絵も残す。
+ *
+ * Compose の時計と設定の保存先はプロセスに 1 つで、同じ環境の 2 本目からは前の試験のものが残って動かない。
+ * 使う試験は 1 本ごとに `@Config(instrumentedPackages = ["ほかと重ならない名前"])` を付け、別の環境（クラスローダー）で動かす。
+ */
+class ScreenDriver(activity: Activity) {
+    val decor: View = activity.window.decorView
+
+    /** 画面の時計を進める。長押しの判定とお知らせの時間切れは実時間で待つので、同じだけ実際にも待つ。 */
+    fun pass(ms: Long) = repeat((ms / 16).toInt().coerceAtLeast(1)) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        Snapshot.sendApplyNotifications()
+        Thread.sleep(16)
+    }
+
+    private fun roots(v: View = decor): List<RootForTest> =
+        (if (v is RootForTest) listOf(v) else emptyList()) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { roots(g.getChildAt(it)) } } ?: emptyList())
+
+    private fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
+
+    fun find(text: String): SemanticsNode? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.firstOrNull { n ->
+        n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
+    }
+
+    fun touch(at: Offset, holdMs: Long) {
+        val down = SystemClock.uptimeMillis()
+        send(down, MotionEvent.ACTION_DOWN, at); pass(holdMs); send(down, MotionEvent.ACTION_UP, at); pass(600)
+    }
+
+    fun tap(text: String) = touch(requireNotNull(find(text)) { "「$text」が無い" }.boundsInRoot.center, 40)
+
+    /** [from] から [to] へ [steps] 回に分けて動かして離す。 */
+    fun swipe(from: Offset, to: Offset, steps: Int = 12) {
+        val down = SystemClock.uptimeMillis()
+        send(down, MotionEvent.ACTION_DOWN, from)
+        for (i in 1..steps) { pass(16); send(down, MotionEvent.ACTION_MOVE, from + (to - from) * (i / steps.toFloat())) }
+        pass(16); send(down, MotionEvent.ACTION_UP, to); pass(600)
+    }
+
+    private fun send(down: Long, action: Int, at: Offset) {
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.x, at.y, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        decor.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
+    fun shot(name: String) {
+        val dir = System.getenv("KOBITO_SHOTS") ?: return
+        val bmp = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        decor.draw(Canvas(bmp).apply { drawColor(0xFF4A5A6A.toInt()) })
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}

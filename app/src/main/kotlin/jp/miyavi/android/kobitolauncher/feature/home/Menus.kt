@@ -28,7 +28,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,6 +112,8 @@ fun GlassMenu(
     quickActions: List<MenuAction> = emptyList(),
     /** 丸いボタンを一番上に出す（ウィジェットの「スタックを編集」。マスター指定 2026-12-20）。 */
     quickActionsOnTop: Boolean = false,
+    /** 一番上に、つながったボタンで並べるアプリの操作（アプリ設定・削除。マスター選択 2026-12-23、案 B）。 */
+    appActions: List<MenuAction> = emptyList(),
     shortcuts: List<ShortcutInfo> = emptyList(),
     shortcutSpec: IconSpec? = null,
     onShortcut: (ShortcutInfo, Rect) -> Unit = { _, _ -> },
@@ -149,7 +157,11 @@ fun GlassMenu(
                     val quickRow: @Composable () -> Unit = {
                         if (quickActions.isNotEmpty()) {
                             // 中身に合わせた大きさで左に寄せる（マスター指定 2026-12-18）
-                            Row(horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) {
+                            // アプリの操作のボタンと組むときは、間を広めに取って別の機能だと分かるようにする
+                            Row(
+                                Modifier.padding(top = if (appActions.isNotEmpty()) MENU_CARD_GAP else 0.dp),
+                                horizontalArrangement = Arrangement.spacedBy(QUICK_GAP),
+                            ) {
                                 quickActions.forEach { QuickButton(it) }
                             }
                         }
@@ -161,6 +173,7 @@ fun GlassMenu(
                     }
                     // ショートカットの面をアイコンの近くに（上に出すときは下、下に出すときは上）
                     Column(Modifier.width(MENU_WIDTH), verticalArrangement = Arrangement.spacedBy(MENU_CARD_GAP)) {
+                        if (appActions.isNotEmpty()) AppActionButtons(appActions)
                         if (quickActionsOnTop) quickRow()
                         if (above) { actionCard(); shortcutCard() } else { shortcutCard(); actionCard() }
                         // 丸いボタンは、どちらに出すときもメニューの一番下（ショートカットの下。マスター指定 2026-12-18）
@@ -277,6 +290,74 @@ private fun QuickButton(action: MenuAction, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * アプリの操作（アプリ設定・削除）のつながったボタン（案 B。マスター選択 2026-12-23。モック kobitolauncher-item-menu）。
+ * 2 つで 1 組だと形で分かり、右端がメニューの面とそろう。幅は名前の長さに合わせて分け合う。1 つだけなら中身の幅のピル。
+ * 文字が大きくて横に入らなければ縦に積む。
+ */
+@Composable
+private fun AppActionButtons(actions: List<MenuAction>) {
+    if (actions.size == 1) return QuickButton(actions.single())
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = MaterialTheme.typography.labelLarge
+    val widths = actions.map { a ->
+        val text = a.shortLabel ?: a.label
+        remember(measurer, text, style, density) { with(density) { measurer.measure(text, style, maxLines = 1).size.width.toDp() } } +
+            Dimens.actionIcon + APP_ACTION_ICON_GAP + APP_ACTION_PADDING * 2
+    }
+    val spare = MENU_WIDTH - APP_ACTION_GAP * (actions.size - 1) - widths.fold(0.dp) { sum, w -> sum + w }
+    val outer = QUICK_HEIGHT / 2
+    if (spare < 0.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(APP_ACTION_GAP)) {
+            actions.forEachIndexed { i, a ->
+                AppActionButton(a, Modifier.fillMaxWidth()) { inner ->
+                    val top = if (i == 0) outer else inner
+                    val bottom = if (i == actions.lastIndex) outer else inner
+                    RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+                }
+            }
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(APP_ACTION_GAP)) {
+            actions.forEachIndexed { i, a ->
+                AppActionButton(a, Modifier.weight((widths[i] + spare / actions.size).value)) { inner ->
+                    val start = if (i == 0) outer else inner
+                    val end = if (i == actions.lastIndex) outer else inner
+                    RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)
+                }
+            }
+        }
+    }
+}
+
+/** つながったボタンの 1 つ。[shape] は内側の角の丸みから形を作る（押している間は内側も丸くなる。M3 Expressive）。 */
+@Composable
+private fun AppActionButton(action: MenuAction, modifier: Modifier, shape: (androidx.compose.ui.unit.Dp) -> RoundedCornerShape) {
+    val spec = menuSpec()
+    val band = rememberGlassBand()
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val inner by animateDpAsState(if (pressed) QUICK_HEIGHT / 2 else APP_ACTION_INNER_CORNER, MaterialTheme.motionScheme.fastSpatialSpec(), label = "appActionCorner")
+    val outline = shape(inner.coerceAtLeast(0.dp))
+    Row(
+        modifier
+            .heightIn(min = QUICK_HEIGHT)
+            .glassPanel(spec, outline, band)
+            .clip(outline)
+            .clickable(touch, LocalIndication.current, onClickLabel = action.label, role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
+            .semantics(mergeDescendants = true) { contentDescription = action.label }
+            .padding(horizontal = APP_ACTION_PADDING),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(APP_ACTION_ICON_GAP, androidx.compose.ui.Alignment.CenterHorizontally),
+    ) {
+        GlassInk(spec, band) {
+            Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(Dimens.actionIcon))
+            Text(action.shortLabel ?: action.label, style = MaterialTheme.typography.labelLarge.onGlass(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** 横一行に並べる項目（印と名前を横に。行の半分の幅）。 */
 @Composable
 private fun CompactAction(action: MenuAction, modifier: Modifier = Modifier) {
@@ -380,6 +461,11 @@ private val COMPACT_GAP = 6.dp
 private val COMPACT_ICON = 20.dp
 /** ピルの高さ（押せる所 48dp 以上）。 */
 private val QUICK_HEIGHT = 48.dp
+/** つながったアプリの操作のボタン（間・内側の角・左右の余白・印と名前の間）。英語の「App settings」「Remove」も 1 段に入る値。 */
+private val APP_ACTION_GAP = 3.dp
+private val APP_ACTION_INNER_CORNER = 8.dp
+private val APP_ACTION_PADDING = 10.dp
+private val APP_ACTION_ICON_GAP = 7.dp
 /** これより多いショートカットは畳む。 */
 private const val COLLAPSE_SHORTCUTS_OVER = 3
 

@@ -152,6 +152,36 @@ object GridPlacement {
         )
     }
 
+    /**
+     * 外した [item] を戻す（「元に戻す」。マスター指定 2026-12-23）。[before] は外す前の配置。外してから何も変わっていなければ
+     * [before] そのもの（ほどけたフォルダも消えたページも戻る）。変わっていれば今の配置を保ち、元のフォルダ → 元の場所 → 空きの順に置く。
+     */
+    fun restoreRemoved(current: HomeLayout, before: HomeLayout, item: HomeItem, cols: Int, rows: Int): HomeLayout {
+        if (current == trimEmptyPages(removeItem(before, item.id))) return before
+        if (current.allItems().any { it.holds(item.id) }) return current
+        val holder = before.allItems().firstOrNull { it.holds(item.id) }
+        if (holder is FolderItem && holder.id != item.id && item is LeafItem) {
+            val folder = findItem(current, holder.id) as? FolderItem
+            if (folder != null) return FolderRules.replace(current, folder.id, FolderRules.add(folder, item))
+        }
+        val slot = before.dock.indexOfFirst { it?.id == item.id }
+        if (slot in current.dock.indices && current.dock[slot] == null) {
+            return current.copy(dock = current.dock.mapIndexed { i, it -> if (i == slot) item else it })
+        }
+        val pageIndex = before.pages.indexOfFirst { p -> p.items.any { it.holds(item.id) } }
+        val origin = before.pages.getOrNull(pageIndex)
+        val target = current.pages.firstOrNull { it.id == origin?.id }
+        val placed = origin?.items?.firstOrNull { it.id == item.id }
+        if (target != null && placed != null && canPlace(target.items, placed.cell, placed.span, cols, rows)) {
+            return current.copy(pages = current.pages.map { if (it.id == target.id) it.copy(items = it.items + placed) else it })
+        }
+        return addToHome(current, item, pageIndex.coerceIn(0, current.pages.lastIndex), cols, rows)
+    }
+
+    /** この要素か、その中（フォルダの中・スタックの中）に [id] があるか。 */
+    private fun HomeItem.holds(id: Long): Boolean = this.id == id ||
+        this is FolderItem && contents.any { it.id == id } || this is WidgetItem && stack.any { it.id == id }
+
     fun findItem(layout: HomeLayout, id: Long): HomeItem? = layout.allItems().firstOrNull { it.id == id }
 
     /** ページのウィジェット（スタックの中も）の 1 つを差し替える。null なら外す（スタックが 1 つになればただのウィジェットに戻す）。 */

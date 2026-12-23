@@ -1,5 +1,9 @@
 package jp.miyavi.android.kobitolauncher.core.designsystem
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.compositionLocalOf
 import android.graphics.Bitmap
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
@@ -112,6 +116,18 @@ fun Modifier.glassBand(band: GlassBand): Modifier = onGloballyPositioned { c ->
 /** 薄い面の文字に付ける、反対の明るさのにじみ（混じった後ろでも字の形を保つ）。null なら付けない。 */
 val LocalGlassTextShadow = staticCompositionLocalOf<Shadow?> { null }
 
+/** 透過効果の面の上の、文字だけのボタンの色（[GlassInk] が後ろの色に合わせて決める）。面の外では null。 */
+private val LocalGlassAccent = compositionLocalOf<Color?> { null }
+
+/** 透過効果の面の上の、文字だけのボタン（お知らせの「元に戻す」など）。色は後ろの色に対して読めるものを選ぶ。 */
+@Composable
+fun GlassTextButton(label: String, onClick: () -> Unit) {
+    val color = LocalGlassAccent.current ?: MaterialTheme.colorScheme.primary
+    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = color)) {
+        Text(label, style = MaterialTheme.typography.labelLarge.onGlass())
+    }
+}
+
 /** 透過効果の面の上の文字の形（にじみを足す）。 */
 @Composable
 fun TextStyle.onGlass(): TextStyle = LocalGlassTextShadow.current?.let { copy(shadow = it) } ?: this
@@ -134,7 +150,16 @@ fun GlassInk(face: Color, band: GlassBand, content: @Composable () -> Unit) {
     val tone = LocalWallpaperTone.current
     // 面の位置は開く動きの間は毎フレーム変わる。明暗が切り替わったときだけ組み直す（AGENTS.md 2.8）
     val inverted by remember(face, tone, colors) {
-        derivedStateOf { tone != null && shouldInvertInk(colors.onSurface, colors.inverseOnSurface, face.compositeOver(tone.at(band.top, band.bottom))) }
+        derivedStateOf { tone != null && shouldInvertInk(colors.onSurface, colors.flippedInk, face.compositeOver(tone.at(band.top, band.bottom))) }
+    }
+    // 文字だけのボタンの色。明暗を反転した面の上では、テーマの primary も沈むので反転側の色にする（マスター指摘 2026-12-23）
+    val accent by remember(face, tone, colors) {
+        derivedStateOf {
+            if (tone == null) colors.primary else {
+                val back = face.compositeOver(tone.at(band.top, band.bottom))
+                if (inverted) readableAccent(colors.inversePrimary, colors.flippedInk, back) else readableAccent(colors.primary, colors.onSurface, back)
+            }
+        }
     }
     val flipped = remember(colors) { colors.invertedNeutrals() }
     val scheme = if (inverted) flipped else colors
@@ -143,7 +168,7 @@ fun GlassInk(face: Color, band: GlassBand, content: @Composable () -> Unit) {
         Shadow(halo, androidx.compose.ui.geometry.Offset.Zero, HALO_BLUR)
     } else null
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalGlassTextShadow provides shadow, content = content)
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalGlassTextShadow provides shadow, LocalGlassAccent provides accent, content = content)
     }
 }
 
@@ -173,20 +198,30 @@ fun wallpaperInk(band: GlassBand): Color {
 internal fun shouldInvertInk(ink: Color, inverse: Color, backdrop: Color): Boolean =
     contrast(inverse, backdrop) > contrast(ink, backdrop) * INK_FLIP_MARGIN
 
+/** 差し色 [accent] が [backdrop] の上で WCAG AA を割るなら、面の文字の色 [ink] にする。 */
+internal fun readableAccent(accent: Color, ink: Color, backdrop: Color): Color = if (contrast(accent, backdrop) >= ACCENT_CONTRAST) accent else ink
+
 private fun contrast(a: Color, b: Color): Double =
     ColorUtils.calculateContrast(a.copy(alpha = 1f).toArgb(), b.copy(alpha = 1f).toArgb())
+
+/**
+ * 反転した面の文字の色。`inverseOnSurface` は、標準・カスタムのテーマ（MaterialKolor）では中くらいの灰色で、暗い壁紙の上で沈んだ
+ * （2026-12-23）。どのテーマでも文字の色と反対の端にある `surface` を使う。
+ */
+private val ColorScheme.flippedInk: Color get() = surface
 
 /** 明暗の役割だけを反転した色（M3 の inverse の役割を使う。塗りのボタンの primary などはそのまま）。 */
 private fun ColorScheme.invertedNeutrals(): ColorScheme = copy(
     surface = inverseSurface,
-    onSurface = inverseOnSurface,
-    onSurfaceVariant = inverseOnSurface.copy(alpha = INVERSE_VARIANT_ALPHA).compositeOver(inverseSurface),
+    onSurface = flippedInk,
+    onSurfaceVariant = flippedInk.copy(alpha = INVERSE_VARIANT_ALPHA).compositeOver(inverseSurface),
     inverseSurface = surface,
     inverseOnSurface = onSurface,
 )
 
 /** 反転するのは、反転の方がこの倍以上読めるとき（境目で行ったり来たりしない）。 */
 private const val INK_FLIP_MARGIN = 1.15
+private const val ACCENT_CONTRAST = 4.5
 /** 面の色味の不透明度がこれより薄いと、文字ににじみを付ける。 */
 private const val THIN_FACE = 0.5f
 private const val HALO_DARK_ALPHA = 0.45f
