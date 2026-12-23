@@ -201,6 +201,34 @@ internal fun shouldInvertInk(ink: Color, inverse: Color, backdrop: Color): Boole
 /** 差し色 [accent] が [backdrop] の上で WCAG AA を割るなら、面の文字の色 [ink] にする。 */
 internal fun readableAccent(accent: Color, ink: Color, backdrop: Color): Color = if (contrast(accent, backdrop) >= ACCENT_CONTRAST) accent else ink
 
+/** 写真に重ねる面の、文字の色 [ink] と、写真を覆う色 [veil]（濃さ込み）。 */
+@Immutable
+class PhotoInk(val ink: Color, val veil: Color)
+
+/**
+ * 写真のいちばん暗い所・明るい所のどちらの上でも、薄めの文字（[PHOTO_INK_FADED]）まで WCAG AA で読めるように、文字の明暗と覆う濃さを決める。
+ * [least] は最低の濃さ（設定の不透明度など）。テーマと同じ明暗を先に選び、反対の方がずっと薄く済むときだけ替える。
+ */
+internal fun photoInk(dark: Color, light: Color, inkOnDark: Color, inkOnLight: Color, themeDark: Boolean, least: Float): PhotoInk {
+    fun need(ink: Color, cover: Color): Float {
+        var a = least
+        while (a < 1f) {
+            val ok = listOf(dark, light).all { at -> cover.copy(alpha = a).compositeOver(at).let { back -> contrast(ink.copy(alpha = PHOTO_INK_FADED).compositeOver(back), back) >= ACCENT_CONTRAST } }
+            if (ok) return a
+            a += 0.02f
+        }
+        return 1f
+    }
+    val asDark = need(inkOnDark, inkOnLight)
+    val asLight = need(inkOnLight, inkOnDark)
+    val useDark = if (themeDark) asDark <= asLight + PHOTO_THEME_MARGIN else asDark + PHOTO_THEME_MARGIN < asLight
+    return if (useDark) PhotoInk(inkOnDark, inkOnLight.copy(alpha = asDark)) else PhotoInk(inkOnLight, inkOnDark.copy(alpha = asLight))
+}
+
+/** 写真の上の、薄めの文字（サイトの名前・読んだ記事の見出し）の濃さ。 */
+const val PHOTO_INK_FADED = 0.8f
+private const val PHOTO_THEME_MARGIN = 0.25f
+
 private fun contrast(a: Color, b: Color): Double =
     ColorUtils.calculateContrast(a.copy(alpha = 1f).toArgb(), b.copy(alpha = 1f).toArgb())
 

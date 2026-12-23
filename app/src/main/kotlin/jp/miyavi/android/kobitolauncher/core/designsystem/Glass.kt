@@ -1,5 +1,7 @@
 package jp.miyavi.android.kobitolauncher.core.designsystem
 
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.addOutline
@@ -437,6 +439,22 @@ private fun Modifier.glassBevel(shape: androidx.compose.ui.graphics.Shape, scrim
         drawOutline(outline, shade)
         translate(stroke / 2f, stroke / 2f) { drawOutline(rimOutline, rim, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke)) }
     }
+}
+
+/**
+ * 写真に重ねる透過効果の面（フィードのカードのタイトル）。後ろの写真を、作り置きのぼけた絵 [frost] で映す。カードごとに本物の
+ * ぼかしを掛けると、スクロールのたびに枚数ぶん計算が走るため。[mirror] なら、写真の下の端から折り返して続いて見せる
+ * （写真の文字や顔を面で隠さない）。[photoHeight] は折り返す写真の高さ。濃さと色は [PhotoInk] で決める。
+ */
+fun Modifier.photoGlass(frost: androidx.compose.ui.graphics.ImageBitmap, ink: PhotoInk, shape: RoundedCornerShape, mirror: Boolean, photoHeight: () -> Float = { 0f }): Modifier = composed {
+    val scrim = MaterialTheme.colorScheme.scrim
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    this.clip(shape).drawBehind {
+        val h = if (mirror) kotlin.math.max(photoHeight(), size.height) else size.height
+        val to = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(size.width).toInt(), kotlin.math.ceil(h).toInt())
+        if (mirror) withTransform({ scale(1f, -1f, androidx.compose.ui.geometry.Offset(0f, h / 2f)) }) { drawImage(frost, dstSize = to) } else drawImage(frost, dstSize = to)
+        drawRect(ink.veil)
+    }.glassBevel(shape, scrim, dark)
 }
 
 /** 面の影（下へずらした柔らかい影）・上の縁の光・下の陰り。 */

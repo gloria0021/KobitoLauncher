@@ -54,9 +54,9 @@ class FeedScreenTest {
         }
     }
 
-    private fun home(count: Int = 25, consent: Boolean = true, withSites: Boolean = true, layout: FeedLayout = FeedLayout.Magazine, then: (ScreenDriver, LauncherActivity) -> Unit) {
+    private fun home(count: Int = 25, consent: Boolean = true, withSites: Boolean = true, layout: FeedLayout = FeedLayout.Magazine, glass: Boolean = false, then: (ScreenDriver, LauncherActivity) -> Unit) {
         runBlocking {
-            app.store.replaceAll(HomeLayout(pages = listOf(Page(1))), emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = true, feedSites = if (withSites) sites else emptyList(), feedLayout = layout))
+            app.store.replaceAll(HomeLayout(pages = listOf(Page(1))), emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = true, feedSites = if (withSites) sites else emptyList(), feedLayout = layout, translucency = glass))
             app.store.setFeedConsent(consent)
         }
         // 前の更新は「今」。開いても更新しないので、通信しない
@@ -133,5 +133,27 @@ class FeedScreenTest {
         assertEquals("引き足りなければ戻る", 0f, a.originalFeed.progress, 0.001f)
         s.openFeed(a)
         assertTrue(a.originalFeed.ready)
+    }
+
+    /** タブは上に残り、送った後でも切り替えられる。タブの上からも下へ引ける。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.glass"]) fun tabsStayOnTop() = home(glass = true) { s, a ->
+        s.openFeed(a)
+        s.shot("j1_top")
+        val rest = s.find("まちの電波")!!.boundsInRoot.top
+        repeat(2) { s.flick(s.at(0.5f, 0.85f), s.at(0.5f, 0.4f)); s.pass(500); s.shot("j2_scroll$it") }
+        val stuck = requireNotNull(s.find("まちの電波")).boundsInRoot
+        assertTrue("上に残る", stuck.top > 0f && stuck.top < rest)
+        s.touch(stuck.center, 40); s.pass(800)
+        s.shot("j3_tab")
+        val y = s.find("すべて")!!.boundsInRoot.center.y
+        s.flick(Offset(s.decor.width * 0.5f, y), Offset(s.decor.width * 0.5f, y + 60f)); s.pass(600)
+        assertEquals(1f, a.originalFeed.progress, 0.001f)
+    }
+
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.feed.night"]) fun nightLook() = home(glass = true) { s, a ->
+        s.openFeed(a)
+        s.shot("j4_night")
+        s.flick(s.at(0.5f, 0.85f), s.at(0.5f, 0.45f)); s.pass(500)
+        s.shot("j5_night")
     }
 }

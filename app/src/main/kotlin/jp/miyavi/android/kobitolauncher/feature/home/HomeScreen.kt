@@ -2,6 +2,7 @@
 
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -278,6 +279,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val usesOriginal = settings.feedSource == jp.miyavi.android.kobitolauncher.core.model.FeedSource.Original
     val feed: jp.miyavi.android.kobitolauncher.core.feed.FeedSurface = if (usesOriginal) original else actions.feed
     val feedRef = rememberUpdatedState(feed)
+    // オリジナルは背景がベタ塗りで壁紙を覆うので、後ろのぼかしは要らない（Neo Feed は壁紙に載る）
+    fun feedDepth(): Float = if (feedRef.value === original) 0f else feedRef.value.progress
     LaunchedEffect(usesOriginal, settings.feedEnabled) {
         original.enabled = usesOriginal && settings.feedEnabled
         if (!original.enabled) original.close(animate = false)
@@ -501,6 +504,17 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
+    // フィードの背景はベタ塗りなので、明るいテーマではステータスバーの印を濃くする（壁紙の上ではいつも白）
+    val feedSurface = MaterialTheme.colorScheme.surface
+    LaunchedEffect(original, feedSurface) {
+        val window = (context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        snapshotFlow { if (original.progress > 0.5f) (original.statusBack ?: feedSurface) to feedSurface else null }.distinctUntilChanged().collect { back ->
+            bars.isAppearanceLightStatusBars = back != null && back.first.luminance() > LIGHT_BACK
+            bars.isAppearanceLightNavigationBars = back != null && back.second.luminance() > LIGHT_BACK
+        }
+    }
+
     val wallpaperImage = state.wallpaperImage
     val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaperImage != null, plain = !settings.translucency)
     val wallpaperPicker = rememberWallpaperPicker()
@@ -516,7 +530,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
         max = if (settings.translucency) drawerBackdropRadius(settings.commonStrength) else WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         enabled = windowBlur && !state.powerSave && wallpaperImage == null,
-        depth = { maxOf(drawer.progress.value, windowDepth.value(), feedRef.value.progress) },
+        depth = { maxOf(drawer.progress.value, windowDepth.value(), feedDepth()) },
     )
 
     /**
@@ -892,7 +906,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
-                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedRef.value.progress) })
+                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedDepth()) })
                 }
             } else if (dim > 0f) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
@@ -1064,7 +1078,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
             val feedVisible by remember { derivedStateOf { feedRef.value.progress > 0f } }
             if ((drawerVisible || feedVisible) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedRef.value.progress) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedDepth()) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // オリジナルのフィード。ホームが落ち着いたら左の外に先に組んでおく（引き出した瞬間から記事が見える。FR-012・050）
             if (original.enabled && (feedVisible || prepared)) Box(
@@ -1291,14 +1305,18 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
             // お知らせ（ドックの上に出す）
             val windowHeight = LocalWindowInfo.current.containerSize.height
-            LauncherSnackbarHost(
-                snackbar,
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = with(LocalDensity.current) {
-                        (windowHeight - geometry.dock.top).coerceAtLeast(0f).takeIf { geometry.dock != Rect.Zero }?.toDp() ?: 0.dp
-                    }),
-            )
+            // フィードの上に出すときは、フィードを透かす
+            val notice = @Composable {
+                LauncherSnackbarHost(
+                    snackbar,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = with(LocalDensity.current) {
+                            (windowHeight - geometry.dock.top).coerceAtLeast(0f).takeIf { geometry.dock != Rect.Zero }?.toDp() ?: 0.dp
+                        }),
+                )
+            }
+            if (feedVisible && usesOriginal) jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original) { notice() } else notice()
 
             // アイコンが中央へ飛び込む動き
             LaunchFlightLayer(flight)
@@ -1916,3 +1934,6 @@ private fun Modifier.benchmarkTag(name: String): Modifier =
 
 /** 計測・プロファイルの生成のためのビルドか（目印を付ける。通常のリリースでは付けない）。 */
 private val MEASURING = BuildConfig.BUILD_TYPE == "benchmarkRelease" || BuildConfig.BUILD_TYPE == "nonMinifiedRelease"
+
+/** これより明るい背景の上では、ステータスバーの印を濃くする。 */
+private const val LIGHT_BACK = 0.4f

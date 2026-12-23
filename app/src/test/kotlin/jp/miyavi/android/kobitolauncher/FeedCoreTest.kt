@@ -14,6 +14,10 @@ import jp.miyavi.android.kobitolauncher.core.feed.FeedText
 import jp.miyavi.android.kobitolauncher.core.feed.Opml
 import jp.miyavi.android.kobitolauncher.core.feed.PageHead
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
+import jp.miyavi.android.kobitolauncher.core.designsystem.PHOTO_INK_FADED
+import jp.miyavi.android.kobitolauncher.core.designsystem.photoInk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -132,6 +136,23 @@ class FeedCoreTest {
         val r = Opml.read(nested.byteInputStream())!!
         assertEquals(listOf("https://c.example/rss"), r.sites.map { it.url }); assertEquals(1, r.unreadable)
         assertNull(Opml.read("<rss/>".byteInputStream()))
+    }
+
+    /** 写真の上の文字は、いちばん暗い所でも明るい所でも、薄めの文字まで読める。 */
+    @Test fun inkOnPhotosAlwaysReads() {
+        fun c(v: Int) = androidx.compose.ui.graphics.Color(v)
+        val white = c(0xFFE8E4D8.toInt()); val black = c(0xFF1B1C14.toInt())
+        for (dark in listOf(Color.BLACK, 0xFF203040.toInt(), 0xFF6A7A30.toInt(), 0xFFB0B0B0.toInt())) for (light in listOf(Color.WHITE, 0xFFE0A040.toInt(), 0xFF7090C0.toInt(), 0xFF909090.toInt())) for (night in listOf(true, false)) {
+            val r = photoInk(c(dark), c(light), white, black, night, 0.1f)
+            for (at in listOf(dark, light)) {
+                val back = r.veil.compositeOver(c(at))
+                val ink = r.ink.copy(alpha = PHOTO_INK_FADED).compositeOver(back)
+                val k = androidx.core.graphics.ColorUtils.calculateContrast(ink.toArgb(), back.toArgb())
+                assertTrue("$dark $light $night $k", k >= 4.4)
+            }
+        }
+        // 暗い写真は、暗いテーマならほとんど覆わない
+        assertTrue(photoInk(c(Color.BLACK), c(0xFF203040.toInt()), white, black, true, 0.1f).veil.alpha < 0.15f)
     }
 
     /** 手元に落とした本物のフィードを全部読む（KOBITO_FEEDS にフォルダを入れたときだけ）。 */

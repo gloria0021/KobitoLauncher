@@ -2,6 +2,41 @@ package jp.miyavi.android.kobitolauncher.feature.feed
 
 import android.content.Context
 import android.text.format.DateUtils
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.HAZE_KEY_PAGE
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone
+import jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassSource
+import jp.miyavi.android.kobitolauncher.core.designsystem.menuSpec
+import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -17,7 +52,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,17 +74,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -247,6 +277,9 @@ fun FeedPanel(
     var open by remember { mutableStateOf<OpenArticle?>(null) }
     var menu by remember { mutableStateOf<Pair<Entry.Card, Rect>?>(null) }
     val menuVisible = rememberMenuVisibility(menu) { menu = null }
+    // ステータスバーの印の明暗は、開いている記事の写真に合わせる
+    val openPhoto = open?.takeIf { !it.closing }?.picture?.let(repo.pictures::peek)
+    LaunchedEffect(openPhoto) { feed.statusBack = openPhoto?.let { Color(it.top) } }
     // 面が閉じたら、開いていた記事とメニューも片付ける
     LaunchedEffect(feed) { snapshotFlow { feed.open.value <= 0f }.distinctUntilChanged().filter { it }.collect { open = null; menu = null } }
 
@@ -280,14 +313,19 @@ fun FeedPanel(
         }
     }
 
+    val colors = MaterialTheme.colorScheme
     val paneTitle = stringResource(R.string.feed_panel_cd)
     val closeLabel = stringResource(R.string.feed_close_cd)
     val refreshLabel = stringResource(R.string.feed_refresh_cd)
-    Box(
+    FeedGlass(feed) { Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { feed.width = size.width.coerceAtLeast(1f); translationX = (feed.progress - 1f) * size.width * side }
+            .onSizeChanged { feed.width = it.width.toFloat().coerceAtLeast(1f) }
+            // 位置は layout の段で動かす（ガラスの下の絵とずれない。アプリ一覧と同じ）
+            .absoluteOffset { IntOffset(((feed.progress - 1f) * feed.width * side).roundToInt(), 0) }
             .drawWithContent { if (feed.progress > 0f) drawContent() }
+            // 背景はベタ塗り（マスター指定 2026-12-23）
+            .background(colors.surface)
             .semantics {
                 this.paneTitle = paneTitle
                 customActions = listOf(CustomAccessibilityAction(closeLabel) { feed.close(!removed) }, CustomAccessibilityAction(refreshLabel) { scope.launch { updateNow.value() }; true })
@@ -319,16 +357,16 @@ fun FeedPanel(
             }
             sites.isEmpty() && !hasSaved -> FeedPicker(bar) { picked -> updateSettings { s -> s.copy(feedSites = (s.feedSites + picked).distinctBy { it.url }) }; scope.launch { repo.refresh(force = true) } }
             else -> Box(Modifier.fillMaxSize().nestedScroll(connection)) {
-                LazyColumn(
+                // タブと設定ボタンのガラスが透かす元（背景と記事）
+                Box(Modifier.fillMaxSize().glassSource(feed.haze, HAZE_KEY_PAGE, 0f).background(colors.surface)) { LazyColumn(
                     state = state,
                     modifier = Modifier.fillMaxSize().graphicsLayer { translationY = pull.shown.value },
                     contentPadding = PaddingValues(top = bar, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Spacing.xl),
                     overscrollEffect = null,
                 ) {
                     item(key = KEY_HEAD) {
-                        FeedTabs(tab, sites, hasSaved, Modifier.padding(top = Spacing.xl, bottom = Spacing.m).graphicsLayer {
-                            alpha = 1f - (state.headShift() / 40.dp.toPx()).coerceIn(0f, 1f)
-                        }) { haptics.toggle(true); tab = it }
+                        // タブの場所（タブ自身は上に重ねる）
+                        Spacer(Modifier.height(TABS_REST + Dimens.minTouchTarget + Spacing.m))
                     }
                     items(entries, key = { it.key }, contentType = { if (it is Entry.Card) it.kind else 0 }) { e ->
                         val place = Modifier.animateItem(motion.defaultEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
@@ -351,11 +389,20 @@ fun FeedPanel(
                         FeedFoot(loading = waiting.isNotEmpty() || more || list == null || shown.isEmpty() && pull.busy, empty = shown.isEmpty(), saved = tab == TAB_SAVED, modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl))
                     }
                 }
+                }
+                // タブは上に残り、記事はその下をくぐって奥へ沈む。タブの上からも縦に送れる
+                val tone = rememberCardTone(entries, state, bar)
+                FeedGlass(feed, tone) { FeedTabs(
+                    tab, sites, hasSaved,
+                    Modifier
+                        .offset { IntOffset(0, (bar.toPx() + (TABS_REST.toPx() - state.headShift()).coerceAtLeast(TABS_TOP.toPx()) + pull.shown.value).roundToInt()) }
+                        .scrollable(state, Orientation.Vertical, reverseDirection = true, overscrollEffect = null),
+                ) { haptics.toggle(true); tab = it } }
                 PullMark(pull, bar, with(density) { FEED_PULL_THRESHOLD.toPx() })
                 FeedHeader(entries, state, pull, statusTop, feed, actions::openFeedSettings)
                 // 上に積まれた新しい記事
                 AnimatedVisibility(
-                    above > 0, Modifier.align(Alignment.TopCenter).padding(top = bar + Spacing.s),
+                    above > 0, Modifier.align(Alignment.TopCenter).padding(top = bar + TABS_TOP + Dimens.minTouchTarget + Spacing.s),
                     enter = slideInVertically(motion.defaultSpatialSpec()) { -it * 2 } + scaleIn(motion.defaultSpatialSpec(), 0.6f) + fadeIn(motion.defaultEffectsSpec()),
                     exit = slideOutVertically(motion.defaultSpatialSpec()) { -it * 2 } + scaleOut(motion.fastSpatialSpec(), 0.6f) + fadeOut(motion.fastEffectsSpec()),
                     label = "feedNews",
@@ -388,7 +435,7 @@ fun FeedPanel(
                 onClosed = { if (open === o) open = null },
             )
         }
-    }
+    } }
 }
 
 /** 記事の並びを、日の区切りとカードにする。 */
@@ -483,7 +530,8 @@ private fun FeedDay(label: String, list: LazyListState, key: String, modifier: M
         label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = wallpaperInk(band),
         modifier = modifier.padding(start = Spacing.xl, top = Spacing.m, bottom = Spacing.s).glassBand(band).semantics { heading() }.graphicsLayer {
             val y = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset ?: 0
-            alpha = ((y + 6.dp.toPx()) / 26.dp.toPx()).coerceIn(0f, 1f)
+            // タブの下へ入る手前で薄れる
+            alpha = ((y - (TABS_TOP + Dimens.minTouchTarget - 12.dp).toPx()) / 26.dp.toPx()).coerceIn(0f, 1f)
         },
     )
 }
@@ -529,31 +577,95 @@ private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull
                 translationY = pull.shown.value * 0.28f
             })
         }
-        FilledIconButton(
-            onClick = onSettings,
-            modifier = Modifier.align(Alignment.TopEnd).padding(end = Spacing.l).size(Dimens.minTouchTarget),
-            colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface),
-        ) { Icon(painterResource(R.drawable.ic_huge_settings), contentDescription = stringResource(R.string.feed_settings_cd), modifier = Modifier.size(22.dp)) }
+        val spec = overCards()
+        val gearBand = rememberGlassBand()
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(end = Spacing.l).size(Dimens.minTouchTarget).glassPanel(spec, CircleShape, gearBand).clip(CircleShape).clickable(role = Role.Button, onClick = onSettings),
+            contentAlignment = Alignment.Center,
+        ) { GlassInk(spec, gearBand) { Icon(painterResource(R.drawable.ic_huge_settings), contentDescription = stringResource(R.string.feed_settings_cd), modifier = Modifier.size(22.dp)) } }
     }
 }
 
-/** サイトのタブ（つながったボタン）。横に送れて、端まで来たら閉じる動きに渡る（FR-034）。 */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** サイトのタブ（透過効果のつながったボタン）。横に送れて、端まで来たら閉じる動きに渡る（FR-034）。見えている分だけ作る。 */
 @Composable
 private fun FeedTabs(tab: String, sites: List<FeedSite>, hasSaved: Boolean, modifier: Modifier, onPick: (String) -> Unit) {
     val tabs = listOf(TAB_ALL to stringResource(R.string.feed_tab_all)) + (if (hasSaved) listOf(TAB_SAVED to stringResource(R.string.feed_tab_saved)) else emptyList()) + sites.map { it.url to it.name }
-    Row(modifier.horizontalScroll(rememberScrollState(), overscrollEffect = null).padding(horizontal = Dimens.feedSide), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        tabs.forEachIndexed { i, (id, name) ->
-            ToggleButton(
-                checked = id == tab, onCheckedChange = { if (id != tab) onPick(id) }, modifier = Modifier.heightIn(min = Dimens.minTouchTarget),
-                shapes = when (i) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-            ) { Text(name, maxLines = 1) }
+    LazyRow(modifier.fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(horizontal = Dimens.feedSide), horizontalArrangement = Arrangement.spacedBy(TAB_GAP), overscrollEffect = null) {
+        itemsIndexed(tabs, key = { _, t -> t.first }) { i, (id, name) -> FeedTab(name, id == tab, i == 0, i == tabs.lastIndex) { if (id != tab) onPick(id) } }
+    }
+}
+
+/** 選んでいるタブはテーマの強い色で丸く、ほかはガラス。押している間も丸くなる（M3 Expressive）。 */
+@Composable
+private fun FeedTab(name: String, selected: Boolean, first: Boolean, last: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val outer = Dimens.minTouchTarget / 2
+    val inner by animateDpAsState(if (selected || pressed) outer else FEED_CORNER_INNER, MaterialTheme.motionScheme.fastSpatialSpec(), label = "feedTab")
+    val i = inner.coerceIn(0.dp, outer)
+    val shape = RoundedCornerShape(topStart = if (first) outer else i, bottomStart = if (first) outer else i, topEnd = if (last) outer else i, bottomEnd = if (last) outer else i)
+    val spec = overCards()
+    val band = rememberGlassBand()
+    Box(
+        (if (selected) Modifier.background(colors.primary, shape).glassBand(band) else Modifier.glassPanel(spec, shape, band))
+            .clip(shape)
+            .selectable(selected, touch, LocalIndication.current, role = Role.Tab, onClick = onClick)
+            .heightIn(min = Dimens.minTouchTarget)
+            .padding(horizontal = Spacing.l),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) Text(name, style = MaterialTheme.typography.labelLarge, color = colors.onPrimary, maxLines = 1)
+        else GlassInk(spec, band) { Text(name, style = MaterialTheme.typography.labelLarge.onGlass(), maxLines = 1) }
+    }
+}
+
+/** 記事の上に浮くガラス。見出しの文字がくぐるので、薄い設定でも文字が読める濃さは残す。 */
+@Composable
+private fun overCards() = menuSpec().let { it.copy(opacity = max(it.opacity, 0.45f)) }
+
+/** タブの場所: 一番上のときと、送って上に残るとき（見出しの下からの距離）。 */
+private val TABS_REST = 24.dp
+private val TABS_TOP = 4.dp
+private val TAB_GAP = 3.dp
+
+/** その高さに今ある物の色: 記事の写真（平均に近い、暗い所と明るい所の中間）・カードの面・背景。描く所ではなく、明暗が替わったときだけ組み直す。 */
+@Composable
+private fun rememberCardTone(entries: List<Entry>, list: LazyListState, bar: androidx.compose.ui.unit.Dp): WallpaperTone {
+    val colors = MaterialTheme.colorScheme
+    val pictures = LocalContext.current.launcherApp.feed.pictures
+    val barPx = with(LocalDensity.current) { bar.toPx() }
+    val height = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toFloat()
+    val cards = remember(entries) { entries.filterIsInstance<Entry.Card>().associateBy { it.key } }
+    return remember(cards, colors, barPx, height) {
+        WallpaperTone { top, bottom ->
+            val y = (top + bottom) / 2f * height - barPx
+            // 重なっているときは、後のカードが上
+            val item = list.layoutInfo.visibleItemsInfo.lastOrNull { cards[it.key] != null && y >= it.offset && y < it.offset + it.size }
+            val card = item?.let { cards[it.key] }
+            when {
+                card == null -> colors.surface
+                card.picture != null -> pictures.peek(card.picture)?.let { lerp(Color(it.dark), Color(it.light), 0.5f) } ?: colors.surfaceContainerHigh
+                card.kind == FeedOrder.Kind.Word -> colors.primaryContainer
+                card.kind == FeedOrder.Kind.WordAlt -> colors.tertiaryContainer
+                else -> colors.surfaceContainerHigh
+            }
         }
     }
+}
+
+/**
+ * フィードの中のガラスと文字の色の環境。透かす元はフィードの面だけで、文字の明暗は、その高さに今ある物（背景か、くぐっている記事）で決める。
+ */
+@Composable
+internal fun FeedGlass(feed: OriginalFeed, tone: WallpaperTone? = null, content: @Composable () -> Unit) {
+    val surface = MaterialTheme.colorScheme.surface
+    val env = LocalGlass.current
+    CompositionLocalProvider(
+        LocalGlass provides env.copy(hazeState = feed.haze, wallpaper = true),
+        LocalWallpaperTone provides (tone ?: remember(surface) { WallpaperTone { _, _ -> surface } }),
+        content = content,
+    )
 }
 
 /** 一番下: 続きを読み込んでいる印か、終わりの形（押すと弾んで次の形に変わる。FR-035）。 */

@@ -24,6 +24,11 @@ class OriginalFeed : FeedSurface {
     override val progress: Float get() = open.value
     val isOpenOrOpening: Boolean get() = open.targetValue > 0f
 
+    /** タブ・設定ボタン・メニュー・お知らせが透かす元（フィードの中だけ。ホームの壁紙は映さない）。 */
+    val haze = dev.chrisbanes.haze.HazeState()
+    /** 開いている記事の、上の端の色（ステータスバーの印の明暗を決める）。無ければフィードの背景。 */
+    var statusBack by mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
+
     /** 面の幅（px）。画面が知らせる。 */
     var width = 1f
 

@@ -103,7 +103,6 @@
     <string name="section_home">Home</string>
     <string name="section_glass">Translucency</string>
     <string name="section_dock">Dock</string>
-    <string name="section_drawer">All apps</string>
     <string name="section_wallpaper">Wallpaper</string>
     <string name="section_home_screen">Home screen</string>
     <string name="section_widgets">Widgets</string>
@@ -121,11 +120,8 @@
     <string name="page_glass_summary">Wallpaper, translucency type and strength, widgets</string>
     <string name="page_home_summary">Grid, widget font</string>
     <string name="page_dock_summary">Corners, opacity, count</string>
-    <string name="page_drawer_summary">Hidden apps</string>
     <string name="page_gestures_summary">Swipe down, double-tap</string>
     <string name="page_hidden_summary">Choose apps to hide from the list</string>
-    <string name="hidden_none">No hidden apps</string>
-    <string name="hidden_count">%d hidden</string>
     <string name="hidden_grid_summary">Checked apps are hidden from All apps and Home. Tap to toggle. They still appear in search if you type the start of their name.</string>
 
     <string name="glass_kind">Translucency</string>

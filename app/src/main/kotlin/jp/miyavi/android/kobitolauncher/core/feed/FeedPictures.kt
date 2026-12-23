@@ -2,10 +2,12 @@ package jp.miyavi.android.kobitolauncher.core.feed
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -19,18 +21,24 @@ class FeedPictures(private val dir: File) {
     /** 縮めた絵と、その特徴。 */
     class Look(val key: String, val solid: Boolean, val edge: IntArray, val inner: IntArray)
 
-    private val memory = object : LruCache<String, ImageBitmap>(MEMORY_KB) {
-        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 / 1024
+    /**
+     * 読んだ画像。[frost] は小さくぼかした絵（写真に重ねる透過効果の面に、下の写真の色を映す）。[dark]・[light] はその中の
+     * いちばん暗い・明るい所の色（上の文字が、どこでも読めるようにするため）、[top] は上の端の色（ステータスバーの印の明暗）。
+     */
+    class Photo(val image: ImageBitmap, val frost: ImageBitmap, val dark: Int, val light: Int, val top: Int)
+
+    private val memory = object : LruCache<String, Photo>(MEMORY_KB) {
+        override fun sizeOf(key: String, value: Photo) = value.image.width * value.image.height * 4 / 1024
     }
 
     fun has(key: String) = file(key).exists()
 
-    fun peek(key: String): ImageBitmap? = memory.get(key)
+    fun peek(key: String): Photo? = memory.get(key)
 
     /** 手元の絵を読む。無ければ（端末が片付けた）null。 */
-    suspend fun load(key: String): ImageBitmap? = memory.get(key) ?: withContext(Dispatchers.IO) {
+    suspend fun load(key: String): Photo? = memory.get(key) ?: withContext(Dispatchers.IO) {
         // もう縮めてあるので、そのまま読む
-        runCatching { BitmapFactory.decodeFile(file(key).path)?.asImageBitmap() }.getOrNull()?.also { memory.put(key, it) }
+        runCatching { BitmapFactory.decodeFile(file(key).path)?.let(::photo) }.getOrNull()?.also { memory.put(key, it) }
     }
 
     /** 受け取った画像を縮めて手元に置く。絵として読めない・小さすぎるものは null。 */
@@ -75,6 +83,35 @@ class FeedPictures(private val dir: File) {
         const val EDGES_KEPT = 6
 
         fun name(url: String): String = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+
+        private const val FROST_W = 64
+        private const val FROST_H = 36
+        private const val FROST_BLUR = 4
+
+        internal fun photo(bitmap: Bitmap): Photo {
+            val px = IntArray(FROST_W * FROST_H)
+            Bitmap.createScaledBitmap(bitmap, FROST_W, FROST_H, true).getPixels(px, 0, FROST_W, 0, 0, FROST_W, FROST_H)
+            // 縦横の平均を 2 回ずつ（なめらかなぼけになる）。端の画素は繰り返す
+            repeat(2) { blur(px, FROST_W, FROST_H, 1, FROST_W); blur(px, FROST_H, FROST_W, FROST_W, 1) }
+            val sorted = px.sortedBy { ColorUtils.calculateLuminance(it) }
+            fun mean(rows: IntRange): Int { val a = rows.flatMap { y -> (0 until FROST_W).map { px[y * FROST_W + it] } }; return Color.rgb(a.sumOf(Color::red) / a.size, a.sumOf(Color::green) / a.size, a.sumOf(Color::blue) / a.size) }
+            val frost = Bitmap.createBitmap(px, FROST_W, FROST_H, Bitmap.Config.ARGB_8888)
+            return Photo(bitmap.asImageBitmap(), frost.asImageBitmap(), dark = sorted.first(), light = sorted.last(), top = mean(0..4))
+        }
+
+        /** [n] 画素の並びを [lines] 本、[FROST_BLUR] の幅で平均する。 */
+        private fun blur(px: IntArray, n: Int, lines: Int, step: Int, line: Int) {
+            val src = IntArray(n)
+            for (l in 0 until lines) {
+                for (i in 0 until n) src[i] = px[l * line + i * step]
+                for (i in 0 until n) {
+                    var r = 0; var g = 0; var b = 0
+                    for (k in -FROST_BLUR..FROST_BLUR) { val c = src[(i + k).coerceIn(0, n - 1)]; r += Color.red(c); g += Color.green(c); b += Color.blue(c) }
+                    val w = FROST_BLUR * 2 + 1
+                    px[l * line + i * step] = Color.rgb(r / w, g / w, b / w)
+                }
+            }
+        }
 
         internal fun look(key: String, bitmap: Bitmap): Look {
             val small = Bitmap.createScaledBitmap(bitmap, SW, SH, true)

@@ -64,6 +64,14 @@ class ScreenDriver(activity: Activity) {
         pass(16); send(down, MotionEvent.ACTION_UP, to); pass(600)
     }
 
+    /** 置いてすぐ動かす（描画が重い画面で、動かす前に長押しとみなされないように）。 */
+    fun flick(from: Offset, to: Offset, steps: Int = 8) {
+        val down = SystemClock.uptimeMillis()
+        send(down, MotionEvent.ACTION_DOWN, from)
+        for (i in 1..steps) { send(down, MotionEvent.ACTION_MOVE, from + (to - from) * (i / steps.toFloat())); pass(16) }
+        send(down, MotionEvent.ACTION_UP, to); pass(600)
+    }
+
     /** [from] から [to] へ動かし、指を置いたまま [held] をしてから離す。 */
     fun drag(down: Long, from: Offset, to: Offset, steps: Int = 12, held: () -> Unit) {
         send(down, MotionEvent.ACTION_DOWN, from)

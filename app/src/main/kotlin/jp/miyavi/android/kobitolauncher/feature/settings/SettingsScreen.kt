@@ -382,7 +382,6 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                         hint = stringResource(R.string.font_search_hint),
                     )
                 } }
-                SettingsPage.Drawer -> { { SurfacePreview(wallpaper, powerSave, s, s.drawerSurface.withCommon(s.glassKind, s.commonStrength), isDock = false, iconSpec = iconSpec, apps = previewApps) } }
                 else -> null
             }
             Column(
@@ -417,7 +416,7 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                         }
                     }
 
-                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Glass, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Feed, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
+                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Glass, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Feed, SettingsPage.HiddenApps, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
                         // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18。通知ドットは 2 階層目へ）
                     // 触感・配置のロック・バックアップは「その他」に 1 つにまとめる（マスター指定 2026-12-18）
                     section(R.string.section_other)
@@ -667,19 +666,6 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                     // 検索のピルはドックの面と同じ作りなので、ドックに置く（マスター指定 2026-12-18）
                     item { SwitchRow(stringResource(R.string.show_search_pill), stringResource(R.string.show_search_pill_summary), s.showSearchPill) { commit(s.copy(showSearchPill = it)) } }
 
-                    }
-                    SettingsPage.Drawer -> {
-                    // アプリ一覧の透過効果は見た目の種類・強さに従い、角丸 48dp・不透明度 0% は固定なので、ここで調整する物は無い（見本だけ出す）
-
-                        item { Spacer(Modifier.height(Spacing.m)) }
-                        item(key = "page:HiddenApps") {
-                            val count = apps.orEmpty().count { e -> hidden.any { it.packageName == e.component.packageName && it.className == e.component.className } }
-                            PageRow(
-                                SettingsPage.HiddenApps,
-                                RoundedCornerShape(GROUP_OUTER),
-                                summary = if (count == 0) stringResource(R.string.hidden_none) else stringResource(R.string.hidden_count, count),
-                            ) { page = SettingsPage.HiddenApps }
-                        }
                     }
                     SettingsPage.IconPacks -> {
                         item { Note(stringResource(R.string.icon_pack_note)) }
@@ -1547,13 +1533,12 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     Glass(R.string.section_glass, R.string.page_glass_summary, R.drawable.ic_huge_blur),
     Home(R.string.section_home, R.string.page_home_summary, R.drawable.ic_huge_home),
     Dock(R.string.section_dock, R.string.page_dock_summary, R.drawable.ic_huge_layers),
-    Drawer(R.string.section_drawer, R.string.page_drawer_summary, R.drawable.ic_huge_grid),
     /** 左端のフィード（独立したページ。マスター指定 2026-12-23）。 */
     Feed(R.string.section_feed, R.string.page_feed_summary, R.drawable.ic_huge_news),
+    /** 非表示にしたアプリ。以前は「アプリ一覧」のページの下にあった（マスター指定 2026-12-23）。 */
+    HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off),
     Badges(R.string.section_badges, R.string.page_badges_summary, R.drawable.ic_huge_notification),
     Gestures(R.string.section_gestures, R.string.page_gestures_summary, R.drawable.ic_huge_drag),
-    /** 3 階層目（アプリ一覧の下）。 */
-    HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off, parent = Drawer),
     FeedSites(R.string.feed_sites, R.string.feed_sites_page_summary, R.drawable.ic_huge_news, parent = Feed),
     FeedAdd(R.string.feed_add, R.string.feed_add_summary, R.drawable.ic_huge_plus, parent = Feed),
     FeedMute(R.string.feed_mute, R.string.feed_mute_summary, R.drawable.ic_huge_blocked, parent = Feed),

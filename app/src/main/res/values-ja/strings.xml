@@ -100,13 +100,12 @@
     <string name="section_home">ホーム</string>
     <string name="section_glass">透過効果</string>
     <string name="section_dock">ドック</string>
-    <string name="section_drawer">アプリ一覧</string>
     <string name="section_wallpaper">壁紙</string>
     <string name="section_home_screen">ホーム画面</string>
     <string name="section_widgets">ウィジェット</string>
     <string name="section_badges">通知ドット</string>
     <string name="section_gestures">ジェスチャー</string>
-    <string name="section_hidden">非表示のアプリ</string>
+    <string name="section_hidden">非表示アプリ</string>
     <string name="section_other">その他</string>
     <string name="licenses_title">オープンソースのライセンス</string>
     <string name="licenses_summary">このアプリに含まれるライブラリとアイコン</string>
@@ -118,11 +117,8 @@
     <string name="page_glass_summary">壁紙・透過効果の種類と強さ・ウィジェット</string>
     <string name="page_home_summary">格子・ウィジェットのフォント</string>
     <string name="page_dock_summary">角丸・不透明度・数</string>
-    <string name="page_drawer_summary">非表示のアプリ</string>
     <string name="page_gestures_summary">下へのスワイプ・ダブルタップ</string>
     <string name="page_hidden_summary">一覧から隠すアプリを選ぶ</string>
-    <string name="hidden_none">隠しているアプリはありません</string>
-    <string name="hidden_count">%d 個を隠しています</string>
     <string name="hidden_grid_summary">チェックしたアプリはアプリ一覧とホームから隠れます。押すだけで切り替わります。名前を頭から入れれば検索には出ます。</string>
 
     <string name="glass_kind">透過効果</string>
