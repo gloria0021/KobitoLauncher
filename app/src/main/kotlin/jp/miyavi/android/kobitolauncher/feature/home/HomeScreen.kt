@@ -201,7 +201,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** ホームから頼む、Activity でしかできない操作。 */
-interface LauncherActions {
+interface LauncherActions : jp.miyavi.android.kobitolauncher.feature.feed.FeedActions {
     /** [systemAnimation] が true なら、アイコンから広がる指定を OS に渡す（効くのは古い Android だけ）。飛び込む動きを使うときは false。 */
     fun launchApp(entry: AppEntry, bounds: Rect, icon: ImageBitmap? = null, systemAnimation: Boolean = true)
     fun startShortcut(packageName: String, id: String, bounds: Rect): Boolean
@@ -216,6 +216,8 @@ interface LauncherActions {
     fun requestDefaultHome()
     /** ホームの 1 ページ目の左のフィード（設定でオンのときだけつながる）。 */
     val feed: jp.miyavi.android.kobitolauncher.core.feed.NeoFeed
+    /** ランチャーが自分で作るフィード（specs/002-original-feed）。 */
+    val originalFeed: jp.miyavi.android.kobitolauncher.feature.feed.OriginalFeed
 }
 
 /** 長押しのメニューの中身。 */
@@ -270,6 +272,16 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     // アプリ設定を開いているアプリ（シートはガラスの環境の中、ウィジェットの一覧の隣に置く）
     var appSettings by remember { mutableStateOf<AppEntry?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    // 左端のフィード（ソースの設定で、オリジナルか Neo Feed のどちらか）
+    val original = actions.originalFeed
+    original.bind(scope, { hapticsRef.value }, { removed })
+    val usesOriginal = settings.feedSource == jp.miyavi.android.kobitolauncher.core.model.FeedSource.Original
+    val feed: jp.miyavi.android.kobitolauncher.core.feed.FeedSurface = if (usesOriginal) original else actions.feed
+    val feedRef = rememberUpdatedState(feed)
+    LaunchedEffect(usesOriginal, settings.feedEnabled) {
+        original.enabled = usesOriginal && settings.feedEnabled
+        if (!original.enabled) original.close(animate = false)
+    }
     val resources = androidx.compose.ui.platform.LocalResources.current
     // 依頼ごとに分ける（結果を待つ間に別のアプリを頼むと、前の依頼の終わりで次の依頼が消えていた。コードレビュー 2026-12-18）
     bubble?.let { req ->
@@ -437,12 +449,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     LaunchedEffect(homePressed) {
         homePressed.collect {
             when {
-                actions.feed.close(animate = !removed) -> Unit
+                feedRef.value.close(animate = !removed) -> Unit
                 menu != null -> dismissMenu()
                 folder != null -> folder = folder?.copy(open = false)
                 resizing != null -> resizing = null
                 drawer.isOpenOrOpening -> drawer.close()
-                else -> if (removed) pager.scrollToPage(0) else pager.animateScrollToPage(0)
+                // 別に動かす。ページ送りの途中だと、指の動きが優先されてこの動きは取り消される。同じ所で待っていると、その取り消しで
+                // ホームを受ける処理ごと終わり、以後ホームでアプリ一覧が閉じなくなった（マスター指摘 2026-12-23。HomePressTest）
+                else -> scope.launch { if (removed) pager.scrollToPage(0) else pager.animateScrollToPage(0) }
             }
         }
     }
@@ -502,7 +516,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
         max = if (settings.translucency) drawerBackdropRadius(settings.commonStrength) else WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         enabled = windowBlur && !state.powerSave && wallpaperImage == null,
-        depth = { maxOf(drawer.progress.value, windowDepth.value(), actions.feed.progress) },
+        depth = { maxOf(drawer.progress.value, windowDepth.value(), feedRef.value.progress) },
     )
 
     /**
@@ -681,11 +695,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
     /** 1 ページ目で止まっていて、[dx] がフィードを引き出す向きか。 */
     fun pullsFeed(dx: Float): Boolean =
-        actions.feed.ready && dx * feedSideRef.value > 0f && pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f
+        feedRef.value.ready && dx * feedSideRef.value > 0f && pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f
 
     /** フィードを指に付けて引き出す。離した後にどちらへ止まるかは、速さと位置から Neo Feed が決める。 */
     suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.pullFeed(id: androidx.compose.ui.input.pointer.PointerId, first: Float) {
-        val feed = actions.feed
+        val feed = feedRef.value
+        val tracker = VelocityTracker()
         val width = size.width.toFloat().coerceAtLeast(1f)
         var x = first * feedSideRef.value
         feed.startScroll()
@@ -695,11 +710,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
                 change.consume()
                 if (!change.pressed) break
+                tracker.addPosition(change.uptimeMillis, change.position)
                 x += change.positionChangeIgnoreConsumed().x * feedSideRef.value
                 feed.scrollTo(x / width)
             }
         } finally {
-            feed.endScroll()
+            feed.endScroll(tracker.calculateVelocity().x * feedSideRef.value / width)
         }
     }
 
@@ -786,7 +802,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null || actions.feed.progress > 0f) return@awaitEachGesture
+                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null) return@awaitEachGesture
+                        val shown = feedRef.value.progress
+                        if (shown > 0f) {
+                            // 開く・閉じる途中のフィードは、どこを触ってもその場でつかめる（FR-030）
+                            if (feedRef.value === original && shown < 1f) { down.consume(); pullFeed(down.id, 0f) }
+                            return@awaitEachGesture
+                        }
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
@@ -870,7 +892,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
-                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, actions.feed.progress) })
+                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedRef.value.progress) })
                 }
             } else if (dim > 0f) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
@@ -885,7 +907,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         // 一覧の面は色を塗らないので、ホームは消えきる（二重に見せない）
                         val l = launchDepth.value
                         // 左からフィードが出るぶん、ホームは右へ押し出されて薄くなる（ページ送りと同じ向き）
-                        val f = actions.feed.progress
+                        val f = feedRef.value.progress
                         translationX = size.width * f * feedSide
                         alpha = (1f - p) * (1f - LAUNCH_DEPTH_FADE * l) * (1f - f)
                         val scale = (1f - (1f - HOME_DEPTH_SCALE) * p) * (1f - (1f - LAUNCH_DEPTH_SCALE) * l)
@@ -1011,7 +1033,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     Modifier.align(Alignment.CenterHorizontally).padding(vertical = Spacing.s).glassBand(dotsBand),
                     color = jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperInk(dotsBand),
                     feedEnabled = settings.feedEnabled,
-                    feedShown = actions.feed.ready,
+                    feedShown = feed.ready,
                 )
                 Dock(
                     state = state,
@@ -1040,10 +1062,35 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
-            val feedVisible by remember { derivedStateOf { actions.feed.progress > 0f } }
+            val feedVisible by remember { derivedStateOf { feedRef.value.progress > 0f } }
             if ((drawerVisible || feedVisible) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, actions.feed.progress) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedRef.value.progress) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
+            // オリジナルのフィード。ホームが落ち着いたら左の外に先に組んでおく（引き出した瞬間から記事が見える。FR-012・050）
+            if (original.enabled && (feedVisible || prepared)) Box(
+                if (feedVisible) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false },
+            ) {
+                // 端末の「戻る」で閉じる（記事を開いていれば、先に記事が閉じる）
+                PredictiveBackHandler(enabled = original.isOpenOrOpening) { events ->
+                    try {
+                        events.collect { e -> original.peek(1f - e.progress * 0.15f) }
+                        original.close(animate = !removed)
+                    } catch (e: CancellationException) {
+                        original.openFully()
+                        throw e
+                    }
+                }
+                jp.miyavi.android.kobitolauncher.feature.feed.FeedPanel(
+                    original, settings, actions, viewModel::updateSettings,
+                    notify = { text, undo ->
+                        snackbar.currentSnackbarData?.dismiss()
+                        scope.launch {
+                            if (snackbar.showSnackbar(text, if (undo != null) resources.getString(R.string.undo) else null, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo?.invoke()
+                        }
+                    },
+                )
+            }
+
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
             // 開くたびに一から組み立てない。ホームが落ち着いたら画面の下に先に組んでおき、閉じている間は描かない（[prepared]）
             if (drawerVisible || drawerOpen || prepared) Box(

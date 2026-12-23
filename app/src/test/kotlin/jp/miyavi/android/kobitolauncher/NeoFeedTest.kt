@@ -71,7 +71,7 @@ class NeoFeedTest {
     private fun start(enabled: Boolean, feed: FakeFeed, then: (ScreenDriver, ActivityController<LauncherActivity>) -> Unit) {
         shadowOf(app).setComponentNameAndServiceForBindService(name, feed)
         val layout = HomeLayout(pages = listOf(Page(1, listOf(AppItem(1, AppKey("a", "a"), Cell(1, 2)))), Page(2, listOf(AppItem(2, AppKey("b", "b"), Cell(2, 2))))), nextId = 5)
-        runBlocking { app.store.replaceAll(layout, emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = enabled)) }
+        runBlocking { app.store.replaceAll(layout, emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = enabled, feedSource = jp.miyavi.android.kobitolauncher.core.model.FeedSource.NeoFeed)) }
         val controller = Robolectric.buildActivity(LauncherActivity::class.java).setup()
         val screen = ScreenDriver(controller.get())
         screen.pass(2500)

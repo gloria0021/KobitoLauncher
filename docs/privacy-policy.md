@@ -12,19 +12,30 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 ### 集める情報・通信
 
-本アプリはインターネットへの接続の権限を持たず、作者のサーバーを含め、どこにも情報を送りません。作者のアカウントの作成も不要です。広告・解析・トラッキングの仕組みは入っていません。
+本アプリの作者は、利用者の情報を受け取りません。インターネットに接続するのは、利用者が設定で「接続を許可」を押したフィードの機能だけです（下の「フィード」）。許可するまで、本アプリは一切通信しません。作者のアカウントの作成も不要です。広告・解析・トラッキングの仕組みは入っていません。
 
 利用者の操作に応じて、次のものは端末の別のアプリ・サービスに任せます。
 
 - ブラウザで検索：アプリ一覧の「ブラウザで検索」を押したときだけ、入力した言葉で Google の検索結果を端末のブラウザで開きます。検索の扱いはブラウザと Google の方針に従います。
 - フォント：設定でフォントを選んだときだけ、フォントの名前を Google Play 開発者サービスのフォントの提供元に渡して取得します。本アプリが直接ダウンロードするのではなく、取得は Google Play 開発者サービスが行います。
-- フィード：設定の「フィードを表示」をオンにし、別のアプリ「Neo Feed」を入れているときだけ、ホームの左端に Neo Feed の画面を表示します。記事の取得と表示は Neo Feed が行い、その扱いは Neo Feed の方針に従います。本アプリが Neo Feed に渡すのは、画面を重ねて動かすための情報（画面の大きさ・言語・明暗などの表示の設定と、指で動かした位置）だけです。
+- Neo Feed：設定でフィードのソースに「Neo Feed」を選び、別のアプリ「Neo Feed」を入れているときだけ、ホームの左端に Neo Feed の画面を表示します。記事の取得と表示は Neo Feed が行い、その扱いは Neo Feed の方針に従います。本アプリが Neo Feed に渡すのは、画面を重ねて動かすための情報（画面の大きさ・言語・明暗などの表示の設定と、指で動かした位置）だけです。
+
+### フィード（許可したときだけ）
+
+設定の「フィード」で接続を許可すると、本アプリは次の所に直接つなぎます。
+
+- 利用者が登録したサイトのフィード（新しい記事の一覧）
+- 画面に出る記事のページと、その画像（「画像を補完」がオンのとき。ページからは画像と短い説明の場所だけを読みます）
+- サイトを追加するときに、利用者が入力したアドレス
+
+つなぐのは、フィードを開いたとき・更新したとき・サイトを追加するときだけです。相手のサイトには、通常のインターネットの通信と同じく IP アドレスが伝わります。本アプリは、利用者や端末を見分ける番号・Cookie・読んだ記事・保存した記事・アプリの情報を送りません。作者にも何も送りません。許可は同じ画面からいつでも取り消せ、取り消すと通信は止まります。
 
 ### 端末の中だけに保存する情報
 
 次の情報は、本アプリの動作のために端末の中だけに保存します。
 
 - ホームの配置（アイコン・フォルダ・ウィジェットの位置）、非表示にしたアプリ、利用者が変えたアプリの名前とアイコン（写真から選んだアイコンの絵を含む）、設定
+- フィードで受け取った記事と画像（7 日分）、保存した記事、読んだ印
 - 本アプリで選んだ壁紙の画像（写真の選択画面で利用者が選んだもの。同じ画像を端末の壁紙にも設定します）
 
 これらは Android のバックアップには含めません。利用者が設定の「書き出す」を選んだときだけ、配置と設定を 1 つのファイルにして、利用者が選んだ保存先に書き出します。壁紙の画像・写真から選んだアイコンの絵・通知の件数は書き出しません。本アプリを削除すると、これらの情報も削除されます。
@@ -64,19 +75,30 @@ KobitoLauncher ("the app") is a home screen app (launcher) for Android. The auth
 
 ### Information collected and network access
 
-The app does not have permission to access the internet and does not send any information anywhere, including to the author. No account is needed. The app contains no advertising, analytics, or tracking.
+The author does not receive any information from you. The app connects to the internet only for the feed, and only after you tap "Allow connection" in settings (see "Feed" below). Until then the app does not communicate at all. No account is needed. The app contains no advertising, analytics, or tracking.
 
 When you choose to, the following is handed to other apps and services on your device:
 
 - Search in browser: only when you tap "Search in browser" in the app list, the words you typed are opened as a Google search in your browser. The search is handled under the policies of your browser and Google.
 - Fonts: only when you choose a font in settings, the font's name is passed to the font provider of Google Play services, which downloads it. The app itself does not download anything.
-- Feed: only when you turn on "Show feed" in settings and have the separate app "Neo Feed" installed, Neo Feed's screen is shown to the left of the home screen. Neo Feed downloads and displays the articles under its own policy. The app passes Neo Feed only what is needed to place and move that screen (display settings such as screen size, language, and light/dark mode, and the position of your swipe).
+- Neo Feed: only when you choose "Neo Feed" as the feed source in settings and have the separate app "Neo Feed" installed, Neo Feed's screen is shown to the left of the home screen. Neo Feed downloads and displays the articles under its own policy. The app passes Neo Feed only what is needed to place and move that screen (display settings such as screen size, language, and light/dark mode, and the position of your swipe).
+
+### Feed (only if you allow it)
+
+When you allow the connection under "Feed" in settings, the app connects directly to:
+
+- the feeds (lists of new articles) of the sites you added
+- the pages and images of the articles shown on screen (when "Fill in images" is on; only the location of the image and a short description are read from the page)
+- the address you enter when adding a site
+
+It connects only when you open the feed, refresh it, or add a site. As with any internet connection, those sites see your IP address. The app does not send identifiers for you or your device, cookies, what you read or saved, or information about your apps. Nothing is sent to the author. You can turn the connection off on the same screen at any time, and all communication stops.
 
 ### Information stored only on your device
 
 The app stores the following on your device only, to work:
 
 - Your home screen layout (positions of icons, folders, and widgets), hidden apps, app names and icons you changed (including icons you picked from your photos), and settings
+- Articles and images received for the feed (7 days), saved articles, and which articles you opened
 - The wallpaper image you chose in the app (picked by you in the photo picker; the same image is also set as the device wallpaper)
 
 These are not included in Android backups. Only when you choose "Export" in settings, the layout and settings are written to one file at the location you choose. The wallpaper image, icons picked from your photos, and notification counts are not exported. Uninstalling the app deletes this information.

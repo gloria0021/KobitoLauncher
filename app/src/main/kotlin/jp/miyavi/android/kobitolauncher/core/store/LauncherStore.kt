@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -33,6 +34,14 @@ class LauncherStore(context: Context) {
         .map { (raw, used) -> decode(raw, defaultSettings(used)).sanitized() }.flowOn(Dispatchers.Default)
     val hidden: Flow<Set<AppKey>> = store.data.map { it[HIDDEN] }.distinctUntilChanged()
         .map { decode<List<AppKey>>(it, emptyList()).toSet() }.flowOn(Dispatchers.Default)
+
+    /**
+     * フィードのための通信を許可したか（既定は許可していない。FR-005・006）。設定とは別に持ち、バックアップにも入れない:
+     * 許可はその端末で本人が押したときだけ付く。
+     */
+    val feedConsent: Flow<Boolean> = store.data.map { it[FEED_CONSENT] == true }.distinctUntilChanged()
+
+    suspend fun setFeedConsent(allowed: Boolean) { store.edit { it[FEED_CONSENT] = allowed } }
 
     suspend fun updateLayout(transform: (HomeLayout) -> HomeLayout) {
         store.edit {
@@ -109,6 +118,7 @@ class LauncherStore(context: Context) {
         val LAYOUT = stringPreferencesKey("layout")
         val SETTINGS = stringPreferencesKey("settings")
         val HIDDEN = stringPreferencesKey("hidden")
+        val FEED_CONSENT = booleanPreferencesKey("feed_consent")
     }
 }
 

@@ -9,7 +9,10 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.iconPlate
 import jp.miyavi.android.kobitolauncher.core.feed.FeedProtocol
 import jp.miyavi.android.kobitolauncher.core.feed.NeoFeed
+import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
+import jp.miyavi.android.kobitolauncher.core.model.FeedOpen
 import jp.miyavi.android.kobitolauncher.core.model.FeedSource
+import androidx.compose.foundation.layout.imePadding
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import android.app.NotificationManager
 import android.app.role.RoleManager
@@ -199,7 +202,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val app = context.launcherApp
@@ -311,6 +314,12 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     // 階層（最初の画面は項目の一覧、押すとその項目のページ。非表示のアプリはアプリ一覧の下の 3 階層目。マスター指定 2026-12-18）
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    LaunchedEffect(startWithFeed) { if (startWithFeed > 0) page = SettingsPage.Feed }
+    val feedRepo = app.feed
+    val feedList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val haptics = jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics.current
+    val feedConsent by feedRepo.consent.collectAsStateWithLifecycle()
+    val feedOpml = rememberFeedOpml(s, { commit(it) }) { message = it }
     // ライセンスの一覧（ページを開いたときだけ読む）と、全文を開いている行
     val licenses by produceState<List<jp.miyavi.android.kobitolauncher.core.licenses.OssEntry>?>(null, page == SettingsPage.Licenses) {
         if (page == SettingsPage.Licenses && value == null) value = runCatching { jp.miyavi.android.kobitolauncher.core.licenses.OssLicenses.load(context) }.getOrDefault(emptyList())
@@ -392,7 +401,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             ) {
             header?.invoke()
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
+                Modifier.weight(1f).fillMaxWidth().imePadding(),
+                state = if (current == SettingsPage.Feed) feedList else androidx.compose.foundation.lazy.rememberLazyListState(),
                 contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
             ) {
                 when (current) {
@@ -407,7 +417,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
 
-                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Glass, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
+                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Glass, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Drawer, SettingsPage.Feed, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
                         // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18。通知ドットは 2 階層目へ）
                     // 触感・配置のロック・バックアップは「その他」に 1 つにまとめる（マスター指定 2026-12-18）
                     section(R.string.section_other)
@@ -581,18 +591,43 @@ fun SettingsScreen(onBack: () -> Unit) {
                             ) { commit(s.copy(widgetCustomFont = it)) }
                         }
                     }
-                    // 左端のフィード（マスター指定 2026-12-23）。オリジナルはこれから作るので、選択肢に出すだけ
-                    section(R.string.section_feed)
+                    }
+                    SettingsPage.Feed -> {
+                    // 接続の許可を一番上に（通知ドットと同じ作り。マスター指定 2026-12-23）。Neo Feed はランチャーの通信を使わないので要らない
+                    val original = s.feedSource == FeedSource.Original
+                    if (original) item(key = "feed:consent") {
+                        jp.miyavi.android.kobitolauncher.feature.feed.FeedConsentCard(
+                            feedConsent == true, feedRepo.blockedByDevice,
+                            onAllow = { scope.launch { feedRepo.setConsent(true) } },
+                            onRevoke = { scope.launch { feedRepo.setConsent(false) } },
+                            onOpenDevice = { runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                        )
+                    }
                     item { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled) { commit(s.copy(feedEnabled = it)) } }
-                    if (s.feedEnabled) {
-                        item {
-                            Choice(
-                                stringResource(R.string.feed_source),
-                                listOf(FeedSource.Original to R.string.feed_source_original, FeedSource.NeoFeed to R.string.feed_source_neo),
-                                s.feedSource,
-                                disabled = setOf(FeedSource.Original),
-                            ) { commit(s.copy(feedSource = it)) }
-                        }
+                    item {
+                        Choice(
+                            stringResource(R.string.feed_source),
+                            listOf(FeedSource.Original to R.string.feed_source_original, FeedSource.NeoFeed to R.string.feed_source_neo),
+                            s.feedSource,
+                        ) { commit(s.copy(feedSource = it)) }
+                    }
+                    if (original) {
+                        val locked = feedConsent != true
+                        // 許可するまで触れない（押すと、上の許可のカードへ戻る）
+                        val ask: () -> Unit = { haptics.threshold(); scope.launch { feedList.animateScrollToItem(0) } }
+                        section(R.string.feed_sites)
+                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_news, stringResource(R.string.feed_sites), if (s.feedSites.isEmpty()) stringResource(R.string.feed_sites_none) else stringResource(R.string.feed_sites_count, s.feedSites.size), shape = groupShape(0, 4)) { page = SettingsPage.FeedSites } } }
+                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_plus, stringResource(R.string.feed_add), stringResource(R.string.feed_add_summary), shape = groupShape(1, 4)) { page = SettingsPage.FeedAdd } } }
+                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_download, stringResource(R.string.feed_opml_import), stringResource(R.string.feed_opml_import_summary), shape = groupShape(2, 4)) { feedOpml.first() } } }
+                        item { Gated(locked || s.feedSites.isEmpty(), ask) { ActionRow(R.drawable.ic_huge_upload, stringResource(R.string.feed_opml_export), null, shape = groupShape(3, 4)) { feedOpml.second() } } }
+                        section(R.string.feed_section_reading)
+                        item { Gated(locked, ask) { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } } }
+                        item { Gated(locked, ask) { Choice(stringResource(R.string.feed_open_how), listOf(FeedOpen.Here to R.string.feed_open_here, FeedOpen.Browser to R.string.feed_open_browser), s.feedOpen) { commit(s.copy(feedOpen = it)) } } }
+                        item { Gated(locked, ask) { NumberChoice(stringResource(R.string.feed_page_size), LauncherSettings.FEED_PAGE_SIZES, s.feedPageSize) { commit(s.copy(feedPageSize = it)) } } }
+                        item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_fill), stringResource(R.string.feed_fill_summary), s.feedFillImages) { on -> commit(s.copy(feedFillImages = on)); if (on) scope.launch { feedRepo.retryPictures() } } } }
+                        item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_wifi), stringResource(R.string.feed_wifi_summary), s.feedImagesOnWifiOnly) { on -> commit(s.copy(feedImagesOnWifiOnly = on)); if (!on) scope.launch { feedRepo.retryPictures() } } } }
+                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_blocked, stringResource(R.string.feed_mute), if (s.feedMutedWords.isEmpty()) stringResource(R.string.feed_mute_none) else s.feedMutedWords.joinToString("、")) { page = SettingsPage.FeedMute } } }
+                    } else {
                         item {
                             if (neoFeed == null) {
                                 ActionRow(R.drawable.ic_huge_download, stringResource(R.string.feed_neo_get), stringResource(R.string.feed_neo_get_summary), highlight = true, external = true) {
@@ -610,8 +645,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                             item { Note(stringResource(R.string.feed_neo_overlay_note)) }
                         }
                     }
-
-
+                    }
+                    SettingsPage.FeedSites -> item { FeedSitesList(s) { commit(it) } }
+                    SettingsPage.FeedAdd -> item { FeedAddPage(s) { commit(it) } }
+                    SettingsPage.FeedMute -> {
+                        item { Note(stringResource(R.string.feed_mute_summary)) }
+                        item { FeedMutePage(s) { commit(it) } }
                     }
                     SettingsPage.Dock -> {
                     // 背景をオフで使いたい人がいる（マスター指定 2026-12-21）。オフでも不透明度は検索のピルに効くので、ピルを出していれば残す
@@ -972,7 +1011,16 @@ private fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, disabled: Set<T> = emptySet(), onSelect: (T) -> Unit) {
+private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) =
+    TextChoice(label, options.map { (v, text) -> v to stringResource(text) }, selected, onSelect)
+
+/** 数から 1 つを選ぶ。 */
+@Composable
+private fun NumberChoice(label: String, options: List<Int>, selected: Int, onSelect: (Int) -> Unit) = TextChoice(label, options.map { it to it.toString() }, selected, onSelect)
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun <T> TextChoice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     val toggle = withToggleHaptics { }
     Column(Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s)) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = Spacing.xs))
@@ -985,7 +1033,6 @@ private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, 
             options.forEachIndexed { i, (value, text) ->
                 ToggleButton(
                     checked = value == selected,
-                    enabled = value !in disabled,
                     onCheckedChange = { if (value != selected) { toggle(true); onSelect(value) } },
                     shapes = when (i) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -993,7 +1040,7 @@ private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, 
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
                     modifier = Modifier.weight(1f).heightIn(min = Dimens.minTouchTarget).semantics { role = androidx.compose.ui.semantics.Role.RadioButton },
-                ) { Text(stringResource(text), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -1501,10 +1548,15 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     Home(R.string.section_home, R.string.page_home_summary, R.drawable.ic_huge_home),
     Dock(R.string.section_dock, R.string.page_dock_summary, R.drawable.ic_huge_layers),
     Drawer(R.string.section_drawer, R.string.page_drawer_summary, R.drawable.ic_huge_grid),
+    /** 左端のフィード（独立したページ。マスター指定 2026-12-23）。 */
+    Feed(R.string.section_feed, R.string.page_feed_summary, R.drawable.ic_huge_news),
     Badges(R.string.section_badges, R.string.page_badges_summary, R.drawable.ic_huge_notification),
     Gestures(R.string.section_gestures, R.string.page_gestures_summary, R.drawable.ic_huge_drag),
     /** 3 階層目（アプリ一覧の下）。 */
     HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off, parent = Drawer),
+    FeedSites(R.string.feed_sites, R.string.feed_sites_page_summary, R.drawable.ic_huge_news, parent = Feed),
+    FeedAdd(R.string.feed_add, R.string.feed_add_summary, R.drawable.ic_huge_plus, parent = Feed),
+    FeedMute(R.string.feed_mute, R.string.feed_mute_summary, R.drawable.ic_huge_blocked, parent = Feed),
     /** オープンソースのライセンス（最初の画面の「その他」から）。 */
     Licenses(R.string.licenses_title, R.string.licenses_summary, R.drawable.ic_huge_info),
     /** 3 階層目（見た目の下）。 */

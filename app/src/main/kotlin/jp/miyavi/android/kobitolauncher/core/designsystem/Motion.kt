@@ -82,6 +82,24 @@ const val FOLDER_HOVER_MS = 350L
 /** ドラッグ中に端で止めてから隣のページへ送るまでの時間。 */
 const val PAGE_FLIP_DELAY_MS = 600L
 
+/** フィード: 奥へ沈むカードが縮む量・暗くなる量と、上へ残る量（specs/002-original-feed FR-037）。 */
+const val FEED_SINK_SHRINK = 0.12f
+const val FEED_SINK_DIM = 0.42f
+val FEED_SINK_RISE = 18.dp
+/** 沈みきるまでの長さの下限（背の低い行でも、同じ深さに見えるように）。 */
+val FEED_SINK_MIN = 120.dp
+/** 引き出すときに、下のカードほど遅れる量（1 段・最大の段の数）。 */
+val FEED_LAG = 26.dp
+const val FEED_LAG_STEPS = 8f
+/** 引いて更新が決まる量・触感の 1 段・これ以上は引けない量。 */
+val FEED_PULL_THRESHOLD = 84.dp
+val FEED_PULL_STEP = 28.dp
+val FEED_PULL_MAX = 300.dp
+/** 横へ払って保存が決まる量と、記事を閉じる・サイトを開くのが決まる量。 */
+val FEED_SAVE_THRESHOLD = 92.dp
+val FEED_READER_CLOSE = 120.dp
+val FEED_READER_LIFT = 84.dp
+
 /** 下へのスワイプで通知を開くまでの距離（dp）。 */
 const val SWIPE_DOWN_DP = 48f
 

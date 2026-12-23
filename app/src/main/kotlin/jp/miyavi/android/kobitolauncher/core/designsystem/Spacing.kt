@@ -54,6 +54,16 @@ object Dimens {
     val fastScrollerThumbLengthGrabbed = 52.dp
     val fastScrollerBubble = 56.dp
     val folderTileGap = 2.dp
+    /** フィード: 一覧の左右の余白・上に残る見出しの高さ・サムネイル・印の大きさ。 */
+    val feedSide = 12.dp
+    val feedBar = 56.dp
+    val feedThumbWidth = 122.dp
+    val feedThumbHeight = 86.dp
+    val feedSiteMark = 18.dp
+    val feedSaveMark = 64.dp
+    val feedSavedBadge = 32.dp
+    val feedLoader = 56.dp
+    val feedEndMark = 112.dp
     /** ウィジェットの大きさを変える取っ手。 */
     val resizeHandle = 20.dp
     /** 大きさを変える枠の縁の線。 */

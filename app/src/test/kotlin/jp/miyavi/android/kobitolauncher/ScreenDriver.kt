@@ -44,6 +44,11 @@ class ScreenDriver(activity: Activity) {
         n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
     }
 
+    /** 読み上げの名前で探す。 */
+    fun described(name: String): SemanticsNode? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.firstOrNull { n ->
+        n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == name } == true
+    }
+
     fun touch(at: Offset, holdMs: Long) {
         val down = SystemClock.uptimeMillis()
         send(down, MotionEvent.ACTION_DOWN, at); pass(holdMs); send(down, MotionEvent.ACTION_UP, at); pass(600)
@@ -57,6 +62,14 @@ class ScreenDriver(activity: Activity) {
         send(down, MotionEvent.ACTION_DOWN, from)
         for (i in 1..steps) { pass(16); send(down, MotionEvent.ACTION_MOVE, from + (to - from) * (i / steps.toFloat())) }
         pass(16); send(down, MotionEvent.ACTION_UP, to); pass(600)
+    }
+
+    /** [from] から [to] へ動かし、指を置いたまま [held] をしてから離す。 */
+    fun drag(down: Long, from: Offset, to: Offset, steps: Int = 12, held: () -> Unit) {
+        send(down, MotionEvent.ACTION_DOWN, from)
+        for (i in 1..steps) { pass(16); send(down, MotionEvent.ACTION_MOVE, from + (to - from) * (i / steps.toFloat())) }
+        held()
+        send(down, MotionEvent.ACTION_UP, to); pass(300)
     }
 
     private fun send(down: Long, action: Int, at: Offset) {

@@ -35,11 +35,15 @@ class LauncherApplication : Application() {
     val powerSave by lazy { PowerSaveMonitor(this) }
     val widgets by lazy { LauncherWidgetHost(this) }
     val shortcuts by lazy { ShortcutRepository(this) }
+    private val feedRepository = lazy { jp.miyavi.android.kobitolauncher.core.feed.FeedRepository(this, scope, store) }
+    /** オリジナルのフィード（specs/002-original-feed）。使うまで作らない。 */
+    val feed by feedRepository
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             if (iconCache.isInitialized()) icons.trimMemory()
+            if (feedRepository.isInitialized()) feed.pictures.trimMemory()
             if (wallpaperSource.isInitialized()) wallpaper.trimMemory()
         }
     }

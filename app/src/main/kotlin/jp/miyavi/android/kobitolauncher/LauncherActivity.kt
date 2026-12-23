@@ -79,6 +79,8 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
 
     override val feed by lazy { jp.miyavi.android.kobitolauncher.core.feed.NeoFeed(this) }
 
+    override val originalFeed by lazy { jp.miyavi.android.kobitolauncher.feature.feed.OriginalFeed() }
+
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshDefaultHome() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -205,7 +207,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             // 検索欄に入力中（キーボードが出ている）だとフォーカスも外れていて、アプリ一覧が閉じなかった（マスター指摘 2026-12-20）。
             // 別のアプリから戻ってきたときは、ランチャーは止まっている（onStop の後）ので、ここには入らない
             // フィードから開いた記事を見ているときのホームは、フィードではなくホームへ戻る（「戻る」ならフィードのまま）
-            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit) else feed.close(animate = false)
+            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit) else { feed.close(animate = false); originalFeed.close(animate = false) }
         }
     }
 
@@ -276,6 +278,29 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             }
             Unit
         }
+    }
+
+    override fun openLink(url: String, bounds: androidx.compose.ui.geometry.Rect) {
+        // 開くのはブラウザ。https のほかは開かない（記事の場所は、よそから届いた値）
+        val uri = Uri.parse(url)
+        if (uri.scheme != "https") return
+        val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+            // 対応するブラウザは、戻りやすい簡単な画面（カスタムタブ）で開く
+            .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        runCatching { startActivity(view, options(bounds)) }
+    }
+
+    override fun shareLink(title: String, url: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra(Intent.EXTRA_TITLE, title)
+        runCatching { startActivity(Intent.createChooser(send, null)) }
+    }
+
+    override fun openFeedSettings() {
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_FEED))
+    }
+
+    override fun openAppDetails() {
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
     }
 
     override fun requestDefaultHome() {

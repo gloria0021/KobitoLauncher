@@ -25,14 +25,14 @@ import androidx.compose.runtime.setValue
  * つなぎは 2 本持つ。[keep] はオンの間ずっと（優先度は上げない）: 切ると相手は窓を片付けないままサービスを終えるので、
  * 記事を読んで戻るたびに窓が増えてしまう。[front] はホームが見えている間だけ、相手を前面と同じ速さで動かす。
  */
-class NeoFeed(private val activity: Activity) {
+class NeoFeed(private val activity: Activity) : FeedSurface {
     /** 相手の用意ができていて、引き出せる。 */
-    var ready by mutableStateOf(false)
+    override var ready by mutableStateOf(false)
         private set
 
     private val progressState = mutableFloatStateOf(0f)
     /** 出ている割合（0〜1）。毎フレーム変わるので graphicsLayer などのラムダの中で読む。 */
-    val progress: Float get() = progressState.floatValue
+    override val progress: Float get() = progressState.floatValue
 
     private val main = Handler(Looper.getMainLooper())
     private var enabled = false
@@ -105,12 +105,13 @@ class NeoFeed(private val activity: Activity) {
         FeedProtocol.attach(target, args, Listener().also { callback = it })
     }
 
-    fun startScroll() { remote?.let(FeedProtocol::startScroll) }
-    fun scrollTo(progress: Float) { remote?.let { FeedProtocol.scroll(it, progress.coerceIn(0f, 1f)) } }
-    fun endScroll() { remote?.let(FeedProtocol::endScroll) }
+    override fun startScroll() { remote?.let(FeedProtocol::startScroll) }
+    override fun scrollTo(progress: Float) { remote?.let { FeedProtocol.scroll(it, progress.coerceIn(0f, 1f)) } }
+    // どちらへ止まるかは、相手が自分で速さを測って決める
+    override fun endScroll(velocity: Float) { remote?.let(FeedProtocol::endScroll) }
 
     /** 開いていれば閉じる。開いていたかを返す。 */
-    fun close(animate: Boolean): Boolean {
+    override fun close(animate: Boolean): Boolean {
         val target = remote ?: return false
         if (progress <= 0f) return false
         FeedProtocol.close(target, animate)

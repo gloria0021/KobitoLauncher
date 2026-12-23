@@ -71,10 +71,15 @@ cp app/build/outputs/apk/release/app-release.apk "$APK"
 cp app/build/outputs/bundle/release/app-release.aab "$AAB"
 # 難読化の対応表は Play Console に登録する（異常終了の解析用）
 cp app/build/outputs/mapping/release/mapping.txt "$OUT/mapping-$VERSION.txt"
-# ランチャーは通信しない（憲章 IV）。INTERNET の権限が混ざっていないことを確かめる
+# 権限が、決めたものだけであることを確かめる（憲章 IV。INTERNET はフィードのため。知らない権限が依存関係から混ざったら止める）
 # （grep -q は途中で読むのをやめ、pipefail で見落とすので、出力を受け取ってから数える）
 PERMS=$("$(dirname "$APKSIGNER")/aapt2" dump permissions "$APK")
-[ "$(grep -c 'android.permission.INTERNET' <<<"$PERMS")" = 0 ] || fail "APK に INTERNET の権限が入っています"
+ALLOWED='SET_WALLPAPER|POST_NOTIFICATIONS|REQUEST_DELETE_PACKAGES|INTERNET|ACCESS_NETWORK_STATE'
+EXTRA=$(grep "uses-permission" <<<"$PERMS" | grep -vE "android\.permission\.($ALLOWED)'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)
+[ -z "$EXTRA" ] || fail "APK に決めていない権限が入っています: $EXTRA"
+# 接続を作る所は 1 つだけ（core/feed/FeedNet.kt）
+OTHERS=$(grep -rlE 'openConnection|java\.net\.Socket|OkHttp|HttpClient' app/src/main/kotlin | grep -v 'core/feed/FeedNet.kt' || true)
+[ -z "$OTHERS" ] || fail "FeedNet.kt のほかで通信しています: $OTHERS"
 # デバッグ用の鍵で署名していないこと（アップロード鍵で署名した）
 CERTS=$("$APKSIGNER" verify --print-certs "$APK") || fail "APK が署名されていません"
 [ "$(grep -ci 'CN=Android Debug' <<<"$CERTS")" = 0 ] || fail "APK がデバッグ用の鍵で署名されています"
