@@ -200,6 +200,17 @@ class FeedRepositoryTest {
         assertTrue(store.feedConsent.first())
     }
 
+    /** 圧縮したことを知らせずに送ってくるサイトも読める。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.gzip"]) fun readsUnannouncedGzip(): Unit = runBlocking {
+        setUp(site("a"))
+        val packed = ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(rss("a", 1 to "", 2 to "").body) } }.toByteArray()
+        web["https://a.example/feed"] = Reply(packed)
+        val r = repo()
+        r.ready(); r.setConsent(true)
+        assertEquals(0, r.refresh(force = true).failed)
+        assertEquals(2, r.cache.value!!.articles.size)
+    }
+
     /** アイコンは 1 サイトに 1 回だけ取る。取れないサイトは、しばらく試し直さない。 */
     @Test @Config(instrumentedPackages = ["kobito.repo.icons"]) fun fetchesSiteIconsOnce(): Unit = runBlocking {
         val sites = listOf(site("a").copy(home = "https://a.example/top"), site("b"))

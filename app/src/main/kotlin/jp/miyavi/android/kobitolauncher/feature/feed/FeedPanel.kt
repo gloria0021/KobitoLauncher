@@ -101,6 +101,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -327,7 +328,8 @@ fun FeedPanel(
     val closeLabel = stringResource(R.string.feed_close_cd)
     val refreshLabel = stringResource(R.string.feed_refresh_cd)
     val icons = remember(cache?.status) { cache?.status.orEmpty().mapNotNull { (url, st) -> st.icon?.let { url to it } }.toMap() }
-    FeedGlass(feed) { CompositionLocalProvider(LocalFeedIcons provides icons) { Box(
+    val moving = remember(state, feed, pull) { { state.layoutInfo; pull.shown.value; feed.progress; Unit } }
+    FeedGlass(feed) { CompositionLocalProvider(LocalFeedIcons provides icons, LocalFeedMoving provides moving) { Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { feed.width = it.width.toFloat().coerceAtLeast(1f) }
@@ -445,8 +447,7 @@ fun FeedPanel(
 
 /** 記事の並びを、日の区切りとカードにする。 */
 private fun entriesOf(context: Context, shown: List<FeedArticle>, settings: LauncherSettings): List<Entry> {
-    val imageless = settings.feedSites.filterNot { it.images }.mapTo(HashSet()) { it.url }
-    fun picture(a: FeedArticle) = a.picture?.takeIf { it.key != null && a.site !in imageless && (settings.feedFillImages || !it.fromPage) }?.key
+    fun picture(a: FeedArticle) = a.picture?.takeIf { it.key != null && (settings.feedFillImages || !it.fromPage) }?.key
     val days = shown.map { FeedOrder.day(it.time) }
     val kinds = if (settings.feedLayout == FeedLayout.List) shown.map { FeedOrder.Kind.Row } else FeedOrder.kinds(shown.mapIndexed { i, a -> (picture(a) != null) to days[i] })
     val today = FeedOrder.day(System.currentTimeMillis())
@@ -458,8 +459,9 @@ private fun entriesOf(context: Context, shown: List<FeedArticle>, settings: Laun
                 else -> DateUtils.formatDateTime(context, a.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY)
             }
             if (days[i] != today && (i == 0 || days[i - 1] != days[i])) add(Entry.Day(label))
-            // 同じ日のカードは 1 つのまとまりに見せる（外の角は大きく、中の角は小さく。マスター指定 2026-12-23）
-            fun joined(j: Int) = j in shown.indices && days[j] == days[i]
+            // 続く小さい行だけを 1 つのまとまりに見せる（外の角は大きく、中の角は小さく）。大きいカードと色の面は離して見せ場にする
+            // （つなげるとマガジンらしさが薄れた。マスター指摘 2026-12-23）
+            fun joined(j: Int) = j in shown.indices && days[j] == days[i] && kinds[j] == FeedOrder.Kind.Row && kinds[i] == FeedOrder.Kind.Row
             add(Entry.Card(a, kinds[i], picture(a), top = !joined(i - 1), bottom = !joined(i + 1), day = label))
         }
     }
@@ -645,8 +647,9 @@ private fun rememberCardTone(entries: List<Entry>, list: LazyListState, bar: and
     val height = window.height.toFloat()
     val photo = with(LocalDensity.current) { (window.width - Dimens.feedSide.toPx() * 2) / FEED_HERO_RATIO }
     val behind = LocalWallpaperTone.current
+    val faces = FeedOrder.Kind.entries.associateWith { feedGlass(it) ?: feedColors(it).first }
     val cards = remember(entries) { entries.filterIsInstance<Entry.Card>().associateBy { it.key } }
-    return remember(cards, colors, barPx, height, behind) {
+    return remember(cards, colors, barPx, height, behind, faces) {
         WallpaperTone { top, bottom ->
             val y = (top + bottom) / 2f * height - barPx
             // 重なっているときは、後のカードが上
@@ -655,9 +658,7 @@ private fun rememberCardTone(entries: List<Entry>, list: LazyListState, bar: and
             when {
                 card == null -> behind?.at(top, bottom) ?: colors.surface
                 card.kind == FeedOrder.Kind.Hero && card.picture != null && y - item.offset < photo -> pictures.peek(card.picture)?.let { Color(it.mean) } ?: colors.surfaceContainerHigh
-                card.kind == FeedOrder.Kind.Word -> colors.primaryContainer
-                card.kind == FeedOrder.Kind.WordAlt -> colors.tertiaryContainer
-                else -> colors.surfaceContainerHigh
+                else -> faces.getValue(card.kind).compositeOver(behind?.at(top, bottom) ?: colors.surface)
             }
         }
     }

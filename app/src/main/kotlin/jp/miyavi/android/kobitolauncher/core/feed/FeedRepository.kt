@@ -191,7 +191,6 @@ class FeedRepository(
      */
     suspend fun prepare(targets: List<FeedArticle>, settings: LauncherSettings) {
         ready()
-        val sites = settings.feedSites.associateBy { it.url }
         val todo = targets.filter { a -> a.picture == null || a.picture.key != null && !pictures.has(a.picture.key) }
         if (todo.isEmpty()) return
         val canFetch = _consent.value == true && online()
@@ -200,8 +199,7 @@ class FeedRepository(
             coroutineScope {
                 todo.map { a ->
                     async {
-                        val site = sites[a.site]
-                        val wants = site?.images != false && _cache.value?.status?.get(a.site)?.template != true
+                        val wants = _cache.value?.status?.get(a.site)?.template != true
                         lanes.withPermit { found[a.id] = ready(a, wants, settings.feedFillImages) }
                     }
                 }.awaitAll()
@@ -299,11 +297,6 @@ class FeedRepository(
 
     /** 画像の設定が変わった: 調べられなかった記事を試し直す。 */
     suspend fun retryPictures() = update { c -> c.copy(articles = c.articles.map { if (it.picture != null && it.picture.key == null) it.copy(picture = null) else it }) }
-
-    /** サイトの画像の使い方を変えた: そのサイトだけ見分け直す。 */
-    suspend fun resetPictures(site: String) = update { c ->
-        c.copy(articles = c.articles.map { if (it.site == site) it.copy(picture = null) else it }, status = c.status.mapValues { (k, v) -> if (k == site) v.copy(template = false, edges = emptyList()) else v })
-    }
 
     sealed interface Probe {
         /** 足す前に確かめてもらう（FR-040）。 */

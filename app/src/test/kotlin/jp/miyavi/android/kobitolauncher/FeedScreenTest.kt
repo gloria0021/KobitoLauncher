@@ -144,7 +144,7 @@ class FeedScreenTest {
         assertEquals(true, app.feed.consent.value)
         // 続けて、その場でサイトを選ぶ
         s.shot("f10_pick")
-        s.tap("GIGAZINE"); s.pass(400)
+        s.tap("ケータイ Watch"); s.pass(400)
         assertNotNull(s.find("1 件ではじめる"))
         // 選んで始めるところは通信するので、ここまで
     }

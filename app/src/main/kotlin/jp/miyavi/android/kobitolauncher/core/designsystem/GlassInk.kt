@@ -220,14 +220,32 @@ fun SurfaceSpec.readable(top: Float, bottom: Float): SurfaceSpec {
 }
 
 /** [backs] のどの色の上でも、[tint] の面に載る文字（[GlassInk] と同じ選び方）が [READ_CONTRAST] 以上で読める、いちばん薄い不透明度。 */
-internal fun readableOpacity(least: Float, tint: Color, ink: Color, inverse: Color, backs: List<Color>): Float {
+internal fun readableOpacity(least: Float, tint: Color, ink: Color, inverse: Color, backs: List<Color>, goal: Double = READ_CONTRAST): Float {
     var a = least
     while (a < READ_OPACITY_MAX) {
-        val ok = backs.all { b -> tint.copy(alpha = a).compositeOver(b).let { face -> contrast(if (shouldInvertInk(ink, inverse, face)) inverse else ink, face) >= READ_CONTRAST } }
+        val ok = backs.all { b -> tint.copy(alpha = a).compositeOver(b).let { face -> contrast(if (shouldInvertInk(ink, inverse, face)) inverse else ink, face) >= goal } }
         if (ok) return a
         a += 0.02f
     }
     return maxOf(least, READ_OPACITY_MAX)
+}
+
+/**
+ * スクロールで動くカードの、透過効果の面の色（濃さ込み）。文字の明暗がカードごとに変わらないよう、文字は [ink] のままで、画面のどの高さでも
+ * 読める濃さに 1 つで決める。透過効果を使えないとき（オフ・省電力モード・強さ 0・壁紙の色が分からない）は null（ベタ塗りにする）。
+ */
+@Composable
+fun cardGlassFace(tint: Color, ink: Color): Color? {
+    val env = LocalGlass.current
+    val tone = LocalWallpaperTone.current
+    // 暗い壁紙でもカードの形が背景に溶けない濃さを残す
+    val least = maxOf(menuSpec().opacity, CARD_OPACITY_MIN)
+    if (tone == null || env.plain || !env.real || env.commonStrength <= 0) return null
+    return remember(tone, tint, ink, least) {
+        val backs = List(CARD_SAMPLES) { tone.at(it / CARD_SAMPLES.toFloat(), (it + 1) / CARD_SAMPLES.toFloat()) }
+        // 差し色の面は、面と文字の差がもともと小さいことがある。その 8 割を上限の目標にする
+        tint.copy(alpha = readableOpacity(least, tint, ink, ink, backs, minOf(CARD_CONTRAST, contrast(ink, tint) * 0.8)))
+    }
 }
 
 /** 壁紙の上に直接載る文字の、反対の明るさのにじみ。中くらいの明るさの壁紙でも、字の形が沈まない。 */
@@ -260,6 +278,10 @@ private const val ACCENT_CONTRAST = 4.5
 private const val READ_CONTRAST = 6.0
 private const val READ_OPACITY_MAX = 0.8f
 private const val READ_SAMPLES = 6
+/** カードには薄めの文字（サイトの名前・読んだ記事）も載るので、もう少し余裕を持つ。 */
+private const val CARD_CONTRAST = 7.0
+private const val CARD_SAMPLES = 12
+private const val CARD_OPACITY_MIN = 0.5f
 /** 面の色味の不透明度がこれより薄いと、文字ににじみを付ける。 */
 private const val THIN_FACE = 0.5f
 private const val HALO_DARK_ALPHA = 0.45f

@@ -605,6 +605,7 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                     item { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled) { commit(s.copy(feedEnabled = it)) } }
                     // Neo Feed の見た目はこちらで変えられないので、オリジナルのときだけ（マスター指定 2026-12-23）
                     if (original) item { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } }
+                    if (original) item { SwitchRow(stringResource(R.string.feed_fill), stringResource(R.string.feed_fill_summary), s.feedFillImages) { on -> commit(s.copy(feedFillImages = on)); if (on) scope.launch { feedRepo.retryPictures() } } }
                     item {
                         Choice(
                             stringResource(R.string.feed_source),
@@ -616,6 +617,7 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                         val locked = feedConsent != true
                         // 許可するまで触れない（押すと、上の許可のカードへ戻る）
                         val ask: () -> Unit = { haptics.threshold(); scope.launch { feedList.animateScrollToItem(0) } }
+                        item { ActionRow(R.drawable.ic_huge_blocked, stringResource(R.string.feed_mute), if (s.feedMutedWords.isEmpty()) stringResource(R.string.feed_mute_none) else s.feedMutedWords.joinToString("、")) { page = SettingsPage.FeedMute } }
                         section(R.string.feed_section_sites)
                         item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_news, stringResource(R.string.feed_sites), if (s.feedSites.isEmpty()) stringResource(R.string.feed_sites_none) else stringResource(R.string.feed_sites_count, s.feedSites.size), shape = groupShape(0, 2)) { page = SettingsPage.FeedSites } } }
                         item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_plus, stringResource(R.string.feed_add), stringResource(R.string.feed_add_summary), shape = groupShape(1, 2)) { page = SettingsPage.FeedAdd } } }
@@ -624,9 +626,6 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                                 TransferCard(R.drawable.ic_huge_news, stringResource(R.string.feed_transfer), stringResource(R.string.feed_transfer_summary), canExport = s.feedSites.isNotEmpty(), onExport = { feedOpml.second() }, onImport = { feedOpml.first() })
                             }
                         }
-                        section(R.string.feed_section_reading)
-                        item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_fill), stringResource(R.string.feed_fill_summary), s.feedFillImages) { on -> commit(s.copy(feedFillImages = on)); if (on) scope.launch { feedRepo.retryPictures() } } } }
-                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_blocked, stringResource(R.string.feed_mute), if (s.feedMutedWords.isEmpty()) stringResource(R.string.feed_mute_none) else s.feedMutedWords.joinToString("、")) { page = SettingsPage.FeedMute } } }
                     } else {
                         item {
                             if (neoFeed == null) {

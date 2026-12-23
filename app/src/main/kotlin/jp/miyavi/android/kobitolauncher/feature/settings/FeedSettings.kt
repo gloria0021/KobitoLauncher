@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,7 +59,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
-import jp.miyavi.android.kobitolauncher.core.designsystem.withToggleHaptics
 import jp.miyavi.android.kobitolauncher.core.feed.FeedRepository
 import jp.miyavi.android.kobitolauncher.core.feed.Opml
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
@@ -103,7 +101,6 @@ internal fun FeedSitesList(settings: LauncherSettings, commit: (LauncherSettings
                     shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
                     onOpen = { opened = if (opened == site.url) null else site.url },
                     onRename = { name -> if (name.isNotBlank()) change(sites.map { if (it.url == site.url) it.copy(name = name.trim()) else it }) },
-                    onImages = { on -> change(sites.map { if (it.url == site.url) it.copy(images = on) else it }); scope.launch { repo.resetPictures(site.url) } },
                     onMove = { d -> change(sites.toMutableList().apply { add((i + d).coerceIn(0, size - 1), removeAt(i)) }) },
                     canUp = i > 0, canDown = i < sites.lastIndex,
                     onDelete = { undo = i to site; opened = null; change(sites.filterNot { it.url == site.url }) },
@@ -116,13 +113,12 @@ internal fun FeedSitesList(settings: LauncherSettings, commit: (LauncherSettings
 
 @Composable
 private fun SiteRow(
-    site: FeedSite, icon: String?, failures: Int, open: Boolean, shape: RoundedCornerShape, onOpen: () -> Unit, onRename: (String) -> Unit, onImages: (Boolean) -> Unit,
+    site: FeedSite, icon: String?, failures: Int, open: Boolean, shape: RoundedCornerShape, onOpen: () -> Unit, onRename: (String) -> Unit,
     onMove: (Int) -> Unit, canUp: Boolean, canDown: Boolean, onDelete: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     var name by remember(site.name) { mutableStateOf(site.name) }
-    val images = withToggleHaptics(onImages)
     Column(Modifier.padding(vertical = 1.dp).fillMaxWidth().clip(shape).background(colors.surfaceContainerHigh)) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 72.dp).padding(horizontal = Spacing.l, vertical = Spacing.m),
@@ -152,10 +148,6 @@ private fun SiteRow(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onRename(name); defaultKeyboardAction(ImeAction.Done) }),
                     trailingIcon = if (name != site.name && name.isNotBlank()) ({ TextButton(onClick = { onRename(name) }) { Text(stringResource(R.string.save)) } }) else null,
                 )
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { images(!site.images) }.heightIn(min = Dimens.minTouchTarget), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.feed_site_images), Modifier.weight(1f))
-                    Switch(site.images, onCheckedChange = images)
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalIconButton({ onMove(-1) }, enabled = canUp) { Icon(painterResource(R.drawable.ic_huge_arrow_up), stringResource(R.string.feed_site_up), Modifier.size(20.dp)) }
                     FilledTonalIconButton({ onMove(1) }, enabled = canDown) { Icon(painterResource(R.drawable.ic_huge_arrow_down), stringResource(R.string.feed_site_down), Modifier.size(20.dp)) }

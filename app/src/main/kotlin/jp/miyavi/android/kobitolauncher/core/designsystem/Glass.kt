@@ -1,6 +1,12 @@
 package jp.miyavi.android.kobitolauncher.core.designsystem
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.translate
@@ -436,6 +442,50 @@ private fun Modifier.glassBevel(shape: androidx.compose.ui.graphics.Shape, scrim
     onDrawBehind {
         drawOutline(outline, shade)
         translate(stroke / 2f, stroke / 2f) { drawOutline(rimOutline, rim, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke)) }
+    }
+}
+
+/**
+ * カードが映す、ぼかした壁紙。[image] はランチャーで選んだ壁紙のぼけた絵（アプリ一覧の後ろと同じもの）で、無ければ（端末で選んだ壁紙）窓の後ろに
+ * OS がぼかした壁紙がある。[dim] は壁紙の暗さ、[fraction] は壁紙の横の位置。
+ */
+@Immutable
+class CardBackdrop(val image: androidx.compose.ui.graphics.ImageBitmap?, val dim: Float, val fraction: () -> Float)
+
+val LocalCardBackdrop = staticCompositionLocalOf<CardBackdrop?> { null }
+
+/**
+ * 重なって動くカードの透過効果の面。壁紙だけを映し、下に重なったカードは見せない（文字どうしがぶつかる）。ぼけた絵を、画面での自分の場所に合わせて
+ * 貼るだけで、カードごとにぼかしを計算しない。絵が無いときは、下のカードを消して窓の後ろの壁紙を見せる。[face] は面の色（濃さ込み）、
+ * [moving] は、置き場所を変えずに描く所で動かす値を読む（読んだ値が変わると貼り直す）。
+ */
+fun Modifier.cardGlass(backdrop: CardBackdrop, face: Color, moving: () -> Unit = {}): Modifier = composed {
+    val scrim = MaterialTheme.colorScheme.scrim
+    val place = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val at = remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    this.onGloballyPositioned { place[0] = it; at.value = it.positionInRoot() }.drawBehind {
+        at.value
+        moving()
+        val veil = scrim.copy(alpha = backdrop.dim)
+        val image = backdrop.image
+        val c = place[0]?.takeIf { it.isAttached }
+        if (image == null || c == null) {
+            drawRect(face.compositeOver(veil), blendMode = androidx.compose.ui.graphics.BlendMode.Src)
+            return@drawBehind
+        }
+        val root = c.findRootCoordinates()
+        val from = root.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero)
+        val s = ((root.localPositionOf(c, androidx.compose.ui.geometry.Offset(size.width, 0f)).x - from.x) / size.width).takeIf { it > 0.01f } ?: 1f
+        val h = root.size.height.toFloat()
+        val w = image.width * h / image.height
+        val dx = if (w > root.size.width) -(w - root.size.width) * backdrop.fraction() else (root.size.width - w) / 2f
+        clipRect {
+            withTransform({ scale(1f / s, 1f / s, androidx.compose.ui.geometry.Offset.Zero); translate(dx - from.x, -from.y) }) {
+                drawImage(image, dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(w).toInt(), kotlin.math.ceil(h).toInt()))
+            }
+        }
+        if (backdrop.dim > 0f) drawRect(veil)
+        drawRect(face)
     }
 }
 

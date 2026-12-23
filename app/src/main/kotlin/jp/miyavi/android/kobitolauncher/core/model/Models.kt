@@ -198,7 +198,7 @@ enum class FeedLayout { Magazine, List }
 
 /** 登録したサイト。[url] はフィードの場所（これで見分ける）、[home] はサイトの場所。 */
 @Serializable
-data class FeedSite(val url: String, val name: String, val home: String? = null, val images: Boolean = true)
+data class FeedSite(val url: String, val name: String, val home: String? = null)
 
 @Serializable
 data class LauncherSettings(

@@ -235,7 +235,7 @@ internal fun FeedReader(
             val k = if (open.from.width > 0f) this.size.width / open.from.width else 1f
             transformOrigin = TransformOrigin(0f, 0f)
             scaleX = k; scaleY = k
-        }.background(feedColors(open.kind).first)) {
+        }.feedFace(open.kind) { t.value; drop.value }) {
             Box(Modifier.width(with(density) { open.from.width.toDp() })) { FeedCardFace(article, open.kind, open.picture) }
         }
         Row(

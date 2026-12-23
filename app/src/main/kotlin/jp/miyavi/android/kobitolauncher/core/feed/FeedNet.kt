@@ -3,6 +3,7 @@ package jp.miyavi.android.kobitolauncher.core.feed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
@@ -10,6 +11,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
 
 /** 許可していないのに通信しようとした。 */
 class FeedNotAllowed : IOException("feed connection is not allowed")
@@ -57,7 +59,7 @@ class FeedNet(
                 }
                 if (code != HttpURLConnection.HTTP_NOT_MODIFIED && code !in 200..299) throw IOException("http $code")
                 val charset = c.contentType?.substringAfter("charset=", "")?.trim('"', ' ', ';')?.takeIf { it.isNotEmpty() }
-                val body = if (code == HttpURLConnection.HTTP_NOT_MODIFIED) InputStream.nullInputStream() else Capped(c.inputStream, maxBytes)
+                val body = if (code == HttpURLConnection.HTTP_NOT_MODIFIED) InputStream.nullInputStream() else Capped(unpacked(c.inputStream), maxBytes)
                 return@withContext read(FeedResponse(at, code, charset, c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"), body))
             } finally {
                 live -= c
@@ -65,6 +67,15 @@ class FeedNet(
             }
         }
         throw IOException("too many redirects")
+    }
+
+    /** 圧縮したのに、そう知らせてこないサイトがある（Google DeepMind。2026-12-23）。中身の頭を見て解く。大きさは解いた後で数える。 */
+    private fun unpacked(raw: InputStream): InputStream {
+        val input = BufferedInputStream(raw)
+        input.mark(2)
+        val packed = input.read() == 0x1F && input.read() == 0x8B
+        input.reset()
+        return if (packed) GZIPInputStream(input) else input
     }
 
     /** ページの頭だけを読む（`</head>` か [enough] で止める）。 */

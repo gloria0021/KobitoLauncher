@@ -1095,6 +1095,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         throw e
                     }
                 }
+                // カードの面が映す壁紙（アプリ一覧の後ろと同じ、ぼけた絵）。絵はまだでも壁紙は描いている間は、ベタ塗りで待つ
+                val cardBackdrop = remember(state.wallpaperDepth, wallpaperImage != null, windowBlur, dim, settings.wallpaperScroll) {
+                    if (state.wallpaperDepth == null && (wallpaperImage != null || !windowBlur)) null
+                    else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperDepth, dim) { wallpaperFraction(pager, settings.wallpaperScroll) }
+                }
+                CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides cardBackdrop) {
                 jp.miyavi.android.kobitolauncher.feature.feed.FeedPanel(
                     original, settings, actions, viewModel::updateSettings,
                     notify = { text, undo ->
@@ -1104,6 +1110,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         }
                     },
                 )
+                }
             }
 
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）

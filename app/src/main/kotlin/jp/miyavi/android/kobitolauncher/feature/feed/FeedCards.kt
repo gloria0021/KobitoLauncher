@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -61,7 +62,10 @@ import androidx.compose.ui.unit.dp
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.FEED_SAVE_THRESHOLD
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
+import jp.miyavi.android.kobitolauncher.core.designsystem.cardGlass
+import jp.miyavi.android.kobitolauncher.core.designsystem.cardGlassFace
 import jp.miyavi.android.kobitolauncher.core.designsystem.PRESS_SCALE
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberBoundsRef
@@ -81,6 +85,25 @@ internal fun feedColors(kind: FeedOrder.Kind): Pair<Color, Color> = MaterialThem
         else -> it.surfaceContainerHigh to it.onSurface
     }
 }
+
+/** カードの面。ぼかした壁紙を映す透過効果（マスター指定 2026-12-23）。使えないときはベタ塗り。 */
+@Composable
+internal fun Modifier.feedFace(kind: FeedOrder.Kind, moving: () -> Unit): Modifier {
+    val (container, _) = feedColors(kind)
+    val face = feedGlass(kind)
+    val backdrop = LocalCardBackdrop.current
+    return if (face == null || backdrop == null) background(container) else cardGlass(backdrop, face, moving)
+}
+
+/** 透過効果の面の色。ベタ塗りのときと同じ役の色を薄くする。 */
+@Composable
+internal fun feedGlass(kind: FeedOrder.Kind): Color? {
+    val (container, ink) = feedColors(kind)
+    return cardGlassFace(container, ink)
+}
+
+/** 一覧が描く所で動く量（奥へ沈む・引く・引き出す）を読む。カードの面が壁紙の場所を合わせ直す。 */
+internal val LocalFeedMoving = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** 手元の画像。読めるまで null（一覧に出す前に用意してあるので、ふつうは最初から読める）。 */
 @Composable
@@ -193,7 +216,7 @@ internal fun FeedCard(
     val save by rememberUpdatedState(onSave)
     val open by rememberUpdatedState(onOpen)
     val menu by rememberUpdatedState(onMenu)
-    val (container, _) = feedColors(kind)
+    val listMoving = LocalFeedMoving.current
     val context = LocalContext.current
     val saveLabel = stringResource(if (article.saved) R.string.feed_unsave else R.string.feed_save)
     val spoken = listOfNotNull(article.title, article.siteName, feedAge(context, article.time), if (article.saved) stringResource(R.string.feed_saved_cd) else null).joinToString("、")
@@ -219,7 +242,7 @@ internal fun FeedCard(
                 .fillMaxWidth()
                 .graphicsLayer { translationX = shift.value; scaleX = press; scaleY = press }
                 .then(sink)
-                .background(container)
+                .feedFace(kind) { listMoving(); shift.value; press }
                 .trackBounds(bounds)
                 .pointerInput(article.id, side) {
                     awaitEachGesture {
