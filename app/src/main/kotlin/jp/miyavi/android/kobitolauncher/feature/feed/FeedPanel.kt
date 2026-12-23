@@ -143,7 +143,9 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved
+import jp.miyavi.android.kobitolauncher.core.designsystem.readable
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperHalo
 import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperInk
 import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
 import jp.miyavi.android.kobitolauncher.core.feed.FeedOrder
@@ -456,8 +458,8 @@ private fun entriesOf(context: Context, shown: List<FeedArticle>, settings: Laun
                 else -> DateUtils.formatDateTime(context, a.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY)
             }
             if (days[i] != today && (i == 0 || days[i - 1] != days[i])) add(Entry.Day(label))
-            // 続く小さい行は 1 つのまとまりに見せる（外の角は大きく、中の角は小さく）
-            fun joined(j: Int) = j in shown.indices && days[j] == days[i] && kinds[j] == FeedOrder.Kind.Row && kinds[i] == FeedOrder.Kind.Row
+            // 同じ日のカードは 1 つのまとまりに見せる（外の角は大きく、中の角は小さく。マスター指定 2026-12-23）
+            fun joined(j: Int) = j in shown.indices && days[j] == days[i]
             add(Entry.Card(a, kinds[i], picture(a), top = !joined(i - 1), bottom = !joined(i + 1), day = label))
         }
     }
@@ -529,8 +531,9 @@ private class CardShape(private val top: Float, private val bottom: Float, priva
 @Composable
 private fun FeedDay(label: String, list: LazyListState, key: String, modifier: Modifier) {
     val band = rememberGlassBand()
+    val ink = wallpaperInk(band)
     Text(
-        label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = wallpaperInk(band),
+        label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, shadow = if (LocalGlass.current.plain) null else wallpaperHalo(ink)), color = ink,
         modifier = modifier.padding(start = Spacing.xl, top = Spacing.m, bottom = Spacing.s).glassBand(band).semantics { heading() }.graphicsLayer {
             val y = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset ?: 0
             alpha = ((y + 6.dp.toPx()) / 26.dp.toPx()).coerceIn(0f, 1f)
@@ -556,6 +559,7 @@ private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull
     }
     val band = rememberGlassBand()
     val ink = wallpaperInk(band)
+    val halo = if (LocalGlass.current.plain) null else wallpaperHalo(ink)
     val context = LocalContext.current
     val date = remember(label) { DateUtils.formatDateTime(context, System.currentTimeMillis(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR or DateUtils.FORMAT_SHOW_WEEKDAY) }
     Box(Modifier.fillMaxWidth().padding(top = statusTop).glassBand(band)) {
@@ -573,9 +577,9 @@ private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull
                     (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec())) togetherWith (slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec()))
                 },
                 label = "feedDay",
-            ) { Text(it, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold), color = ink, maxLines = 1, modifier = Modifier.semantics { heading() }) }
-            Text(date, style = MaterialTheme.typography.bodyMedium, color = ink, modifier = Modifier.graphicsLayer {
-                alpha = (1f - list.headShift() / 32.dp.toPx()).coerceIn(0f, 1f) * 0.8f
+            ) { Text(it, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, shadow = halo), color = ink, maxLines = 1, modifier = Modifier.semantics { heading() }) }
+            Text(date, style = MaterialTheme.typography.bodyMedium.copy(shadow = halo), color = ink, modifier = Modifier.graphicsLayer {
+                alpha = (1f - list.headShift() / 32.dp.toPx()).coerceIn(0f, 1f)
                 translationY = pull.shown.value * 0.28f
             })
         }
@@ -624,7 +628,10 @@ private fun FeedTab(name: String, selected: Boolean, first: Boolean, last: Boole
 
 /** タブと設定ボタンのガラス。壁紙だけを映す（タブは記事と同じ並びの中にあるので、記事は映せない）。 */
 @Composable
-private fun onBackdrop() = menuSpec().copy(source = GlassSource.WallpaperOnly)
+private fun onBackdrop() = menuSpec().copy(source = GlassSource.WallpaperOnly).readable(0f, HEADER_BAND)
+
+/** 見出し・タブ・設定ボタンが通る高さ（画面の割合）。 */
+private const val HEADER_BAND = 0.25f
 
 private val TAB_GAP = 3.dp
 
@@ -699,7 +706,8 @@ private fun FeedFoot(loading: Boolean, empty: Boolean, saved: Boolean, modifier:
                     }
                 },
             )
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = wallpaperInk(band))
+            val ink = wallpaperInk(band)
+            Text(text, style = MaterialTheme.typography.bodyMedium.copy(shadow = if (LocalGlass.current.plain) null else wallpaperHalo(ink)), color = ink)
         }
     }
 }

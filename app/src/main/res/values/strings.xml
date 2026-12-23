@@ -338,9 +338,12 @@
     <string name="feed_group_news">News</string>
     <string name="feed_group_culture">Culture and design</string>
     <string name="page_feed_summary">Connection, sites, reading</string>
-    <string name="feed_sites">Sites</string>
+    <string name="feed_section_sites">Feed sites</string>
+    <string name="feed_transfer">Site list</string>
+    <string name="feed_transfer_summary">Move your sites to and from other feed apps (OPML). Importing keeps the sites you already have</string>
+    <string name="feed_sites">Your sites</string>
     <string name="feed_sites_none">None yet</string>
-    <string name="feed_sites_count">%d sites</string>
+    <string name="feed_sites_count">%d sites · reorder or remove</string>
     <string name="feed_sites_page_summary">Order, names, remove</string>
     <string name="feed_add">Add a site</string>
     <string name="feed_add_summary">Paste an address or pick a suggestion</string>
@@ -353,7 +356,7 @@
     <string name="feed_add_offline">You’re offline</string>
     <string name="feed_add_suggest">Suggestions</string>
     <string name="feed_section_reading">Reading</string>
-    <string name="feed_layout">Layout</string>
+    <string name="feed_layout">View</string>
     <string name="feed_layout_magazine">Magazine</string>
     <string name="feed_layout_list">List</string>
     <string name="feed_fill">Fill in images</string>
@@ -363,9 +366,6 @@
     <string name="feed_mute_summary">Hides articles with these words in the title or description</string>
     <string name="feed_mute_hint">Enter a word</string>
     <string name="feed_mute_add">Add</string>
-    <string name="feed_opml_import">Import sites</string>
-    <string name="feed_opml_import_summary">A list exported from another app (OPML)</string>
-    <string name="feed_opml_export">Export sites</string>
     <string name="feed_opml_done">Added %1$d (%2$d duplicates, %3$d unreadable)</string>
     <string name="feed_opml_bad">This file can’t be read</string>
     <string name="feed_opml_saved">Exported</string>

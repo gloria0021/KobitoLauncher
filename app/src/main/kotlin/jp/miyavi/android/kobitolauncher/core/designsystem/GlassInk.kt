@@ -201,6 +201,40 @@ internal fun shouldInvertInk(ink: Color, inverse: Color, backdrop: Color): Boole
 /** 差し色 [accent] が [backdrop] の上で WCAG AA を割るなら、面の文字の色 [ink] にする。 */
 internal fun readableAccent(accent: Color, ink: Color, backdrop: Color): Color = if (contrast(accent, backdrop) >= ACCENT_CONTRAST) accent else ink
 
+/**
+ * 画面の高さの割合 [top]〜[bottom] のどこに置いても、上の文字がはっきり読める濃さまで、面の不透明度を上げる。
+ * 中くらいの明るさの壁紙では、薄い面の上だと白でも黒でも沈むため（マスター指摘 2026-12-23）。もう読める壁紙なら変えない。
+ */
+@Composable
+fun SurfaceSpec.readable(top: Float, bottom: Float): SurfaceSpec {
+    val tone = LocalWallpaperTone.current
+    val colors = MaterialTheme.colorScheme
+    val tint = glassTint()
+    val least = opacity
+    if (tone == null || LocalGlass.current.plain) return this
+    val need = remember(tone, colors, tint, least, top, bottom) {
+        val backs = List(READ_SAMPLES) { tone.at(top + (bottom - top) * it / READ_SAMPLES, top + (bottom - top) * (it + 1) / READ_SAMPLES) }
+        readableOpacity(least, tint, colors.onSurface, colors.flippedInk, backs)
+    }
+    return copy(opacity = need)
+}
+
+/** [backs] のどの色の上でも、[tint] の面に載る文字（[GlassInk] と同じ選び方）が [READ_CONTRAST] 以上で読める、いちばん薄い不透明度。 */
+internal fun readableOpacity(least: Float, tint: Color, ink: Color, inverse: Color, backs: List<Color>): Float {
+    var a = least
+    while (a < READ_OPACITY_MAX) {
+        val ok = backs.all { b -> tint.copy(alpha = a).compositeOver(b).let { face -> contrast(if (shouldInvertInk(ink, inverse, face)) inverse else ink, face) >= READ_CONTRAST } }
+        if (ok) return a
+        a += 0.02f
+    }
+    return maxOf(least, READ_OPACITY_MAX)
+}
+
+/** 壁紙の上に直接載る文字の、反対の明るさのにじみ。中くらいの明るさの壁紙でも、字の形が沈まない。 */
+@Composable
+fun wallpaperHalo(ink: Color): Shadow =
+    Shadow(if (ink.luminance() > 0.5f) MaterialTheme.colorScheme.scrim.copy(alpha = HALO_DARK_ALPHA) else Color.White.copy(alpha = HALO_LIGHT_ALPHA), androidx.compose.ui.geometry.Offset.Zero, HALO_BLUR)
+
 private fun contrast(a: Color, b: Color): Double =
     ColorUtils.calculateContrast(a.copy(alpha = 1f).toArgb(), b.copy(alpha = 1f).toArgb())
 
@@ -222,6 +256,10 @@ private fun ColorScheme.invertedNeutrals(): ColorScheme = copy(
 /** 反転するのは、反転の方がこの倍以上読めるとき（境目で行ったり来たりしない）。 */
 private const val INK_FLIP_MARGIN = 1.15
 private const val ACCENT_CONTRAST = 4.5
+/** 壁紙の上の面の文字の、目標の明暗の差（にじみや縁の光で目減りするので、AA の 4.5 より余裕を持つ）。 */
+private const val READ_CONTRAST = 6.0
+private const val READ_OPACITY_MAX = 0.8f
+private const val READ_SAMPLES = 6
 /** 面の色味の不透明度がこれより薄いと、文字ににじみを付ける。 */
 private const val THIN_FACE = 0.5f
 private const val HALO_DARK_ALPHA = 0.45f

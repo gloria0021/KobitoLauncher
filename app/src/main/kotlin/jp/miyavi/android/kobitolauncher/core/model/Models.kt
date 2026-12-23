@@ -192,7 +192,7 @@ enum class DarkMode { Auto, Light, Dark }
 @Serializable
 enum class FeedSource { Original, NeoFeed }
 
-/** フィードの並べ方。紙面は大小の緩急、一覧は小さな行だけ（マスター選択 2026-12-23）。 */
+/** フィードの表示方法。マガジンは大小の緩急、リストは小さな行だけ（マスター選択 2026-12-23）。 */
 @Serializable
 enum class FeedLayout { Magazine, List }
 

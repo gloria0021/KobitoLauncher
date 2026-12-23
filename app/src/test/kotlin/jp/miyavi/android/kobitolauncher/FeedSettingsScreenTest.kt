@@ -37,8 +37,10 @@ class FeedSettingsScreenTest {
         ScreenDriver(c).run {
             pass(900)
             shot("g1_locked")
-            tap("一覧"); pass(300)
-            assertEquals("許可するまで変わらない", LauncherSettings().feedLayout, settings().feedLayout)
+            flip("画像を補完"); pass(900)
+            assertTrue("許可するまで変わらない", settings().feedFillImages)
+            tap("リスト"); pass(300)
+            assertEquals("表示方法は、許可なしでも選べる", jp.miyavi.android.kobitolauncher.core.model.FeedLayout.List, settings().feedLayout)
             flip("フィードを表示"); pass(300)
             assertTrue("表示とソースは、許可なしでも変えられる", settings().feedEnabled)
             tap("接続を許可"); pass(900);
@@ -46,7 +48,7 @@ class FeedSettingsScreenTest {
             flip("画像を補完"); pass(300)
             assertFalse(settings().feedFillImages)
             shot("g2_allowed")
-            tap("2 件"); pass(800)
+            assertNotNull(find("インポート")); tap("登録済みのサイト"); pass(800)
             tap("あさの技術"); pass(800)
             shot("g3_sites")
             tap("削除"); pass(600)
@@ -64,6 +66,7 @@ class FeedSettingsScreenTest {
             tap("Neo Feed"); pass(700)
             shot("g5_neo")
             assertNotNull(find("Neo Feed を入手"))
+            assertEquals("Neo Feed の見た目は変えられない", null, find("表示方法"))
         }
     }
 }

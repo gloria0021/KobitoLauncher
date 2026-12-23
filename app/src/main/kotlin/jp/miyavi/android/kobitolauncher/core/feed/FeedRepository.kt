@@ -242,7 +242,7 @@ class FeedRepository(
      */
     suspend fun fetchIcons(sites: List<FeedSite>) {
         val status = ready().status
-        val todo = sites.filter { s -> status[s.url].let { st -> if (st?.icon != null) !pictures.has(st.icon) else now() - (st?.iconAt ?: 0) !in 0 until ICON_RETRY_MS } }
+        val todo = sites.filter { s -> status[s.url].let { st -> if (st?.icon != null) !pictures.has(st.icon) || !FeedPictures.isIcon(st.icon) else now() - (st?.iconAt ?: 0) !in 0 until ICON_RETRY_MS } }
         if (todo.isEmpty() || _consent.value != true || !online()) return
         val found = coroutineScope { todo.map { s -> async { lanes.withPermit { s.url to icon(s.home ?: status[s.url]?.home ?: s.url) } } }.awaitAll() }
         update { c -> c.copy(status = c.status + found.map { (url, key) -> url to (c.status[url] ?: FeedSiteStatus()).copy(icon = key, iconAt = now()) }) }

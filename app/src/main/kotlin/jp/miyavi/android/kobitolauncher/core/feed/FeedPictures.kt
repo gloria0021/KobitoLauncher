@@ -55,23 +55,37 @@ class FeedPictures(private val dir: File) {
     }.getOrNull()
 
     /**
-     * サイトのアイコンを、小さく描いて手元に置く。粗いもの・絵として読めないものは null。後ろが抜けた細い印は、
-     * 明るいカードでも暗いカードでも見えるように、印と反対の明るさの台に載せる（台を持つ丸・角丸の印は、そのまま）。
+     * サイトのアイコンを、丸く切って使える形にして手元に置く。粗いもの・絵として読めないものは null。後ろが抜けた細い印は、
+     * 明るいカードでも暗いカードでも見えるように、印と反対の明るさの台に載せる。
      */
     fun keepIcon(url: String, bytes: ByteArray): String? = runCatching {
         val source = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ -> decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
         if (minOf(source.width, source.height) < ICON_MIN || maxOf(source.width, source.height) > minOf(source.width, source.height) * 1.2f) return null
         val small = Bitmap.createScaledBitmap(source, ICON_LOOK, ICON_LOOK, true)
-        val px = IntArray(ICON_LOOK * ICON_LOOK).also { small.getPixels(it, 0, ICON_LOOK, 0, 0, ICON_LOOK, ICON_LOOK) }
+        val n = ICON_LOOK
+        val px = IntArray(n * n).also { small.getPixels(it, 0, n, 0, 0, n, n) }
         val solid = px.filter { Color.alpha(it) > 127 }
         if (solid.isEmpty()) return null
+        // 台の色: 後ろの抜けた印には反対の明るさ、縁が 1 色の絵はその色、縁まで絵が続くもの（写真など）は無し
+        val bare = solid.size < px.size * ICON_FILLED
+        val edge = px.filterIndexed { k, c -> (k / n == 0 || k / n == n - 1 || k % n == 0 || k % n == n - 1) && Color.alpha(c) > 127 }
+        val plate = when {
+            bare -> if (solid.sumOf { ColorUtils.calculateLuminance(it) } / solid.size > ICON_PALE) Color.DKGRAY else Color.WHITE
+            edge.isEmpty() -> null
+            else -> Color.rgb(edge.map(Color::red).sorted()[edge.size / 2], edge.map(Color::green).sorted()[edge.size / 2], edge.map(Color::blue).sorted()[edge.size / 2])
+                .takeIf { main -> edge.count { apart(it, main) < ICON_SAME } >= edge.size * 0.6f }
+        }
+        // 印がいちばん外へ出ている所が、丸の内側に収まるように縮める（丸く切って文字を欠かさない）
+        val reach = if (plate == null) 0f else px.indices.maxOf { k ->
+            if (Color.alpha(px[k]) <= 127 || !bare && apart(px[k], plate) < ICON_SAME) 0f else kotlin.math.hypot(k % n + 0.5f - n / 2f, k / n + 0.5f - n / 2f) / (n / 2f)
+        }
+        val fit = if (bare) 0.8f else 0.92f
+        val inset = if (reach > fit) ICON_SIDE * (1f - fit / reach) / 2f else 0f
         val out = Bitmap.createBitmap(ICON_SIDE, ICON_SIDE, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(out)
-        val bare = solid.size < px.size * ICON_FILLED
-        if (bare) canvas.drawColor(if (solid.sumOf { ColorUtils.calculateLuminance(it) } / solid.size > ICON_PALE) Color.DKGRAY else Color.WHITE)
-        val inset = if (bare) ICON_SIDE * 0.12f else 0f
+        if (plate != null) canvas.drawColor(plate)
         canvas.drawBitmap(source, null, android.graphics.RectF(inset, inset, ICON_SIDE - inset, ICON_SIDE - inset), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG))
-        val key = name(url) + "i"
+        val key = name(url) + ICON_MARK
         dir.mkdirs()
         val temp = File.createTempFile("incoming", null, dir)
         temp.outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -98,7 +112,14 @@ class FeedPictures(private val dir: File) {
         /** サイトのアイコン: 手元に置く一辺と、これより粗ければ使わない一辺、台を敷くかを決める値。 */
         private const val ICON_SIDE = 128
         private const val ICON_MIN = 32
-        private const val ICON_LOOK = 24
+        private const val ICON_LOOK = 48
+        private const val ICON_SAME = 60
+        /** アイコンのファイルの名前の終わり。作り方を変えたら変える（前の作り方の絵は取り直す）。 */
+        private const val ICON_MARK = "c"
+
+        fun isIcon(key: String) = key.endsWith(ICON_MARK)
+
+        private fun apart(a: Int, b: Int) = abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b))
         private const val ICON_FILLED = 0.7f
         private const val ICON_PALE = 0.75
         private const val SW = 32

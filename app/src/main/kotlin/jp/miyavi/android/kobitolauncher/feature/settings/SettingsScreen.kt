@@ -430,7 +430,8 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                     item { SwitchRow(stringResource(R.string.layout_lock), stringResource(R.string.layout_lock_summary), s.layoutLocked) { commit(s.copy(layoutLocked = it)) } }
                     item { Spacer(Modifier.height(Spacing.s)) }
                     item {
-                        BackupCard(
+                        TransferCard(
+                            R.drawable.ic_huge_layers, stringResource(R.string.section_backup), stringResource(R.string.backup_summary),
                             onExport = { exporter.launch("kobitolauncher-backup.json") },
                             onImport = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                         )
@@ -602,6 +603,8 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                         )
                     }
                     item { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled) { commit(s.copy(feedEnabled = it)) } }
+                    // Neo Feed の見た目はこちらで変えられないので、オリジナルのときだけ（マスター指定 2026-12-23）
+                    if (original) item { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } }
                     item {
                         Choice(
                             stringResource(R.string.feed_source),
@@ -613,13 +616,15 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                         val locked = feedConsent != true
                         // 許可するまで触れない（押すと、上の許可のカードへ戻る）
                         val ask: () -> Unit = { haptics.threshold(); scope.launch { feedList.animateScrollToItem(0) } }
-                        section(R.string.feed_sites)
-                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_news, stringResource(R.string.feed_sites), if (s.feedSites.isEmpty()) stringResource(R.string.feed_sites_none) else stringResource(R.string.feed_sites_count, s.feedSites.size), shape = groupShape(0, 4)) { page = SettingsPage.FeedSites } } }
-                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_plus, stringResource(R.string.feed_add), stringResource(R.string.feed_add_summary), shape = groupShape(1, 4)) { page = SettingsPage.FeedAdd } } }
-                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_download, stringResource(R.string.feed_opml_import), stringResource(R.string.feed_opml_import_summary), shape = groupShape(2, 4)) { feedOpml.first() } } }
-                        item { Gated(locked || s.feedSites.isEmpty(), ask) { ActionRow(R.drawable.ic_huge_upload, stringResource(R.string.feed_opml_export), null, shape = groupShape(3, 4)) { feedOpml.second() } } }
+                        section(R.string.feed_section_sites)
+                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_news, stringResource(R.string.feed_sites), if (s.feedSites.isEmpty()) stringResource(R.string.feed_sites_none) else stringResource(R.string.feed_sites_count, s.feedSites.size), shape = groupShape(0, 2)) { page = SettingsPage.FeedSites } } }
+                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_plus, stringResource(R.string.feed_add), stringResource(R.string.feed_add_summary), shape = groupShape(1, 2)) { page = SettingsPage.FeedAdd } } }
+                        item {
+                            Gated(locked, ask) {
+                                TransferCard(R.drawable.ic_huge_news, stringResource(R.string.feed_transfer), stringResource(R.string.feed_transfer_summary), canExport = s.feedSites.isNotEmpty(), onExport = { feedOpml.second() }, onImport = { feedOpml.first() })
+                            }
+                        }
                         section(R.string.feed_section_reading)
-                        item { Gated(locked, ask) { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } } }
                         item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_fill), stringResource(R.string.feed_fill_summary), s.feedFillImages) { on -> commit(s.copy(feedFillImages = on)); if (on) scope.launch { feedRepo.retryPictures() } } } }
                         item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_blocked, stringResource(R.string.feed_mute), if (s.feedMutedWords.isEmpty()) stringResource(R.string.feed_mute_none) else s.feedMutedWords.joinToString("、")) { page = SettingsPage.FeedMute } } }
                     } else {
@@ -1383,12 +1388,12 @@ private fun VersionRow() {
 }
 
 /**
- * バックアップのカード（マスター指摘 2026-12-18: ラベルの横に同じ言葉のボタンは事務的）。何が入るかを 1 文で言い、
- * 書き出す・読み込むはつながったボタン（M3 Expressive の ButtonGroup の形。押すと角が変わる）で並べる。
+ * ファイルとやり取りするカード（バックアップと、フィードのサイトの一覧。マスター指摘 2026-12-18: ラベルの横に同じ言葉のボタンは
+ * 事務的）。何が入るかを短く言い、エクスポート・インポートはつながったボタン（M3 Expressive の ButtonGroup の形。押すと角が変わる）で並べる。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BackupCard(onExport: () -> Unit, onImport: () -> Unit) {
+private fun TransferCard(icon: Int, title: String, summary: String, canExport: Boolean = true, onExport: () -> Unit, onImport: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier
@@ -1400,11 +1405,11 @@ private fun BackupCard(onExport: () -> Unit, onImport: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
             Box(Modifier.size(40.dp).background(colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_huge_layers), contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(20.dp))
+                Icon(painterResource(icon), contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.section_backup), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                Text(stringResource(R.string.backup_summary), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
         Row(
@@ -1413,8 +1418,9 @@ private fun BackupCard(onExport: () -> Unit, onImport: () -> Unit) {
         ) {
             Button(
                 onClick = onExport,
+                enabled = canExport,
                 shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedLeadingButtonShape, ButtonGroupDefaults.connectedLeadingButtonPressShape),
-                modifier = Modifier.weight(1f).heightIn(min = BACKUP_BUTTON_HEIGHT),
+                modifier = Modifier.weight(1f).heightIn(min = TRANSFER_BUTTON_HEIGHT),
             ) {
                 Icon(painterResource(R.drawable.ic_huge_upload), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.s))
@@ -1423,7 +1429,7 @@ private fun BackupCard(onExport: () -> Unit, onImport: () -> Unit) {
             FilledTonalButton(
                 onClick = onImport,
                 shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedTrailingButtonShape, ButtonGroupDefaults.connectedTrailingButtonPressShape),
-                modifier = Modifier.weight(1f).heightIn(min = BACKUP_BUTTON_HEIGHT),
+                modifier = Modifier.weight(1f).heightIn(min = TRANSFER_BUTTON_HEIGHT),
             ) {
                 Icon(painterResource(R.drawable.ic_huge_download), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.s))
@@ -1433,8 +1439,8 @@ private fun BackupCard(onExport: () -> Unit, onImport: () -> Unit) {
     }
 }
 
-/** バックアップのボタンの高さ（M3 Expressive の中くらいのボタン）。 */
-private val BACKUP_BUTTON_HEIGHT = 52.dp
+/** エクスポート・インポートのボタンの高さ（M3 Expressive の中くらいのボタン）。 */
+private val TRANSFER_BUTTON_HEIGHT = 52.dp
 
 @Composable
 private fun Note(text: String) {

@@ -42,7 +42,7 @@ object FeedOrder {
     enum class Kind { Hero, Row, Word, WordAlt }
 
     /**
-     * 「紙面」のカードの形を、画像の有無と並びから決める（FR-021）。大きい写真は 4 つに 1 つまで（日が変わったら少し早めてよい）、
+     * 「マガジン」のカードの形を、画像の有無と並びから決める（FR-021）。大きい写真は 4 つに 1 つまで（日が変わったら少し早めてよい）、
      * 写真の無い記事が続いたら、間に色の面を挟む。
      */
     fun kinds(items: List<Pair<Boolean, LocalDate>>): List<Kind> {

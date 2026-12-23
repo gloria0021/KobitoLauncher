@@ -51,7 +51,7 @@ class FeedScreenTest {
                 dir.resolve(key).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
             val s = sites[i % 2]
-            FeedArticle("https://x.example/$i", s.url, s.name, "記事 $i 折りたたむ太陽電池、ベランダの一枚で冷蔵庫がまる一日動いた", "朝の光が差し込む窓辺で、その試みは静かに始まった。", "https://x.example/$i", now - i * 60_000L, picture = FeedPicture(key))
+            FeedArticle("https://x.example/$i", s.url, s.name, if (i == 3) "短い見出し" else "記事 $i 折りたたむ太陽電池、ベランダの一枚で冷蔵庫がまる一日動いた", "朝の光が差し込む窓辺で、その試みは静かに始まった。", "https://x.example/$i", now - i * 60_000L, picture = FeedPicture(key))
         }
     }
 
@@ -59,9 +59,9 @@ class FeedScreenTest {
     private fun status(): Map<String, FeedSiteStatus> {
         val b = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
         Canvas(b).apply { drawColor(0xFFE4572E.toInt()); drawCircle(64f, 64f, 34f, Paint().apply { color = Color.WHITE }) }
-        app.cacheDir.resolve("feed").apply { mkdirs() }.resolve("icon").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        app.cacheDir.resolve("feed").apply { mkdirs() }.resolve("iconc").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val now = System.currentTimeMillis()
-        return mapOf(sites[0].url to FeedSiteStatus(icon = "icon", iconAt = now), sites[1].url to FeedSiteStatus(iconAt = now))
+        return mapOf(sites[0].url to FeedSiteStatus(icon = "iconc", iconAt = now), sites[1].url to FeedSiteStatus(iconAt = now))
     }
 
     private fun home(count: Int = 25, consent: Boolean = true, withSites: Boolean = true, layout: FeedLayout = FeedLayout.Magazine, glass: Boolean = false, then: (ScreenDriver, LauncherActivity) -> Unit) {
@@ -84,8 +84,7 @@ class FeedScreenTest {
         val dir = app.filesDir.resolve("wallpaper").apply { mkdirs() }
         val b = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
-        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 540f, 1200f, 0xFF2F4A3A.toInt(), 0xFFC98A4B.toInt(), Shader.TileMode.CLAMP) })
-        for (i in 0 until 9) c.drawCircle(60f + i * 53f, 120f + i * 120f, 70f, Paint().apply { color = Color.HSVToColor(floatArrayOf(i * 40f, 0.6f, 0.9f)) })
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 0f, 1200f, intArrayOf(0xFF6F7058.toInt(), 0xFF8E8A5E.toInt(), 0xFF2A2C14.toInt(), 0xFF4A4A20.toInt()), floatArrayOf(0f, 0.14f, 0.24f, 1f), Shader.TileMode.CLAMP) })
         dir.resolve("home.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         dir.resolve("system-id").writeText(android.app.WallpaperManager.getInstance(app).getWallpaperId(android.app.WallpaperManager.FLAG_SYSTEM).toString())
     }

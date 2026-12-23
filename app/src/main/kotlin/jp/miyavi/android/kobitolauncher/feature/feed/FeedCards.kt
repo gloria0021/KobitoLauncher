@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -126,7 +127,7 @@ internal fun FeedMeta(article: FeedArticle, color: Color, modifier: Modifier = M
         modifier.fillMaxWidth().padding(end = if (badge && article.saved) Dimens.feedSavedBadge else 0.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s, if (icon != null) Alignment.Start else Alignment.End),
     ) {
-        if (icon != null) FeedSiteIcon(icon, Modifier.size(Dimens.feedSiteMark).clip(MaterialTheme.shapes.extraSmall))
+        if (icon != null) FeedSiteIcon(icon, Modifier.size(Dimens.feedSiteMark).clip(CircleShape))
         Text(
             article.siteName + " ・ " + feedAge(context, article.time), style = MaterialTheme.typography.bodySmall,
             color = color.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -138,29 +139,28 @@ internal fun FeedMeta(article: FeedArticle, color: Color, modifier: Modifier = M
 @Composable
 internal fun FeedCardFace(article: FeedArticle, kind: FeedOrder.Kind, picture: String?, modifier: Modifier = Modifier) {
     val (_, ink) = feedColors(kind)
-    val type = MaterialTheme.typography
-    val title = @Composable { style: androidx.compose.ui.text.TextStyle, lines: Int ->
-        Text(article.title, style = style, color = ink.copy(alpha = if (article.read) 0.7f else 1f), maxLines = lines, overflow = TextOverflow.Ellipsis)
+    // 見出しの文字の大きさは、どのカードも同じ（マスター指定 2026-12-23）
+    val title = @Composable { least: Int ->
+        Text(
+            article.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = ink.copy(alpha = if (article.read) 0.7f else 1f),
+            minLines = least, maxLines = FEED_TITLE_LINES, overflow = TextOverflow.Ellipsis,
+        )
     }
-    when (kind) {
-        FeedOrder.Kind.Hero -> Column(modifier) {
-            if (picture != null) FeedImage(picture, Modifier.fillMaxWidth().aspectRatio(FEED_HERO_RATIO))
-            Column(Modifier.padding(horizontal = Spacing.xl - Spacing.xs, vertical = Spacing.l)) {
-                title(type.titleLarge.copy(fontWeight = FontWeight.SemiBold), 4)
-                FeedMeta(article, ink, Modifier.padding(top = Spacing.s))
-            }
+    if (kind == FeedOrder.Kind.Hero) Column(modifier) {
+        if (picture != null) FeedImage(picture, Modifier.fillMaxWidth().aspectRatio(FEED_HERO_RATIO))
+        Column(Modifier.padding(horizontal = Spacing.l + Spacing.xxs, vertical = Spacing.m + Spacing.xxs)) {
+            title(1)
+            FeedMeta(article, ink, Modifier.padding(top = Spacing.s))
         }
-        FeedOrder.Kind.Row -> Row(modifier.padding(Spacing.m + Spacing.xxs), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            Column(Modifier.weight(1f).padding(start = Spacing.xs, top = Spacing.xxs)) {
-                title(type.titleMedium.copy(fontWeight = FontWeight.SemiBold), 4)
-                FeedMeta(article, ink, Modifier.padding(top = Spacing.s), badge = picture == null)
-            }
-            if (picture != null) FeedImage(picture, Modifier.size(Dimens.feedThumbWidth, Dimens.feedThumbHeight).clip(MaterialTheme.shapes.large))
+    } else Row(
+        // 行の高さは見出しの長さで変えない: いつも 3 行ぶん取り、名前は下、画像は上下の真ん中（マスター指摘 2026-12-23）
+        modifier.padding(Spacing.m + Spacing.xxs), horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(start = Spacing.xs)) {
+            title(FEED_TITLE_LINES)
+            FeedMeta(article, ink, Modifier.padding(top = Spacing.s), badge = picture == null)
         }
-        else -> Column(modifier.padding(horizontal = Spacing.xl - Spacing.xxs, vertical = Spacing.l + Spacing.xs)) {
-            title(type.titleLarge.copy(fontWeight = FontWeight.SemiBold), 5)
-            FeedMeta(article, ink, Modifier.padding(top = Spacing.m), badge = true)
-        }
+        if (picture != null) FeedImage(picture, Modifier.size(Dimens.feedThumbWidth, Dimens.feedThumbHeight).clip(MaterialTheme.shapes.large))
     }
 }
 
@@ -276,6 +276,9 @@ internal fun FeedCard(
         }
     }
 }
+
+/** 見出しの行の数。 */
+private const val FEED_TITLE_LINES = 3
 
 /** 大きい写真の縦横の比（共有用の画像の決まりの 1.91:1 に近く、文字が切れにくい）。 */
 internal const val FEED_HERO_RATIO = 1.78f

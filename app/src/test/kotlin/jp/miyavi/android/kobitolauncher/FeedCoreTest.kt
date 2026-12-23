@@ -20,6 +20,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.compositeOver
+import jp.miyavi.android.kobitolauncher.core.designsystem.readableOpacity
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
@@ -94,6 +97,19 @@ class FeedCoreTest {
         val out = FeedOrder.arrange(list, setOf("a", "b"), listOf("ｹﾞｰﾑ"), now, ZoneOffset.UTC).map { it.id }
         // 7 日より前・外したサイト・同じ見出し・ミュートした言葉は出ない。同じサイトは 2 つまで続く
         assertEquals(listOf("1", "2", "5", "3", "4"), out)
+    }
+
+    /** 壁紙の上のタブの文字は、どんな明るさの壁紙でも読める。もう読める壁紙なら、面は薄いまま。 */
+    @Test fun glassGetsThickerOnlyWhenNeeded() {
+        val ink = androidx.compose.ui.graphics.Color(0xFF1D1B16); val paper = androidx.compose.ui.graphics.Color(0xFFFFF8F0)
+        for (v in 0..255 step 15) {
+            val back = androidx.compose.ui.graphics.Color(v, v, v)
+            val a = readableOpacity(0.1f, paper, ink, paper, listOf(back))
+            val face = paper.copy(alpha = a).compositeOver(back).toArgb()
+            val best = maxOf(androidx.core.graphics.ColorUtils.calculateContrast(ink.toArgb(), face), androidx.core.graphics.ColorUtils.calculateContrast(paper.toArgb(), face))
+            assertTrue("$v $a $best", best >= 5.9)
+            if (v == 0 || v == 255) assertEquals(0.1f, a, 0.001f)
+        }
     }
 
     @Test fun kindsHaveRhythm() {
