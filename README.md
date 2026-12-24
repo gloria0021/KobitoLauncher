@@ -55,10 +55,6 @@ Long-press an app and tap Bubble to open it in a small floating window. It stays
   <img src="docs/media/bubble.jpg" width="220" alt="A maps app open in a small window, with bubbles lined up above it">
 </p>
 
-### Feed
-
-Swipe right on the first home screen page to read new articles from the sites you add. Choose the layout and how the feed enters (Standard, Cookie or Fluid). On supported devices, articles in other languages can be translated by the AI on your device. Nothing is downloaded until you allow the connection in settings.
-
 ## Permissions
 
 Only the features you use need permissions. The app never reads notification content.
