@@ -8,9 +8,9 @@
 
 | 項目 | 型 | 決まり |
 |---|---|---|
-| `columns` / `rows` | Int | 既定 4 / 6。範囲 4〜6 / 6〜8（FR-002）。減らしたときは FR-040 の規則で要素を移す |
+| `nextId` | Long | 新しい要素の番号の元 |
 | `pages` | List<Page> | 1 枚以上。空になったページは、最後の 1 枚でなければ離したときに消す |
-| `dock` | List<DockSlot> | 長さは `dockSize`（既定 4、範囲 4〜6）。空きは `null`。減らしてあふれたアイコンはホームの空きへ（FR-040） |
+| `dock` | List<DockSlot> | 長さは `LauncherSettings` の `dockSize`（既定 4、範囲 4〜6）。空きは `null`。減らしてあふれたアイコンはホームの空きへ（FR-040） |
 | `version` | Int | 保存の形の版。上げたら読み込みで変換する |
 
 ### Page
@@ -23,7 +23,7 @@
 ### HomeItem（どちらか一方）
 
 - **AppItem**: `component`（パッケージ名＋クラス名）、`user`（ユーザーの番号）、`cell`（列・行）。大きさは 1×1 固定。
-- **WidgetItem**: `appWidgetId`、`provider`（コンポーネント名）、`cell`（列・行）、`span`（幅・高さ）、`glassPlate`（Boolean、既定 true。FR-022）。`span` は提供元の最小と最大の範囲に収める。
+- **WidgetItem**: `appWidgetId`、`provider`（コンポーネント名）、`cell`（列・行）、`span`（幅・高さ）、`stack`（重ねたほかのウィジェット。同じ大きさだけ。先頭が自分。FR-021a）、`glassPlate`（使っていない。古い保存を読むために残す）。`span` は提供元の最小と最大の範囲に収める。
 
 - **ShortcutItem**: `packageName`、`shortcutId`、`user`、`cell`。名前と絵は毎回 `LauncherApps` から取る（FR-048〜051）。ドックにも置ける
 
@@ -41,45 +41,54 @@
 
 | 項目 | 値 | 既定 |
 |---|---|---|
-| `glassStyle` | `Glass` / `Blur`（共通。検索のピル・メニュー・シート・ウィジェットの台） | `Glass` |
-| `glassStrength` / `blurKindStrength` | ガラス・ぼかしそれぞれの強さ 0〜10（0 は代わりの面。FR-014） | 8 / 5 |
-| `glassKindOpacity` / `blurKindOpacity` | ガラス・ぼかしそれぞれの不透明度 0〜100%（メニューの値。FR-014） | 10 / 30 |
+| `colorTheme` / `customSeedArgb` | `Dynamic` / `Standard` / `Custom` と、カスタムの種の色（FR-068） | `Dynamic` / null |
 | `darkMode` | `Auto` / `Light` / `Dark`（FR-068a） | `Auto` |
 | `fontFamily` | Google Fonts の名前、null は端末のフォント（FR-068b） | null |
-| `iconStyle` | `Normal` / `Minimal` / `Glass`、null は古い保存（`themedIcons` から決める。FR-009） | null |
-| `swipeApps` | 「パッケージ名/クラス名」→ 開く AppKey（FR-006b） | 空 |
-| `iconShape` | `Circle` / `Square` | `Circle` |
+| `translucency` | Boolean（FR-014a） | 新しく入れたとき false。項目の無い古い保存は true |
+| `glassKind` | `Glass` / `Blur`（全部の面で共通） | `Glass` |
+| `glassStrength` / `blurKindStrength` | ガラス・ぼかしそれぞれの強さ 0〜10（0 は代わりの面。FR-014） | 8 / 5 |
+| `glassKindOpacity` / `blurKindOpacity` | ガラス・ぼかしそれぞれの不透明度 0〜100%（メニューの値。FR-014） | 10 / 30 |
+| `iconShape` | `Normal` / `Circle` / `Square`（FR-009） | `Circle` |
+| `iconStyle` | `Normal` / `Minimal` / `AiEra` / `Glass`、null は古い保存（`themedIcons` から決める。`Muted` は `AiEra` として読む。FR-009） | null |
 | `themedIcons` | Boolean（古い保存を読むために残す。`iconStyle` が無いときだけ使う） | false |
+| `drawerPlainIcons` | Boolean（適用範囲が「ホームのみ」。FR-009b） | false |
+| `iconPack` / `iconOverrides` | 全体のアイコンパックと、「パッケージ名/クラス名」→ 差し替え（パックの絵か写真。写真はバックアップに入れない。FR-009a） | null / 空 |
+| `appLabels` / `swipeApps` | 「パッケージ名/クラス名」→ 名前（FR-006d）・開く AppKey（FR-006b） | 空 |
+| `drawerPins` | アプリ一覧のピン留め（並びの順。FR-004a） | 空 |
 | `badgeStyle` | `Count` / `Dot` / `None` | `Count` |
-| `home` | ItemAppearance（下）＋ `columns` 4〜6・`rows` 6〜8 | アイコン 100%・名前 100%・名前あり・4 × 6 |
-| `dock` | ItemAppearance ＋ `size` 4〜6 | アイコン 100%・名前 100%・名前なし・4 |
-| `dockSurface` | SurfaceStyle（下。`kind` に `None` を許す） | ガラス・強さ 6・角丸 28dp・不透明度 20% |
-| `wallpaperDim` / `wallpaperBlur` / `dimOnlyInDark` | 0〜60% / 0〜10 / Boolean（FR-061〜063。暗さの 2 つは使っていない。ぼかしは OS のウィンドウぼかしが使えるときだけ効く） | 0 / 0 / false |
+| `columns` / `rows` / `dockSize` | 4〜6 / 6〜8 / 4〜6（FR-002・003）。減らしたときは FR-040 の規則で要素を移す | 4 / 6 / 4 |
+| `home` | ItemAppearance（下）。大きさはホーム・ドック・アプリ一覧で共通（FR-037） | アイコン 100%・名前 100% |
+| `dockSurface` / `dockBackground` | SurfaceStyle（下。角丸と不透明度だけを使う）と、背景を出すか（FR-039・039a） | 角丸 28dp・不透明度 20% / 新しく入れたとき false。項目の無い古い保存は true |
+| `showSearchPill` | Boolean（FR-035） | true |
+| `wallpaperBlur` / `wallpaperScroll` | 0〜10（FR-061）/ Boolean（FR-069） | 0 / true |
+| `widgetTranslucent` / `widgetOpacity` / `widgetCustomFont` | Boolean / 背景の不透明度 0〜100% / Boolean（FR-022） | true / 50 / false |
 | `gestureNotifications` / `gestureDoubleTapLock` | Boolean（FR-064〜067。ユーザー補助サービスの許可が要る） | false / false |
 | `layoutLocked` | Boolean（FR-052） | false |
-| `haptics` | 種類ごとの Boolean（つかむ・置く・境・目盛り・スイッチ。FR-046） | すべて true |
-| `drawerSurface` | SurfaceStyle（`None` は許さない） | ぼかし・強さ 8・角丸 28dp・不透明度 60% |
+| `haptics` | 種類ごとの Boolean。設定では全部まとめてオン・オフする（FR-046） | すべて true |
+| `feed*` | 左端のフィード（表示・サイト・表示方法・演出・画像の補完・翻訳・ミュート。specs/002-original-feed） | 表示しない |
+
+使っていないが、古い保存を読むために残すもの: `glassOpacity`・`dock`（ItemAppearance）・`drawerSurface`・`wallpaperDim`・`dimOnlyInDark`・`feedSource`（いつも `Original` として読む）。
 
 値の既定は仮。`AGENTS.md` と実機で決め、コード（`core/designsystem`）を正とする。
 
-### ItemAppearance（アイコンと名前の大きさ。ホームとドックで別）
+### ItemAppearance（アイコンと名前の大きさ。`home` の 1 組を共通で使う）
 
 | 項目 | 値 |
 |---|---|
 | `iconScale` | 70〜130%（5% 刻み）。基準は `AGENTS.md` のアイコンの大きさ。セルに入る大きさを上限にする |
 | `labelScale` | 80〜130%（5% 刻み）。端末の文字の大きさに掛け合わせる |
-| `showLabel` | Boolean |
+| `showLabel` | 使っていない（ホームとアプリ一覧は常に出し、ドックは出さない） |
 
-### SurfaceStyle（ドックとアプリ一覧の背景。FR-039）
+### SurfaceStyle（ドックの背景。FR-039）
 
 | 項目 | 値 |
 |---|---|
 | `kind` | 使わない（種類と強さは見た目の共通の設定に従う。FR-039。2026-12-18 改訂。以前は `None`（ドックだけ）/ `Blur` / `Glass` を面ごとに選べた） |
-| `strength` | 0〜10（`None` のときは使わない） |
-| `cornerRadius` | 0〜48dp（2dp 刻み）。アプリ一覧は上の 2 つの角だけ |
-| `opacity` | 0〜100%（5% 刻み）。アプリ一覧は名前が AA を割る値を選ばせないか、名前に影を付ける（FR-039） |
+| `strength` | 使わない（同上） |
+| `cornerDp` | 0〜48dp（2dp 刻み） |
+| `opacity` | 0〜100%（5% 刻み） |
 
-代わりの面（FR-016）のときは `kind` によらず半透明の面にし、角丸だけを使う。`None` は代わりの面のときも面を出さない。
+代わりの面（FR-016）のときは半透明の面にし、角丸だけを使う。アプリ一覧の面は設定を持たず、角丸 48dp・不透明度 0% で固定（2026-12-18 改訂）。
 
 ### Backup（書き出すファイル。FR-054・055）
 
@@ -95,7 +104,7 @@
 
 ### IconBitmap
 
-- `AppEntry` ＋ `iconShape` ＋ アイコンの見た目（`iconStyle`）＋ 印の色 ＋ 大きさ ＋ アプリの版から作る絵。メモリとキャッシュのフォルダに置く（R5）。キャッシュは消えても作り直せる。
+- `AppEntry` ＋ 絵の出どころ（アプリ・パック・写真）＋ 形 ＋ アイコンの見た目 ＋ 印の色 ＋ 大きさ ＋ アプリの版から作る絵。メモリとキャッシュのフォルダに置く（R5）。キャッシュは消えても作り直せる。
 
 ### BadgeCounts
 

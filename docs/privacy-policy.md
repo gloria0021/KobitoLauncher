@@ -1,6 +1,6 @@
 # KobitoLauncher プライバシーポリシー / Privacy Policy
 
-最終更新日 / Last updated: 2026-12-23
+最終更新日 / Last updated: 2026-12-24
 
 [日本語](#日本語) ・ [English](#english)
 
@@ -18,7 +18,6 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 - ブラウザで検索：アプリ一覧の「ブラウザで検索」を押したときだけ、入力した言葉で Google の検索結果を端末のブラウザで開きます。検索の扱いはブラウザと Google の方針に従います。
 - フォント：設定でフォントを選んだときだけ、フォントの名前を Google Play 開発者サービスのフォントの提供元に渡して取得します。本アプリが直接ダウンロードするのではなく、取得は Google Play 開発者サービスが行います。
-- Neo Feed：設定でフィードのソースに「Neo Feed」を選び、別のアプリ「Neo Feed」を入れているときだけ、ホームの左端に Neo Feed の画面を表示します。記事の取得と表示は Neo Feed が行い、その扱いは Neo Feed の方針に従います。本アプリが Neo Feed に渡すのは、画面を重ねて動かすための情報（画面の大きさ・言語・明暗などの表示の設定と、指で動かした位置）だけです。
 
 ### フィード（許可したときだけ）
 
@@ -31,12 +30,16 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 つなぐのは、フィードを開いたとき・更新したとき・サイトを追加するときだけです。相手のサイトには、通常のインターネットの通信と同じく IP アドレスが伝わります。本アプリは、利用者や端末を見分ける番号・Cookie・読んだ記事・保存した記事・アプリの情報を送りません。作者にも何も送りません。許可は同じ画面からいつでも取り消せ、取り消すと通信は止まります。
 
+### 記事の翻訳（オンにしたときだけ）
+
+対応する端末で「ローカルAIで翻訳」をオンにすると、フィードの記事の見出しと本文を、端末の中で動く AI（Google の Gemini Nano。Android のシステムアプリ AICore が管理）で翻訳します。記事の文も翻訳も端末の外へ送りません。AI のモデルのダウンロードは、利用者が「ダウンロード」を押したときに AICore が行います。
+
 ### 端末の中だけに保存する情報
 
 次の情報は、本アプリの動作のために端末の中だけに保存します。
 
 - ホームの配置（アイコン・フォルダ・ウィジェットの位置）、非表示にしたアプリ、利用者が変えたアプリの名前とアイコン（写真から選んだアイコンの絵を含む）、設定
-- フィードで受け取った記事と画像（7 日分）、保存した記事、読んだ印
+- フィードで受け取った記事と画像（7 日分）、保存した記事、読んだ印、記事の翻訳
 - 本アプリで選んだ壁紙の画像（写真の選択画面で利用者が選んだもの。同じ画像を端末の壁紙にも設定します）
 
 これらは Android のバックアップには含めません。利用者が設定の「エクスポート」を選んだときだけ、配置と設定を 1 つのファイルにして、利用者が選んだ保存先に書き出します。壁紙の画像・写真から選んだアイコンの絵・通知の件数は書き出しません。本アプリを削除すると、これらの情報も削除されます。
@@ -82,7 +85,6 @@ When you choose to, the following is handed to other apps and services on your d
 
 - Search in browser: only when you tap "Search in browser" in the app list, the words you typed are opened as a Google search in your browser. The search is handled under the policies of your browser and Google.
 - Fonts: only when you choose a font in settings, the font's name is passed to the font provider of Google Play services, which downloads it. The app itself does not download anything.
-- Neo Feed: only when you choose "Neo Feed" as the feed source in settings and have the separate app "Neo Feed" installed, Neo Feed's screen is shown to the left of the home screen. Neo Feed downloads and displays the articles under its own policy. The app passes Neo Feed only what is needed to place and move that screen (display settings such as screen size, language, and light/dark mode, and the position of your swipe).
 
 ### Feed (only if you allow it)
 
@@ -95,12 +97,16 @@ When you allow the connection under "Feed" in settings, the app connects directl
 
 It connects only when you open the feed, refresh it, or add a site. As with any internet connection, those sites see your IP address. The app does not send identifiers for you or your device, cookies, what you read or saved, or information about your apps. Nothing is sent to the author. You can turn the connection off on the same screen at any time, and all communication stops.
 
+### Translating articles (only if you turn it on)
+
+On supported devices, when you turn on "Translate with on-device AI", the headlines and text of feed articles are translated by an AI that runs on your device (Google's Gemini Nano, managed by the Android system app AICore). Neither the articles nor the translations leave your device. AICore downloads the AI model when you tap "Download".
+
 ### Information stored only on your device
 
 The app stores the following on your device only, to work:
 
 - Your home screen layout (positions of icons, folders, and widgets), hidden apps, app names and icons you changed (including icons you picked from your photos), and settings
-- Articles and images received for the feed (7 days), saved articles, and which articles you opened
+- Articles and images received for the feed (7 days), saved articles, which articles you opened, and translations of articles
 - The wallpaper image you chose in the app (picked by you in the photo picker; the same image is also set as the device wallpaper)
 
 These are not included in Android backups. Only when you choose "Export" in settings, the layout and settings are written to one file at the location you choose. The wallpaper image, icons picked from your photos, and notification counts are not exported. Uninstalling the app deletes this information.

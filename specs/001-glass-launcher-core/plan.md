@@ -12,9 +12,9 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 - アプリのショートカット（ホーム画面への追加・長押しのアプリ別の項目）、配置のロック、バックアップと復元
 - ガラスのフォルダ、ホームの壁紙の調整（暗さ・ぼかし）、ジェスチャー（下へのスワイプで通知・ダブルタップで画面ロック）
 - M3 Expressive のばねで指に付いて動く、120Hz で落ちない動きと、場面を決めた触感（憲章 1.1.0 の I）
-- ガラスとぼかしは Haze で作る。壁紙は全ファイルへのアクセスで読んで自分のウィンドウに描き、Haze の透かす元にする（案 A）。壁紙を描けないとき・省電力モードのときは、テーマ色の半透明の面に切り替える
+- ガラスとぼかしは Haze で作る。ランチャーで選んだ壁紙は自分のウィンドウに描いて透かす元にし（案 A）、ほかの壁紙は OS のウィンドウぼかしでぼかす。省電力モードのときは、テーマ色の半透明の面に切り替える（2026-12-18 改訂。以前は全ファイルへのアクセスで壁紙を読んでいた）
 
-技術の判断は [research.md](research.md)（R1〜R20）。
+技術の判断は [research.md](research.md)（R1〜R22）。
 
 ## Technical Context
 
@@ -27,9 +27,9 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 - 保存と状態: DataStore 1.3.0、kotlinx.serialization 1.13.0、lifecycle 2.11.0
 - 計測: Macrobenchmark
 
-**Storage**: DataStore（ホームの配置と非表示は JSON、見た目の設定は Preferences）。アイコンの絵はキャッシュのフォルダ（R5・R10）
+**Storage**: Preferences DataStore（ホームの配置・非表示・見た目の設定を、それぞれ JSON の 1 つの値で持つ）。アイコンの絵はキャッシュのフォルダ（R5・R10）
 
-**Testing**: JUnit 4 ＋ Robolectric 4.18（決まりの単体テスト）、Roborazzi 1.79.0（見た目の比較）、Macrobenchmark（SC-001・002）
+**Testing**: JUnit 4 ＋ Robolectric 4.18（決まりの単体テストと、画面を組み立てて指で触る試験。`ScreenDriver`）、Macrobenchmark（SC-001・002）
 
 **Target Platform**: Android 13（API 33）以上。compileSdk / targetSdk 37。確かめる端末はマスターの Pixel 11
 
@@ -40,7 +40,7 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 **Constraints**:
 
 - 公開 API だけを使い、リフレクションは使わない（憲章 III）
-- `INTERNET` は使わない（憲章 IV）
+- `INTERNET` はフィードのためだけに使う（憲章 IV 3.0.0。specs/002-original-feed。2026-12-23 改訂。以前は使わなかった）
 - 壁紙は画面の大きさで 1 枚だけ持つ（憲章 V）
 - 縦向き固定
 
@@ -58,7 +58,7 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 | I. 即応・バターのような動き・触感（NON-NEGOTIABLE） | ✅ | 速さを引き継ぐばね・120Hz の守り方・Baseline Profile（R14）、触感の部品（R15）。アイコンはキャッシュから先に出す（R5）。壁紙の読み込みは裏で行い、終わるまでは代わりの面で表示を止めない（R1）。ドラッグとページ送りの値は `graphicsLayer` のラムダで読む（R11）。SC-001・002 は Macrobenchmark で測る（R13） |
 | II. M3 Expressive ＋ AI Era | ✅ | 細則は本プロジェクトの `AGENTS.md`（この plan で作成）。UI のアイコンは Hugeicons Stroke Rounded。アプリのアイコンはアプリのまま（spec の Clarifications） |
 | III. 本物の透け方 | ✅ | システムの壁紙の絵は読まず、ランチャーで選んだ壁紙だけを描いて透かす。それ以外は OS のウィンドウぼかし（R1〜R3、憲章 2.1.0）。代わりの面への切り替え条件を決めた（R3・data-model の GlassMode）。リフレクションは使わない |
-| IV. 端末の中で完結 | ✅（許可は下の表で説明） | 保存は端末の中だけ。通知は件数だけを持つ（R8）。`INTERNET` 無し。Google での検索は Google アプリに言葉を渡すだけ（R6） |
+| IV. 端末の中で完結 | ✅（許可は下の表で説明） | 保存は端末の中だけ。通知は件数だけを持つ（R8）。通信は許可されたフィードだけ（002）。Google での検索は既定のブラウザに言葉を渡すだけ（R6） |
 | V. 電池とメモリ | ✅ | ポーリング無し。変化は `LauncherApps.Callback`・壁紙の色の通知・通知の接続で受ける。壁紙はランチャーで選んだ 1 枚だけを画面の大きさで持つ。ぼかしは見えている面だけ |
 | VI. 簡潔さ | ✅ | Room・Navigation 3・ネットワークは入れない。範囲外は spec の Assumptions に列挙済み |
 
@@ -108,7 +108,6 @@ app/
     │   ├── kotlin/jp/miyavi/android/kobitolauncher/
     │   │   ├── LauncherApplication.kt
     │   │   ├── LauncherActivity.kt          # HOME。ホームとアプリ一覧のシート
-    │   │   ├── SettingsActivity.kt
     │   │   ├── core/
     │   │   │   ├── designsystem/            # Theme.kt・Glass.kt・Spacing.kt・Shapes.kt・Badge.kt・Motion.kt・Haptics.kt
     │   │   │   ├── apps/                    # AppRepository（LauncherApps）・AppEntry
@@ -125,7 +124,7 @@ app/
     │   │       ├── drawer/                  # AppDrawerSheet・検索結果
     │   │       ├── folders/                 # FolderIcon・FolderSheet（R18）
     │   │       ├── widgets/                 # WidgetPicker・WidgetFrame（台とリサイズ）
-    │   │       └── settings/                # 設定の各画面・非表示の管理
+    │   │       └── settings/                # SettingsActivity・設定の各画面・非表示の管理
     │   ├── res/drawable/ic_huge_*.xml       # Hugeicons Stroke Rounded（必要なものだけ）
     │   └── assets/licenses/hugeicons-MIT.txt
     └── test/kotlin/jp/miyavi/android/kobitolauncher/
@@ -136,7 +135,7 @@ app/
         ├── BackupCodecTest.kt
         ├── LayoutLockTest.kt
         ├── FolderRulesTest.kt
-        └── screenshots/                     # Roborazzi
+        └── ScreenDriver.kt                  # 画面を組み立てて触る・絵を撮る
 benchmark/
 └── src/main/kotlin/…/HomeBenchmark.kt       # ホームへ戻る時間・フレームの遅れ
 ```
@@ -157,7 +156,7 @@ benchmark/
 10. **US9**: フォルダ
 11. **US10**: 壁紙の調整
 12. **US11**: ジェスチャー
-13. **仕上げ**: 計測（SC-001・002）と Baseline Profile、見た目の比較、quickstart の表
+13. **仕上げ**: 計測（SC-001・002）と Baseline Profile、quickstart の表
 
 ## Complexity Tracking
 

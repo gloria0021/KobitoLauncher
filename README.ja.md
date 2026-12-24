@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と透過効果をふんだんに使い、エレガントさを意識したホームアプリです。通知ドット・ジェスチャー・非表示のアプリ・バックアップにも対応しています。
+KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と透過効果をふんだんに使い、エレガントさを意識したホームアプリです。通知ドット・ジェスチャー・フィード・非表示のアプリ・バックアップにも対応しています。
 
 https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
@@ -57,15 +57,20 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
   <img src="docs/media/bubble.jpg" width="220" alt="小窓で開いた地図アプリと、上に並んだバブル">
 </p>
 
+### フィード
+
+ホームの 1 ページ目で右へスワイプすると、登録したサイトの新しい記事を読めます。表示方法と、ホームからの出方（標準・クッキー・流体）を選べます。対応機種では、ほかの言語の記事を端末の中の AI で翻訳できます。設定で接続を許可するまで、通信はしません。
+
 ## 権限
 
-権限が要るのは使う機能の分だけです。インターネットの権限は持たず、通知の中身も読みません。
+権限が要るのは使う機能の分だけです。通知の中身は読みません。
 
 | 権限 | 使う機能 |
 | --- | --- |
 | 通知へのアクセス | 通知ドット |
 | ユーザー補助 | ジェスチャー |
 | 通知 | バブル |
+| インターネット | フィード（設定で接続を許可したときだけ） |
 
 ## ライセンス
 
@@ -73,4 +78,4 @@ KobitoLauncher は [MIT ライセンス](LICENSE) で公開しています。ア
 
 ## プライバシー
 
-KobitoLauncher は情報を集めず、通信もしません。詳しくは [プライバシーポリシー](docs/privacy-policy.md) を見てください。
+KobitoLauncher は情報を集めません。通信するのは、設定で許可したフィードのためだけです。詳しくは [プライバシーポリシー](docs/privacy-policy.md) を見てください。

@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-KobitoLauncher is a home screen app inspired by Pixel Launcher, designed for elegance with Material 3 Expressive and rich use of translucency. It also supports notification dots, gestures, hidden apps and backup.
+KobitoLauncher is a home screen app inspired by Pixel Launcher, designed for elegance with Material 3 Expressive and rich use of translucency. It also supports notification dots, gestures, a feed, hidden apps and backup.
 
 https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
@@ -49,15 +49,20 @@ Long-press an app and tap Bubble to open it in a small floating window. It stays
   <img src="docs/media/bubble.jpg" width="220" alt="A maps app open in a small window, with bubbles lined up above it">
 </p>
 
+### Feed
+
+Swipe right on the first home screen page to read new articles from the sites you add. Choose the layout and how the feed enters (Standard, Cookie or Fluid). On supported devices, articles in other languages can be translated by the AI on your device. Nothing is downloaded until you allow the connection in settings.
+
 ## Permissions
 
-Only the features you use need permissions. The app has no internet permission and never reads notification content.
+Only the features you use need permissions. The app never reads notification content.
 
 | Permission | Used for |
 | --- | --- |
 | Notification access | Notification dots |
 | Accessibility | Gestures |
 | Notifications | Bubbles |
+| Internet | Feed (only after you allow the connection in settings) |
 
 ## License
 
@@ -65,4 +70,4 @@ KobitoLauncher is released under the [MIT License](LICENSE). Icons are [Hugeicon
 
 ## Privacy
 
-KobitoLauncher doesn't collect anything and has no network access. See the [privacy policy](docs/privacy-policy.md).
+KobitoLauncher doesn't collect anything. It connects to the internet only for the feed, and only if you allow it. See the [privacy policy](docs/privacy-policy.md).
