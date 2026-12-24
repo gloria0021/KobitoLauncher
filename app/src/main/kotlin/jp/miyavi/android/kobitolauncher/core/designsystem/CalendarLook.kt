@@ -24,13 +24,18 @@ object CalendarDimens {
     val railAhead = 2.dp
     val nowLine = 3.dp
     /** 「今」の大きなカード。 */
-    val nowCorner = 32.dp
-    val nowPad = 20.dp
-    /** 下の操作: 全体の高さ、名前の所の幅（名前の長さで変えない）、ダイヤルの 1 日の幅、選んだ日の印の半径。 */
-    val dialHeight = 72.dp
-    val dialName = 124.dp
-    val dialStep = 54.dp
-    val dialMark = 31.dp
+    val nowCorner = 26.dp
+    val nowPad = 16.dp
+    /**
+     * 下の操作。高さ・幅・中の部品の大きさは、フィードのサイトの切り替えのピル（FeedSources.kt）とそろえる（マスター指定 2026-12-24）。
+     * 名前の所の幅は、名前の長さで変えない。[dialStep] はダイヤルの 1 日の幅、[dialMark] は選んだ日の印の半径。
+     */
+    val dialHeight = 58.dp
+    val dialWidth = 352.dp
+    val dialChip = 46.dp
+    val dialName = 108.dp
+    val dialStep = 46.dp
+    val dialMark = 25.dp
     val dot = 6.dp
     val cookie = 12.dp
     val sun = 38.dp

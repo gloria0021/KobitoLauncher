@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarDimens
+import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
@@ -106,7 +108,7 @@ import kotlin.math.roundToInt
 internal fun CalendarDial(names: List<String>, front: Int, pos: () -> Float, today: LocalDate, offset: Int, limit: Int, onDay: (Int) -> Unit, modifier: Modifier) {
     val spec = onBackdrop()
     val band = rememberGlassBand()
-    Row(modifier.fillMaxWidth().height(CalendarDimens.dialHeight).glassPanel(spec, CircleShape, band).padding(start = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.widthIn(max = CalendarDimens.dialWidth).fillMaxWidth().height(CalendarDimens.dialHeight).glassPanel(spec, CircleShape, band).padding(start = (CalendarDimens.dialHeight - CalendarDimens.dialChip) / 2), verticalAlignment = Alignment.CenterVertically) {
         NameChip(names, front, pos, away = offset != 0) { onDay(0) }
         GlassInk(spec, band) { Days(today, offset, limit, onDay, Modifier.weight(1f).fillMaxHeight()) }
     }
@@ -124,23 +126,23 @@ private fun NameChip(names: List<String>, front: Int, pos: () -> Float, away: Bo
     val name = names.getOrNull(front).orEmpty()
     val move = with(LocalDensity.current) { 14.dp.toPx() }
     Box(
-        Modifier.width(CalendarDimens.dialName).height(CalendarDimens.dialHeight - Spacing.l).graphicsLayer {
+        Modifier.width(CalendarDimens.dialName).height(CalendarDimens.dialChip).graphicsLayer {
             val s = 1f - 0.06f * press.value
             scaleX = s; scaleY = s
-            shape = RoundedCornerShape(lerp(size.height / 2f, 17.dp.toPx(), gone.value.coerceIn(0f, 1.2f)))
+            shape = RoundedCornerShape(lerp(size.height / 2f, 14.dp.toPx(), gone.value.coerceIn(0f, 1.2f)))
             clip = true
         }.drawBehind { drawRect(mix(colors.primaryContainer, colors.primary, gone.value.coerceIn(0f, 1f))) }
             .clickable(touch, LocalIndication.current, enabled = away, role = Role.Button, onClick = onToday)
             .semantics { contentDescription = if (away) "$name、$back" else name; liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center,
     ) {
-        ViewName(names, pos, colors.onPrimaryContainer, Modifier.padding(horizontal = Spacing.m).graphicsLayer { alpha = 1f - smooth(0f, 0.45f, gone.value); translationY = -gone.value * move })
+        ViewName(names, pos, colors.onPrimaryContainer, Modifier.padding(horizontal = 6.dp).graphicsLayer { alpha = 1f - smooth(0f, 0.45f, gone.value); translationY = -gone.value * move })
         Row(
             Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = smooth(0.35f, 0.9f, gone.value); translationY = (1f - gone.value) * move },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            BasicText(stringResource(R.string.feed_today), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = colors.onPrimary), maxLines = 1)
-            Icon(painterResource(R.drawable.ic_huge_arrow_back_today), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = (1f - gone.value) * 90f })
+            BasicText(stringResource(R.string.feed_today), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = colors.onPrimary), maxLines = 1)
+            Icon(painterResource(R.drawable.ic_huge_arrow_back_today), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(Dimens.actionIcon).graphicsLayer { rotationZ = (1f - gone.value) * 90f })
         }
     }
 }
@@ -148,7 +150,7 @@ private fun NameChip(names: List<String>, front: Int, pos: () -> Float, away: Bo
 /** 今のビューの名前。長ければ 2 段にし、入る大きさまで縮める。切り替えの動きにそのまま付いて、上下に入れ替わる。 */
 @Composable
 private fun ViewName(names: List<String>, pos: () -> Float, color: Color, modifier: Modifier) {
-    val style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = color, lineHeight = 1.25.em, textAlign = TextAlign.Center)
+    val style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = color, lineHeight = 1.25.em, textAlign = TextAlign.Center)
     Layout(
         content = { names.forEach { BasicText(it, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(NAME_LEAST, style.fontSize, 0.5.sp)) } },
         modifier = modifier.clearAndSetSemantics { },
@@ -270,18 +272,18 @@ private fun Days(today: LocalDate, offset: Int, limit: Int, onDay: (Int) -> Unit
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        BasicText(day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), style = MaterialTheme.typography.labelMedium.copy(lineHeight = 1.15.em), color = tint, maxLines = 1)
-                        BasicText(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, lineHeight = 1.15.em), color = tint, maxLines = 1)
+                        BasicText(day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), style = MaterialTheme.typography.labelSmall.copy(lineHeight = 1.15.em), color = tint, maxLines = 1)
+                        BasicText(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 1.15.em), color = tint, maxLines = 1)
                     }
                     // 今日は、離れても分かるように点を付ける
-                    if (d == 0) Box(Modifier.align(Alignment.BottomCenter).offset(y = -Spacing.s).size(5.dp).graphicsLayer { alpha = smooth(0.4f, 0.8f, abs(turn.value)) }.background(ink, CircleShape))
+                    if (d == 0) Box(Modifier.align(Alignment.BottomCenter).offset(y = -Spacing.xs).size(Spacing.xs).graphicsLayer { alpha = smooth(0.4f, 0.8f, abs(turn.value)) }.background(ink, CircleShape))
                 }
             }
         }
     }
 }
 
-private val NAME_LEAST = 11.sp
+private val NAME_LEAST = 10.sp
 private const val FONT_MOST = 1.3f
 /** 真ん中の左右に組んでおく日の数と、端で消えるまでに見せる日の数（全部で）。 */
 private const val DAYS_SIDE = 3

@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -87,14 +89,16 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarSky
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.cookie
 import jp.miyavi.android.kobitolauncher.core.model.CalendarView
+import jp.miyavi.android.kobitolauncher.feature.feed.SidePanel
+import jp.miyavi.android.kobitolauncher.feature.feed.ridesIn
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
  * タイムライン。1 日を 1 本の線で結び、通った所は予定の色、今いる所はクッキー形の印（形は Zen カレンダー）。
- * [reveal] は面の出ている割合。線は指で引いた分だけ今の時刻まで伸び、通り過ぎた所から予定が現れる（毎フレーム描く所で読む）。
- * [line] は線の伸び具合。引き出した割合のほか、上下のスワイプで入ってくる割合にも付く。
+ * 面を出し入れする間は、時刻・予定・線が、フィードの記事と同じように高さごとに横から入る（[pane]。[ridesIn]）。
+ * [line] は今までの線の伸び具合（面が開いた後と、上下のスワイプで入ってくるとき）。[reveal] は日を送ったときに、上から並び直す割合。
  * [now] は今の分（ばねで動く。[minuteOf]）。
  *
  * 配置は「今が主役」（案 C。マスター選択 2026-12-24。モック kobitolauncher-timeline-layout・kobitolauncher-timeline-hero）: 今いる予定か空きだけが
@@ -103,7 +107,7 @@ import kotlin.math.sin
 @Composable
 internal fun TimelineView(
     day: CalendarDay, view: CalendarView, at: Instant, today: LocalDate, now: Animatable<Float, *>,
-    reveal: () -> Float, line: () -> Float, side: Float, pulse: CalendarPulse, ink: CalendarInk, textScale: Float, scroll: ScrollState, modifier: Modifier = Modifier,
+    reveal: () -> Float, line: () -> Float, pane: SidePanel, side: Float, pulse: CalendarPulse, ink: CalendarInk, textScale: Float, scroll: ScrollState, modifier: Modifier = Modifier,
 ) {
     val agenda = day.agenda
     val zone = agenda.zone
@@ -116,8 +120,8 @@ internal fun TimelineView(
     val span = type.bodyLarge.sized(textScale * 0.94f).copy(shadow = ink.halo)
     val label = type.labelLarge.sized(textScale * 1.07f)
     val clockStyle = type.titleMedium.sized(textScale * 1.06f).copy(shadow = ink.halo)
-    val nowName = type.titleLarge.sized(textScale).copy(fontWeight = FontWeight.Bold)
-    val nowLeft = type.displayLarge.sized(textScale * 1.05f).copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.03).em)
+    val nowName = type.titleLarge.sized(textScale * NOW_SIZE).copy(fontWeight = FontWeight.Bold)
+    val nowLeft = type.displayLarge.sized(textScale * 1.05f * NOW_SIZE).copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.03).em)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val timeW = remember(clockStyle, density) { measurer.measure("00:00", clockStyle.copy(fontWeight = FontWeight.Bold)).size.width.toFloat() }
@@ -130,7 +134,7 @@ internal fun TimelineView(
                     height = constraints.maxHeight - (CalendarDimens.sun + CalendarDimens.moon).toPx(),
                     top = CalendarDimens.sun.toPx() * 0.92f,
                     titleH = title.lineHeight.toPx(), subH = sub.lineHeight.toPx(), pillH = label.lineHeight.toPx() + 10.dp.toPx(), gap = Spacing.m.toPx(), freeH = sub.lineHeight.toPx() + Spacing.s.toPx(),
-                    nowH = nowName.lineHeight.toPx() + nowLeft.lineHeight.toPx() + CalendarDimens.nowPad.toPx() * 1.5f + Spacing.s.toPx(),
+                    nowH = nowName.lineHeight.toPx() + nowLeft.lineHeight.toPx() + CalendarDimens.nowPad.toPx() * 1.5f + Spacing.xs.toPx(),
                 )
             }
         }
@@ -150,9 +154,11 @@ internal fun TimelineView(
         fun tip(): Float = reach(line())
         val inDay = live && now.value > lay.minutes.first() && now.value < lay.minutes.last()
         val total = with(density) { (lay.total + (CalendarDimens.sun + CalendarDimens.moon).toPx()).toDp() }
+        val root = remember { FloatArray(1) }
+        val shift: (Float) -> Float = { y -> pane.stage.feedShift(root[0] + y) * side }
         Box(Modifier.fillMaxSize().verticalScroll(scroll, overscrollEffect = null)) {
             Box(
-                Modifier.fillMaxWidth().height(if (lay.scrolls) total else whole).drawWithCache {
+                Modifier.fillMaxWidth().height(if (lay.scrolls) total else whole).onPlaced { root[0] = it.positionInRoot().y }.drawWithCache {
                     val from = first + CalendarDimens.sun.toPx() * 0.42f
                     val end = last - CalendarDimens.moon.toPx() * 0.8f
                     val span = (end - from).coerceAtLeast(1f)
@@ -174,10 +180,11 @@ internal fun TimelineView(
                     onDrawBehind {
                         val r = reveal()
                         if (r <= 0f) return@onDrawBehind
+                        val l = line()
                         val cut = tip().coerceIn(from, end.coerceAtLeast(from))
                         val wide = CalendarDimens.railDone.toPx()
-                        drawLine(aheadBrush, Offset(railX, from), Offset(railX, end), CalendarDimens.railAhead.toPx(), StrokeCap.Round, alpha = smooth(0.35f, 0.9f, r))
-                        if (cut > from + 1f) drawLine(doneBrush, Offset(railX, from), Offset(railX, cut), wide, StrokeCap.Round)
+                        rail(path, aheadBrush, railX, from, end, CalendarDimens.railAhead.toPx(), smooth(0.35f, 0.9f, r), shift)
+                        if (cut > from + 1f) rail(path, doneBrush, railX, from, cut, wide, shift = shift)
                         val c = pulse.light.value
                         if (c < 1f && cut > from + 1f) {
                             // 光は線の始まりから今へ。後ろに尾を引く
@@ -187,13 +194,13 @@ internal fun TimelineView(
                             if (y > tail + 1f) drawLine(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0f), Color.White), tail, y), Offset(railX, tail), Offset(railX, y), wide, StrokeCap.Round, alpha = a)
                             halo(Offset(railX, y), 28.dp.toPx(), Color.White, a * 0.6f)
                         }
-                        sun(Offset(railX, first), CalendarDimens.sun.toPx(), smooth(0f, 0.5f, r), warm = (rows.firstOrNull() as? TimelineRow.Bound)?.morning == true)
+                        sun(Offset(railX + shift(first), first), CalendarDimens.sun.toPx(), smooth(0f, 0.5f, r), warm = (rows.firstOrNull() as? TimelineRow.Bound)?.morning == true)
                         // 印から、カードの水面へまっすぐつなぐ
-                        if (inDay && lay.now >= 0) drawLine(ink.now, Offset(railX, cut), Offset(lerp(railX, textX.toPx() + 1f, smooth(0.7f, 1f, r)), cut), CalendarDimens.nowLine.toPx(), alpha = smooth(0.7f, 1f, r))
+                        if (inDay && lay.now >= 0) drawLine(ink.now, Offset(railX + shift(cut), cut), Offset(lerp(railX, textX.toPx() + 1f, smooth(0.7f, 1f, l)) + shift(cut), cut), CalendarDimens.nowLine.toPx(), alpha = smooth(0.7f, 1f, l))
                         if (inDay) {
-                            val s = smooth(0.5f, 0.95f, r)
+                            val s = smooth(0.5f, 0.95f, l)
                             val g = pulse.glow.value
-                            val p = Offset(railX, cut)
+                            val p = Offset(railX + shift(cut), cut)
                             halo(p, (26f + 20f * g.coerceIn(0f, 1.5f)).dp.toPx(), ink.now, (0.25f + 0.6f * g.coerceIn(0f, 1f)) * s)
                             cookie(path, p, CalendarDimens.cookie.toPx() * s * (1f + 0.22f * g), pulse.spin.value, ink.now)
                             drawCircle(if (ink.night) Color.Black.copy(alpha = 0.75f) else Color.White, 3.5.dp.toPx() * s, p)
@@ -213,32 +220,32 @@ internal fun TimelineView(
                         val f = lay.font(scale)
                         if (i !in hidden && row !is TimelineRow.Free) Text(
                             clock(row.start, zone), style = clockStyle.sized(f), color = if (row is TimelineRow.Bound || i == lay.now) ink.sub else ink.text, maxLines = 1, textAlign = TextAlign.End,
-                            modifier = Modifier.width(timeW.toDp(density)).offset { IntOffset(timeAt.roundToInt(), (spot(i) - clockStyle.lineHeight.toPx() * f / 2f).roundToInt()) }.graphicsLayer {
+                            modifier = Modifier.width(timeW.toDp(density)).offset { IntOffset(timeAt.roundToInt(), (spot(i) - clockStyle.lineHeight.toPx() * f / 2f).roundToInt()) }.ridesIn(pane, side).graphicsLayer {
                                 // 今の時刻と並ぶ間は、今に場所を譲る
-                                alpha = rise.coerceIn(0f, 1f) * if (inDay) smooth(0.85f, 1.3f, abs(nowY() - spot(i)) / clockStyle.lineHeight.toPx()) else 1f
+                                alpha = rise.coerceIn(0f, 1f) * if (inDay) lerp(1f, smooth(0.85f, 1.3f, abs(nowY() - spot(i)) / clockStyle.lineHeight.toPx()), smooth(0.5f, 0.95f, line())) else 1f
                             }.clearAndSetSemantics { },
                         )
                         val enter = Modifier.graphicsLayer { alpha = rise.coerceIn(0f, 1f); translationX = (1f - rise) * -34.dp.toPx() * side }
                         val place = Modifier.padding(start = textX, end = Spacing.l)
-                        if (row.slice != null) EventDot(row, ink, live, passed, railX, { spot(i) }) { rise }
+                        if (row.slice != null) EventDot(row, ink, live, passed, railX, { spot(i) }, Modifier.ridesIn(pane, side)) { rise }
                         when {
                             i == lay.now -> NowCard(
-                                row, at, zone, nowName, nowLeft, sub, span, ink, pulse, { rise }, water = { tip() - lay.cardTop(spot) },
+                                row, at, zone, nowName, nowLeft, sub.sized(NOW_SMALL), span.sized(NOW_SMALL), ink, pulse, { rise }, water = { tip() - lay.cardTop(spot) },
                                 place.layout { m, c ->
                                     val top = lay.cardTop(spot)
                                     val h = (lay.cardBottom(spot) - top).roundToInt().coerceAtLeast(0)
                                     m.measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, h)).let { p -> layout(p.width, h) { p.place(0, top.roundToInt()) } }
-                                },
+                                }.ridesIn(pane, side),
                             )
-                            row is TimelineRow.Bound -> BoundPill(row, live, label, place.offset { IntOffset(0, (spot(i) - lay.pillH / 2f).roundToInt()) }.then(enter), ink, end = i == rows.lastIndex, railX = railX - with(density) { textX.toPx() }, rise = { rise })
-                            row is TimelineRow.Free -> FreeRow(row, at, zone, sub.sized(f), ink, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (lay.freeCenter(i, spot) - lay.freeH * f / 2f).roundToInt()) }.then(enter))
-                            else -> EventRow(row, at, zone, title.sized(f), sub.sized(f), span.sized(f), lay.showsSub(scale), ink, live, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (spot(i) - title.lineHeight.toPx() * f / 2f).roundToInt()) }.then(enter))
+                            row is TimelineRow.Bound -> BoundPill(row, live, label, place.offset { IntOffset(0, (spot(i) - lay.pillH / 2f).roundToInt()) }.ridesIn(pane, side).then(enter), ink, end = i == rows.lastIndex, railX = railX - with(density) { textX.toPx() }, rise = { rise })
+                            row is TimelineRow.Free -> FreeRow(row, at, zone, sub.sized(f), ink, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (lay.freeCenter(i, spot) - lay.freeH * f / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
+                            else -> EventRow(row, at, zone, title.sized(f), sub.sized(f), span.sized(f), lay.showsSub(scale), ink, live, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (spot(i) - title.lineHeight.toPx() * f / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
                         }
                     }
                 }
                 if (inDay) Text(
                     clock(at, zone), style = clockStyle.copy(fontWeight = FontWeight.Bold), color = ink.now, maxLines = 1, textAlign = TextAlign.End,
-                    modifier = Modifier.width(timeW.toDp(density)).offset { IntOffset(timeAt.roundToInt(), (tip() - clockStyle.lineHeight.toPx() / 2f).roundToInt()) }.graphicsLayer { alpha = smooth(0.5f, 0.95f, reveal()) },
+                    modifier = Modifier.width(timeW.toDp(density)).offset { IntOffset(timeAt.roundToInt(), (tip() - clockStyle.lineHeight.toPx() / 2f).roundToInt()) }.ridesIn(pane, side).graphicsLayer { alpha = smooth(0.5f, 0.95f, line()) },
                 )
             }
         }
@@ -271,7 +278,7 @@ internal class RowPlan(
     }
     private val dial = TimelineDial.scales(base, TimelineDial.focusIndex(rows), height) { i, s -> heightAt(i, s) }
     val scale: List<Float> = dial?.mapIndexed { i, s -> if (i == now) 1f else s } ?: List(rows.size) { 1f }
-    private val heights: List<Float> = if (dial != null) base.indices.map { heightAt(it, scale[it]) } else TimelineStretch.extras(base, spans, height).mapIndexed { i, x -> base[i] + x }
+    private val heights: List<Float> = if (dial != null) base.indices.map { heightAt(it, scale[it]) } else TimelineStretch.extras(base, spans.mapIndexed { i, m -> if (i == now) (m * NOW_SIZE).toLong() else m }, height).mapIndexed { i, x -> base[i] + x }
     val total = heights.sum()
     val scrolls = total > height + 1f
     /** 点（予定は題の真ん中）の高さ。 */
@@ -328,11 +335,11 @@ private fun List<TimelineRow>.currentEnd(minutes: List<Float>): Float? {
 
 /** 予定の、線の上の点。始まった瞬間にふくらみ、輪が 1 つ広がる。 */
 @Composable
-private fun EventDot(row: TimelineRow, ink: CalendarInk, live: Boolean, passed: Boolean, railX: Float, y: () -> Float, rise: () -> Float) {
+private fun EventDot(row: TimelineRow, ink: CalendarInk, live: Boolean, passed: Boolean, railX: Float, y: () -> Float, modifier: Modifier, rise: () -> Float) {
     val e = row.slice?.instance ?: return
     val pop by animateFloatAsState(if (passed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "timelineDot")
     val accent = ink.accent(e.color)
-    Box(Modifier.offset { IntOffset(railX.roundToInt(), y().roundToInt()) }.drawBehind {
+    Box(Modifier.offset { IntOffset(railX.roundToInt(), y().roundToInt()) }.then(modifier).drawBehind {
         val s = rise().coerceAtLeast(0f)
         val r = CalendarDimens.dot.toPx() * (1f + 0.25f * pop) * s
         // まとめた予定は、ほかのカレンダーの色の点を右下に覗かせる
@@ -425,10 +432,14 @@ private fun NowCard(
             val big = remember(rest) { buildAnnotatedString { append(rest); Regex("[^0-9]+").findAll(rest).forEach { addStyle(SpanStyle(fontSize = 0.34.em, letterSpacing = 0.em), it.range.first, it.range.last + 1) } } }
             Text(
                 big, style = left, color = on, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = left.fontSize * 0.4f, maxFontSize = left.fontSize, stepSize = 1.sp),
-                // 高さは決めない（決めると、行の高さの端数で「入らない」とみなされ、一番小さい字になる）
-                modifier = Modifier.weight(1f),
+                // 大きさは幅だけで決める（高さの端数で「入らない」とみなされると、一番小さい字になる）
+                modifier = Modifier.weight(1f).layout { m, c ->
+                    val p = m.measure(c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+                    val h = p.height.coerceAtMost(c.maxHeight)
+                    layout(p.width, h) { p.place(0, h - p.height) }
+                },
             )
-            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = Spacing.s)) {
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = Spacing.xxs)) {
                 Text(stringResource(R.string.calendar_from, clock(start, zone)), style = from.copy(shadow = null), color = on, maxLines = 1)
                 Text(stringResource(R.string.calendar_until, clock(end, zone)), style = until.copy(shadow = null, fontWeight = FontWeight.Bold), color = on, maxLines = 1)
             }
@@ -475,6 +486,10 @@ private fun FreeRow(row: TimelineRow.Free, at: Instant, zone: java.time.ZoneId, 
         Text(stringResource(R.string.calendar_free_span, res.span(minutesUp(row.start, row.end))), style = style.copy(fontWeight = FontWeight.Bold), color = ink.free, maxLines = 1)
     }
 }
+
+/** 「今」のカードの大きさ（はじめの形に対して。大きすぎた。マスター指摘 2026-12-24）と、中の小さい文字（読める大きさは残す）。 */
+private const val NOW_SIZE = 0.8f
+private const val NOW_SMALL = 0.88f
 
 /** 線を走る光の尾の長さ。 */
 private val LIGHT_TAIL = 110.dp

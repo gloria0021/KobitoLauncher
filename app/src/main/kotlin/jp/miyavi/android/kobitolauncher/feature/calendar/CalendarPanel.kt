@@ -198,12 +198,23 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     val now = remember { Animatable(minute) }
     LaunchedEffect(minute) { if (removed || pane.open.value <= 0f || abs(now.value - minute) > 30f) now.snapTo(minute) else now.animateTo(minute, motion.slowSpatialSpec()) }
     val pulse = remember { CalendarPulse() }
-    // 形で開くとき（クッキー・流体）は、形の中が空に見えないよう、中身を早めに描き終える
-    val reveal: () -> Float = { minOf(pane.open.value * if (pane.stage.masked) MASKED_LEAD else 1f, dayReveal.value).coerceIn(0f, 1f) }
-    // 開ききった・日が替わったときに、今の印が 1 回応える
+    // 予定・時刻・線は、初めから全部並んだまま、フィードの記事と同じように高さごとに横から入る（ridesIn）。その場で上から描かれるのは、日を送ったときだけ
+    val reveal: () -> Float = { dayReveal.value.coerceIn(0f, 1f) }
+    // 今の線は、開き終わってから始まりの時刻から下りてくる（横から入る動きに、縦の動きを混ぜない。マスター指摘 2026-12-24）
+    val drawn = remember { Animatable(0f) }
     LaunchedEffect(pane, removed) {
-        if (!removed) snapshotFlow { minOf(pane.open.value, dayReveal.value) }.let { flow ->
-            var armed = pane.open.value < 0.4f
+        snapshotFlow { pane.open.value.let { if (it <= 0f) 0 else if (it > LINE_FROM) 2 else 1 } }.distinctUntilChanged().collectLatest {
+            when (it) {
+                0 -> drawn.snapTo(0f)
+                2 -> if (removed) drawn.snapTo(1f) else drawn.animateTo(1f, motion.slowSpatialSpec())
+            }
+        }
+    }
+    val lined: () -> Float = { minOf(drawn.value, dayReveal.value).coerceIn(0f, 1f) }
+    // 線が今に着いた・日が替わったときに、今の印が 1 回応える
+    LaunchedEffect(pane, removed) {
+        if (!removed) snapshotFlow { lined() }.let { flow ->
+            var armed = drawn.value < 0.4f
             flow.collect { r -> if (r < 0.4f) armed = true else if (armed && r > 0.97f) { armed = false; scope.launch { pulse.kick() } } }
         }
     }
@@ -337,15 +348,11 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                             Box(
                                 Modifier.fillMaxSize().zIndex(if (i == front) 1f else 0f).graphicsLayer {
                                     val r = stackOffset(i, pos.value, n)
-                                    val p = pane.open.value.coerceIn(0f, 1f)
                                     if (abs(r) >= 1f) { alpha = 0f; translationY = size.height * 2f; return@graphicsLayer }
                                     val e = lift.value
                                     val sc = 1f - STACK_LIFT_SHRINK * e
                                     scaleX = sc; scaleY = sc
                                     translationY = r * (size.height * sc + gap * e)
-                                    // 形で切り抜くときは、縁に付いて入る（切り抜きの中なので薄くしない）
-                                    translationX = if (pane.stage.masked) pane.stage.feedShift(stage[0].center.y) * side else (1f - p) * -PARALLAX.toPx() * side
-                                    alpha = if (pane.stage.masked) 1f else smooth(0f, 0.5f, p)
                                     clip = e > 0f || abs(r) > SETTLED_EPSILON
                                     this.shape = shape
                                 },
@@ -353,14 +360,14 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                                 if (lifted) Box(Modifier.fillMaxSize().padding(horizontal = Spacing.s).graphicsLayer { alpha = lift.value.coerceIn(0f, 1f) }.glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape, depth = false))
                                 val scale = settings.calendarTextScale / 100f
                                 // 上下で入ってくるビューの線も、見えてきた分だけ始まりから今へ伸びる
-                                val line: () -> Float = { minOf(reveal(), 1f - abs(stackOffset(i, pos.value, n))).coerceIn(0f, 1f) }
+                                val line: () -> Float = { minOf(lined(), 1f - abs(stackOffset(i, pos.value, n))).coerceIn(0f, 1f) }
                                 Column(Modifier.fillMaxSize()) {
-                                    AllDayRow(day.agenda.allDay, ink, reveal)
+                                    AllDayRow(day.agenda.allDay, ink, reveal, Modifier.ridesIn(pane, side))
                                     if (view.mode == CalendarViewMode.Timeline) {
                                         val scroll = rememberScrollState()
                                         LaunchedEffect(scroll) { scrolls[view.id] = scroll }
-                                        TimelineView(day, view, at, today, now, reveal, line, side, pulse, ink, scale, scroll, Modifier.weight(1f))
-                                    } else DayGridView(day, view, at, today, now, reveal, line, pulse, ink, scale, settings.calendarCorner.dp, edge, Modifier.weight(1f))
+                                        TimelineView(day, view, at, today, now, reveal, line, pane, side, pulse, ink, scale, scroll, Modifier.weight(1f))
+                                    } else DayGridView(day, view, at, today, now, reveal, line, pane, side, pulse, ink, scale, settings.calendarCorner.dp, edge, Modifier.weight(1f))
                                 }
                             }
                         }
@@ -372,7 +379,7 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
             val names = LocalResources.current.let { r -> views.map { r.viewName(it) } }
             CalendarDial(
                 names, front, { pos.value }, today, offset, DAYS_MAX, onDay = { offset = it.coerceIn(-DAYS_MAX, DAYS_MAX) },
-                Modifier.fillMaxWidth().ridesIn(pane, side).padding(start = Spacing.l, end = Spacing.l, top = Spacing.s, bottom = Spacing.m).onGloballyPositioned { dial[0] = it.boundsInRoot() },
+                Modifier.align(Alignment.CenterHorizontally).ridesIn(pane, side).padding(start = Spacing.l, end = Spacing.l, top = Spacing.s, bottom = Spacing.m).onGloballyPositioned { dial[0] = it.boundsInRoot() },
             )
         }
     }
@@ -384,10 +391,8 @@ private const val SETTLE_MS = 150L
 /** 切り替えたビューが着いたとみなす、残りのずれ（線はもう今にある）。 */
 private const val ARRIVED = 0.06f
 private const val DAYS_MAX = 30
-/** 形で開くとき、中身が面より先に進む割合。 */
-private const val MASKED_LEAD = 1.9f
-/** 引き出す間、中身が寄ってくる量。 */
-private val PARALLAX = 46.dp
+/** 面がここまで開いたら、今の線が下り始める。 */
+private const val LINE_FROM = 0.92f
 
 /** 見出し: 今日・日付と、設定のボタン（フィードと同じ所）。見出しを押すと今日へ戻り、今日ならカレンダーのアプリを開く。 */
 @Composable
@@ -432,12 +437,12 @@ private fun GlassButton(icon: Int, name: String, shape: RoundedCornerShape, onCl
 
 /** 終日の予定。2 件まで並べ、残りは件数。 */
 @Composable
-private fun AllDayRow(events: List<EventInstance>, ink: CalendarInk, reveal: () -> Float) {
+private fun AllDayRow(events: List<EventInstance>, ink: CalendarInk, reveal: () -> Float, modifier: Modifier) {
     if (events.isEmpty()) return
     val context = LocalContext.current
     val res = LocalResources.current
     Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.l, end = Spacing.l, bottom = Spacing.xs).graphicsLayer { alpha = smooth(0.3f, 0.8f, reveal()) },
+        modifier.fillMaxWidth().padding(start = Spacing.l, end = Spacing.l, bottom = Spacing.xs).graphicsLayer { alpha = smooth(0.3f, 0.8f, reveal()) },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
         Text(stringResource(R.string.calendar_all_day), style = MaterialTheme.typography.labelMedium.copy(shadow = ink.halo), color = ink.sub)

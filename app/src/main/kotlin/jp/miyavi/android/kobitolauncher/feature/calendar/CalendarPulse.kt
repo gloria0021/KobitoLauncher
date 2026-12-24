@@ -6,6 +6,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -49,6 +52,24 @@ class CalendarPulse {
 
 /** 線が今に着くときの、引き出した割合（タイムラインと日ビューで共通）。 */
 internal const val LINE_ARRIVES = 0.92f
+
+/**
+ * 縦の線を、高さごとの横のずれ [shift]（この絵の中の高さ → px）を付けて引く。面を出し入れする間、線も同じ高さの予定と一緒に動く。
+ */
+internal fun DrawScope.rail(path: Path, brush: Brush, x: Float, from: Float, to: Float, width: Float, alpha: Float = 1f, shift: (Float) -> Float) {
+    if (shift(from) == 0f && shift(to) == 0f && shift((from + to) / 2f) == 0f) {
+        drawLine(brush, Offset(x, from), Offset(x, to), width, StrokeCap.Round, alpha = alpha)
+        return
+    }
+    path.rewind()
+    for (i in 0..RAIL_STEPS) {
+        val y = from + (to - from) * i / RAIL_STEPS
+        if (i == 0) path.moveTo(x + shift(y), y) else path.lineTo(x + shift(y), y)
+    }
+    drawPath(path, brush, alpha, Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+private const val RAIL_STEPS = 40
 
 internal fun smooth(from: Float, to: Float, v: Float): Float {
     val t = ((v - from) / (to - from)).coerceIn(0f, 1f)
