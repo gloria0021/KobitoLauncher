@@ -21,6 +21,8 @@
     <string name="folder_size">サイズ</string>
     <string name="folder_size_small">小</string>
     <string name="folder_size_large">大</string>
+    <string name="folder_settings">フォルダ設定</string>
+    <string name="folder_edit">フォルダを編集</string>
     <string name="folder_name_hint">フォルダ名</string>
 
     <string name="menu_remove">ホームから削除</string>

@@ -59,6 +59,11 @@ class ScreenDriver(activity: Activity) {
         n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith(start) } == true
     }
 
+    /** [title] という名前で開いている面の中の、読み上げの名前が [name] のもの。面が開いていなければ null。 */
+    fun inPane(title: String, name: String): SemanticsNode? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }
+        .filter { it.config.getOrNull(SemanticsProperties.PaneTitle) == title }.flatMap(::all)
+        .firstOrNull { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == name } == true }
+
     fun touch(at: Offset, holdMs: Long) {
         val down = SystemClock.uptimeMillis()
         send(down, MotionEvent.ACTION_DOWN, at); pass(holdMs); send(down, MotionEvent.ACTION_UP, at); pass(600)
@@ -89,6 +94,11 @@ class ScreenDriver(activity: Activity) {
         held()
         send(down, MotionEvent.ACTION_UP, to); pass(300)
     }
+
+    /** 指を置く・動かす・離すを、1 つずつ（途中で様子を見る試験）。 */
+    fun press(down: Long, at: Offset) = send(down, MotionEvent.ACTION_DOWN, at)
+    fun moveTo(down: Long, at: Offset) = send(down, MotionEvent.ACTION_MOVE, at)
+    fun lift(down: Long, at: Offset) = send(down, MotionEvent.ACTION_UP, at)
 
     private fun send(down: Long, action: Int, at: Offset) {
         val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.x, at.y, 0)

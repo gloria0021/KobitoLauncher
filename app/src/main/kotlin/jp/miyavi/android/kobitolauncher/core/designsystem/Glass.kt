@@ -503,6 +503,31 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardBackdrop(backdrop: 
     if (backdrop.dim > 0f) drawRect(veil)
 }
 
+/**
+ * 形が毎フレーム変わる面（フォルダの列）。[outline] の形で、透過効果ならぼけた壁紙を貼って [face] の色味を重ね、縁を細く光らせる。
+ * 面ごとの屈折・ぼかしは形が変わるたびに作り直しになるので使わない。[backdrop] が無ければ [face] のベタ塗り。画面いっぱいの層で描く。
+ */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFreeSurface(
+    outline: androidx.compose.ui.graphics.Path, backdrop: CardBackdrop?, face: Color, scrim: Color, dark: Boolean, alpha: Float,
+) {
+    if (alpha <= 0f) return
+    if (backdrop == null) { drawPath(outline, face, alpha = alpha); return }
+    clipPath(outline) {
+        // 薄いうちは、下のフォルダの板を消さない（絵が無いときの壁紙は、窓を抜いて見せるため、薄くは敷けない）
+        if (alpha >= 1f) drawCardBackdrop(backdrop, scrim)
+        drawRect(face, alpha = alpha)
+    }
+    val box = outline.getBounds()
+    val rim = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (dark) GLASS_RIM_ALPHA_DARK else GLASS_RIM_ALPHA_LIGHT),
+        GLASS_RIM_FADE to Color.White.copy(alpha = 0f),
+        GLASS_SHADE_START to scrim.copy(alpha = 0f),
+        1f to scrim.copy(alpha = if (dark) GLASS_EDGE_ALPHA_DARK else GLASS_EDGE_ALPHA_LIGHT),
+        startY = box.top, endY = box.bottom,
+    )
+    drawPath(outline, rim, alpha = alpha, style = androidx.compose.ui.graphics.drawscope.Stroke(GLASS_RIM_WIDTH.toPx()))
+}
+
 /** 面の影（下へずらした柔らかい影）・上の縁の光・下の陰り。 */
 private val GLASS_SHADOW_RADIUS = 18.dp
 private val GLASS_SHADOW_Y = 6.dp

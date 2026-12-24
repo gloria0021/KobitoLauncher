@@ -280,6 +280,8 @@ fun FolderCover(
     size: Dp,
     /** 0 = 1 つ目のアプリのアイコンだけ、1 = フォルダ（描く所で読む）。null ならフォルダ。 */
     morph: (() -> Float)? = null,
+    /** 中の小さなアイコンも描く（列が広がる間は、列のほうが描く）。 */
+    contents: Boolean = true,
 ) {
     val colors = folderColors()
     val h = size * SmallFolderRatio.HEIGHT
@@ -320,7 +322,7 @@ fun FolderCover(
                     .glassSurface(folderSpec(), flapShape),
             )
         }
-        shown.forEachIndexed { i, leaf ->
+        if (contents) shown.forEachIndexed { i, leaf ->
             key(leaf.id) {
                 // 数が変わると、残りがばねで詰まる・場所を空ける
                 val target = FolderSlots.offset(i, shown.size) * sizePx

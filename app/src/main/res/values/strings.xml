@@ -23,6 +23,8 @@
     <string name="folder_size">Size</string>
     <string name="folder_size_small">S</string>
     <string name="folder_size_large">L</string>
+    <string name="folder_settings">Folder settings</string>
+    <string name="folder_edit">Edit folder</string>
     <string name="folder_name_hint">Folder name</string>
 
     <string name="menu_remove">Remove from Home</string>
