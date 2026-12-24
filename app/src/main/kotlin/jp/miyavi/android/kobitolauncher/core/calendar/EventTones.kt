@@ -89,6 +89,17 @@ object EventTones {
     }
 
     /**
+     * 「今」のカードをガラスにするときの色。[dark]（後ろが暗い）なら暗い面に明るい文字、明るい後ろなら淡い面に濃い文字にして、壁紙と面の明るさの向きを
+     * そろえる。向きが逆だと、文字を読ませるために面が濃くなりきって、透けなくなる（マスター指摘 2026-12-24）。
+     */
+    fun glass(seed: Int, dark: Boolean): EventTone {
+        val hct = Hct.fromInt(seed or (0xFF shl 24))
+        val surface = Hct.from(hct.hue, minOf(hct.chroma, if (dark) 32.0 else 24.0), if (dark) 22.0 else 95.0).toInt()
+        val text = Hct.from(hct.hue, minOf(hct.chroma, 8.0), if (dark) 97.0 else 10.0).toInt()
+        return EventTone(surface, surface, text, Hct.from(hct.hue, hct.chroma, if (dark) 72.0 else 50.0).toInt())
+    }
+
+    /**
      * 「今」のカードをガラスにするときの、面の色の濃さ。[least] から始め、後ろの壁紙の色 [backs] のどれが透けても、色が満ちた所でも
      * 満ちていない所でも、文字 [on] が AA で読める濃さまで上げる。
      */

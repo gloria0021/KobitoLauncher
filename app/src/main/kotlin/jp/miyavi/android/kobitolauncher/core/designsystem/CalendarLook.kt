@@ -67,7 +67,9 @@ class CalendarInk(val text: Color, val sub: Color, val now: Color, val nowLift: 
     private val tones = HashMap<Int, EventTone>()
     private val lifts = HashMap<Int, Color>()
     private val cards = HashMap<Int, EventTone>()
+    private val glasses = HashMap<Int, EventTone>()
     fun tone(color: Int): EventTone = tones.getOrPut(color) { if (night) EventTones.ofDark(color) else EventTones.of(color) }
+    fun glass(color: Int): EventTone = glasses.getOrPut(color) { EventTones.glass(color, night) }
     fun card(color: Int): EventTone = cards.getOrPut(color) { EventTones.card(color, night) }
     /** 線の上の、予定の色とその明るい側（同系色の隣の色相）。 */
     fun accent(color: Int): Color = Color(tone(color).accent)

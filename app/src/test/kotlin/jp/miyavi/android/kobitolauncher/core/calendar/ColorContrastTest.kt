@@ -85,7 +85,7 @@ class ColorContrastTest {
     @Test fun `ガラスの今のカードは、どんな壁紙が透けても文字が読める`() {
         val walls = listOf(0xFFFFFFFF, 0xFF000000, 0xFF808080, 0xFFB0A060, 0xFF3060C0).map { it.toInt() }
         for (seed in googleColors) for (dark in listOf(true, false)) {
-            val t = EventTones.card(seed, dark)
+            val t = EventTones.glass(seed, dark)
             for (w in walls) {
                 val a = EventTones.glassOpacity(0.4f, t.container, t.accent, t.onContainer, listOf(w))
                 val seen = BackgroundOpacity.blend(t.container, w, a)
@@ -94,7 +94,11 @@ class ColorContrastTest {
                 assertTrue(BackgroundOpacity.ratio(t.onContainer, BackgroundOpacity.blend(t.accent, seen, EventTones.CARD_FILL)) >= BackgroundOpacity.AA)
             }
         }
-        val t = EventTones.card(0xFF4285F4.toInt(), true)
-        assertEquals("暗い壁紙なら薄いまま", 0.4f, EventTones.glassOpacity(0.4f, t.container, t.accent, t.onContainer, listOf(0xFF101010.toInt())), 0.001f)
+        // 壁紙と同じ向きの明るさなら、どの色の予定でも透けたまま
+        for (seed in googleColors) {
+            val d = EventTones.glass(seed, true); val l = EventTones.glass(seed, false)
+            listOf(0xFF3A2A20, 0xFF50401C, 0xFF602040).forEach { assertTrue(EventTones.glassOpacity(0.36f, d.container, d.accent, d.onContainer, listOf(it.toInt())) <= 0.5f) }
+            listOf(0xFFE8E0D0, 0xFFC8D8F0).forEach { assertTrue(EventTones.glassOpacity(0.36f, l.container, l.accent, l.onContainer, listOf(it.toInt())) <= 0.5f) }
+        }
     }
 }

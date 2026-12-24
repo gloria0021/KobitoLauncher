@@ -30,6 +30,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,7 +141,7 @@ internal fun TimelineView(
                     height = constraints.maxHeight - (CalendarDimens.sun + CalendarDimens.moon).toPx(),
                     top = CalendarDimens.sun.toPx() * 0.92f,
                     titleH = title.lineHeight.toPx(), subH = sub.lineHeight.toPx(), pillH = label.lineHeight.toPx() + 10.dp.toPx(), gap = Spacing.m.toPx(), freeH = sub.lineHeight.toPx() + Spacing.s.toPx(),
-                    nowH = nowName.lineHeight.toPx() + nowLeft.lineHeight.toPx() + CalendarDimens.nowPad.toPx() * 1.5f + Spacing.xs.toPx(),
+                    nowH = nowName.lineHeight.toPx() + nowLeft.lineHeight.toPx() + CalendarDimens.nowPad.toPx() * 1.5f + Spacing.s.toPx(),
                 )
             }
         }
@@ -160,10 +162,11 @@ internal fun TimelineView(
         val inDay = live && now.value > lay.minutes.first() && now.value < lay.minutes.last()
         val total = with(density) { (lay.total + (CalendarDimens.sun + CalendarDimens.moon).toPx()).toDp() }
         val root = remember { FloatArray(1) }
+        var rest by remember { mutableFloatStateOf(0f) }
         val shift: (Float) -> Float = { y -> pane.stage.feedShift(root[0] + y) * side }
         Box(Modifier.fillMaxSize().verticalScroll(scroll, overscrollEffect = null)) {
             Box(
-                Modifier.fillMaxWidth().height(if (lay.scrolls) total else whole).onPlaced { root[0] = it.positionInRoot().y }.drawWithCache {
+                Modifier.fillMaxWidth().height(if (lay.scrolls) total else whole).onPlaced { root[0] = it.positionInRoot().y; if (rest == 0f) rest = root[0] }.drawWithCache {
                     val from = first + CalendarDimens.sun.toPx() * 0.42f
                     val end = last - CalendarDimens.moon.toPx() * 0.8f
                     val span = (end - from).coerceAtLeast(1f)
@@ -228,6 +231,7 @@ internal fun TimelineView(
                         when {
                             i == lay.now -> NowCard(
                                 row, at, zone, nowName, nowLeft, sub.sized(NOW_SMALL), span.sized(NOW_SMALL), ink, pulse, { rise }, water = { tip() - lay.cardTop(spot) },
+                                spread = ((rest + lay.cardTop()) / pane.stage.height - NEAR_CARD).coerceIn(0f, 1f) to ((rest + lay.cardBottom()) / pane.stage.height + NEAR_CARD).coerceIn(0f, 1f),
                                 place.layout { m, c ->
                                     val top = lay.cardTop(spot)
                                     val h = (lay.cardBottom(spot) - top).roundToInt().coerceAtLeast(0)
@@ -376,13 +380,20 @@ private fun EventRow(row: TimelineRow, at: Instant, zone: java.time.ZoneId, titl
 @Composable
 private fun NowCard(
     row: TimelineRow, at: Instant, zone: java.time.ZoneId, name: TextStyle, left: TextStyle, from: TextStyle, until: TextStyle, ink: CalendarInk, pulse: CalendarPulse,
-    rise: () -> Float, water: () -> Float, modifier: Modifier,
+    rise: () -> Float, water: () -> Float,
+    /** カードがある高さ（画面に対する割合）。 */
+    spread: Pair<Float, Float>,
+    modifier: Modifier,
 ) {
     val context = LocalContext.current
     val res = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val e = row.slice?.instance
-    val tone = e?.let { ink.card(it.color) }
+    // 透過効果がオンなら、下の操作と同じガラス（マスター指定 2026-12-24）。オフ・省電力モードではベタ塗り
+    val env = LocalGlass.current
+    val behind = LocalWallpaperTone.current
+    val clear = !env.plain && env.real && env.commonStrength > 0 && behind != null
+    val tone = if (clear) ink.glass(e?.color ?: colors.tertiary.toArgb()) else e?.let { ink.card(it.color) }
     val face = tone?.let { Color(it.container) } ?: colors.tertiaryContainer
     val on = tone?.let { Color(it.onContainer) } ?: colors.onTertiaryContainer
     val accent = tone?.let { Color(it.accent) } ?: colors.tertiary
@@ -393,15 +404,13 @@ private fun NowCard(
     val spoken = title + "、" + stringResource(R.string.calendar_sub_ongoing, clock(start, zone), clock(end, zone), res.span(minutesUp(at, end)))
     val open = { if (e != null) CalendarApp.event(context, e.eventId, e.begin, e.end) else CalendarApp.create(context, start, end, at) }
     val shape = RoundedCornerShape(CalendarDimens.nowCorner)
-    // 透過効果がオンなら、下の操作と同じガラス（マスター指定 2026-12-24）。予定の色は残し、文字が読める濃さまで上げる。オフ・省電力ではベタ塗り
-    val env = LocalGlass.current
-    val behind = LocalWallpaperTone.current
-    val clear = !env.plain && env.real && env.commonStrength > 0 && behind != null
     val base = menuSpec()
-    val spec = remember(clear, base, face, accent, on, behind) {
+    val spec = remember(clear, base, face, accent, on, behind, spread) {
         if (!clear || behind == null) null
         else {
-            val backs = List(GLASS_SAMPLES) { behind.at(it / GLASS_SAMPLES.toFloat(), (it + 1) / GLASS_SAMPLES.toFloat()).toArgb() }
+            // カードのある高さの壁紙だけを見る（離れた所の明るさで、濃くしすぎない）
+            val (from, to) = spread
+            val backs = List(GLASS_SAMPLES) { behind.at(lerp(from, to, it / GLASS_SAMPLES.toFloat()), lerp(from, to, (it + 1) / GLASS_SAMPLES.toFloat())).toArgb() }
             base.copy(source = GlassSource.WallpaperOnly, tint = face, opacity = EventTones.glassOpacity(maxOf(base.opacity, GLASS_LEAST), face.toArgb(), accent.toArgb(), on.toArgb(), backs))
         }
     }
@@ -457,7 +466,9 @@ private fun NowCard(
 
 private const val WAVE_STEPS = 48
 /** ガラスの「今」のカードの、色の濃さの下限（予定の色が分かる濃さ）と、壁紙の明るさを見る数。 */
-private const val GLASS_LEAST = 0.55f
+private const val GLASS_LEAST = 0.36f
+/** 壁紙を見る範囲を、カードの上下に広げる量（画面に対する割合）。 */
+private const val NEAR_CARD = 0.03f
 private const val GLASS_SAMPLES = 8
 
 /** 1 日の始まりと終わり。朝は「おはようございます」、終わった後は「おつかれさまでした」。 */
