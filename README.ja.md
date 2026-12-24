@@ -32,8 +32,8 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 </p>
 
 ### フィード
-RSSフィードを表示できます。記事保存もOK
-
+RSSフィードを表示できます。記事保存もOK。
+MLKitに対応した端末はローカル翻訳を使って海外記事をご自身の言語に自動翻訳もできます。
 
 https://github.com/user-attachments/assets/31f2e182-20fc-4fe2-875c-0f94394eef45
 

@@ -31,6 +31,12 @@ Stack widgets of the same size by dropping one onto another. Swipe up or down to
   <img src="docs/media/widget-stack-edit.jpg" width="220" alt="Editing a widget stack, with buttons to remove a widget or move it to the home screen">
 </p>
 
+### Feed
+
+Show your RSS feeds, and save articles too. On devices that support ML Kit, articles in other languages can also be translated into your own automatically, using on-device translation.
+
+https://github.com/user-attachments/assets/31f2e182-20fc-4fe2-875c-0f94394eef45
+
 ### Custom app settings
 
 Edit each app's label, icon, swipe-up shortcut and visibility.
