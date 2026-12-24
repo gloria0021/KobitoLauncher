@@ -70,7 +70,13 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             // 画面を組み立てる試験は 1 本ごとに別の環境を作るので、標準の 512MB では全部を続けて走らせると足りなくなる
-            all { it.maxHeapSize = "3g" }
+            // 別の環境は終わっても片付かず、ヒープの外に溜まる（1 つのプロセスで全部を続けると 9GB を超え、スワップを使い切った。2026-12-24）。
+            // 1 クラスごとにプロセスを作り直して空ける（4 クラスごとでは、重い画面の試験が重なって 5.6GB まで増えた）
+            all {
+                it.maxHeapSize = "3g"
+                // 選んで走らせるとき（--tests）は作り直さない（走らせないクラスの分まで作り直して、2 倍以上かかった）
+                it.forkEvery = if (gradle.startParameter.taskRequests.any { r -> "--tests" in r.args }) 0 else 1
+            }
         }
     }
 }
