@@ -4,6 +4,7 @@ package jp.miyavi.android.kobitolauncher.feature.home
 
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import jp.miyavi.android.kobitolauncher.core.designsystem.cornerFraction
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.conflate
@@ -664,7 +665,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         slide.start(item.id, origin, bounds, face, at) {
             with(density) {
                 SlideRow(
-                    SlideRow.Metrics(slideScreen.width.toFloat(), slideTop.toPx(), face, (SLIDE_ICON * (settings.home.iconScale / 100f).coerceAtMost(1.1f)).toPx(), slideLabelH.toPx(), density.density, slideRtl),
+                    SlideRow.Metrics(slideScreen.width.toFloat(), slideTop.toPx(), face, (SLIDE_ICON * (settings.home.iconScale / 100f).coerceAtMost(1.1f)).toPx(), slideLabelH.toPx(), density.density, slideRtl, settings.iconShape.cornerFraction),
                     item.contents.map { it.id }, SlideRow.Laws(SpringLaw.of(motion.fastSpatialSpec()), SpringLaw.of(motion.defaultSpatialSpec())),
                 )
             }

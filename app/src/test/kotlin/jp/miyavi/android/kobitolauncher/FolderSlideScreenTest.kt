@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
+import jp.miyavi.android.kobitolauncher.core.model.IconShape
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
 import jp.miyavi.android.kobitolauncher.core.model.Cell
@@ -41,7 +42,7 @@ class FolderSlideScreenTest {
     private fun leaf(name: String) = AppItem(ids++, AppKey(FakeApps.packageOf(name), FakeApps.CLASS), Cell(0, 0))
     private fun folder(id: Long, name: String, apps: List<String>, cell: Cell, large: Boolean = false) = FolderItem(id, name, apps.map(::leaf), cell, large = large)
 
-    private fun home(glass: Boolean = false, locked: Boolean = false, then: ScreenDriver.() -> Unit) {
+    private fun home(glass: Boolean = false, locked: Boolean = false, shape: IconShape = IconShape.Circle, then: ScreenDriver.() -> Unit) {
         ScreenDriver.paced()
         FakeApps.install(app, money + many + "メール")
         val items = listOf(folder(1, "おかね", money, Cell(0, 2)), leaf("メール").copy(cell = Cell(1, 2)), folder(3, "ぜんぶ", many, Cell(2, 4)), folder(4, "大きい", money, Cell(2, 0), large = true))
@@ -53,7 +54,7 @@ class FolderSlideScreenTest {
             dir.resolve("home.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             dir.resolve("system-id").writeText(android.app.WallpaperManager.getInstance(app).getWallpaperId(android.app.WallpaperManager.FLAG_SYSTEM).toString())
         }
-        runBlocking { app.store.replaceAll(HomeLayout(pages = listOf(Page(1, items)), dock = dock, nextId = 500), emptySet(), LauncherSettings.FRESH_INSTALL.copy(translucency = glass, layoutLocked = locked)) }
+        runBlocking { app.store.replaceAll(HomeLayout(pages = listOf(Page(1, items)), dock = dock, nextId = 500), emptySet(), LauncherSettings.FRESH_INSTALL.copy(translucency = glass, layoutLocked = locked, iconShape = shape)) }
         val c = Robolectric.buildActivity(LauncherActivity::class.java).setup()
         ScreenDriver(c.get()).run { pass(2500); then() }
         c.pause().stop().destroy()
@@ -166,5 +167,13 @@ class FolderSlideScreenTest {
         tap("大"); pass(1800); shot("e4_large")
         assertTrue((stored().pages[0].items.first { it.id == 3L } as FolderItem).large)
         assertNull(find("フォルダ設定"))
+    }
+
+    /** スクエアのアイコンなら、ふくらみも角丸の四角。端のアプリでも形が崩れない。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.square"]) fun swellsInTheIconShape() = home(shape = IconShape.Square) {
+        val at = cell(2, 4)
+        hold(at); slide(at, Offset(decor.width * 0.5f, at.y)); pass(500); shot("q1_square")
+        slide(Offset(decor.width * 0.5f, at.y), Offset(4f, at.y)); pass(500); shot("q2_square_first")
+        slide(Offset(4f, at.y), Offset(4f, at.y + 190f)); lift(down, Offset(4f, at.y + 190f)); pass(900)
     }
 }

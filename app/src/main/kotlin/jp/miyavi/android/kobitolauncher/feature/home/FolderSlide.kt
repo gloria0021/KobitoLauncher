@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -244,7 +243,6 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
     // 透過効果を使えるときだけ、ぼけた壁紙を映す。文字は面の上でいつも読める濃さ（[cardGlassFace]）
     val glass = cardGlassFace(face, colors.onSurface).takeIf { backdrop != null }
     val flap = folderColors().flap
-    val pick = colors.primaryContainer
     val outline = remember { Path() }
     val density = LocalDensity.current
     val name = folder.name.ifEmpty { stringResource(R.string.folder_unnamed) }
@@ -276,13 +274,6 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
                 val shown = if (slide.phase == FolderSlide.Phase.Launch) 1f else if (plain) 1f else smooth(0f, 0.22f, row.progress)
                 val fill = if (plain) lerp(flap, face, (row.progress * 1.3f).coerceIn(0f, 1f)) else glass ?: face
                 drawFreeSurface(outline, backdrop.takeIf { glass != null }, fill, colors.scrim, dark, shown)
-                val fade = (row.progress * 1.6f - 0.6f).coerceIn(0f, 1f)
-                clipPath(outline) {
-                    row.cells.forEach { c ->
-                        val r = c.plate
-                        if (r.width > 0f && r.height > 0f) drawRoundRect(pick, r.topLeft, r.size, CornerRadius(PICK_CORNER.toPx()), alpha = fade * c.picked.coerceIn(0f, 1f))
-                    }
-                }
             },
         )
         Box(Modifier.fillMaxSize().drawWithContent {
@@ -341,7 +332,7 @@ private fun SlideCell(
     SlideName(visual.label, style, colors.onSurface, Modifier.width(width - NAME_GAP), row, cell) { shown -> shown * (1f - cell.picked.coerceIn(0f, 1f) * 2f).coerceIn(0f, 1f) }
     // 選んでいないものの太い名前は組まない
     val picked by remember(cell) { derivedStateOf { row.watch(); cell.picked > 0.01f } }
-    if (picked) SlideName(visual.label, strong, colors.onPrimaryContainer, Modifier.widthIn(max = with(density) { row.nameMax.toDp() }), row, cell) { shown -> shown * (cell.picked.coerceIn(0f, 1f) * 2f - 1f).coerceIn(0f, 1f) }
+    if (picked) SlideName(visual.label, strong, colors.onSurface, Modifier.widthIn(max = with(density) { row.nameMax.toDp() }), row, cell) { shown -> shown * (cell.picked.coerceIn(0f, 1f) * 2f - 1f).coerceIn(0f, 1f) }
 }
 
 @Composable
@@ -365,8 +356,7 @@ private fun smooth(from: Float, to: Float, v: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-/** 選んだものの台の角・名前の大きさ（ふだんの名前に対する倍率）・隣の名前との間。 */
-private val PICK_CORNER = androidx.compose.ui.unit.Dp(26f)
+/** 選んだものの名前の大きさ（ふだんの名前に対する倍率）・隣の名前との間。 */
 private const val PICK_TEXT = 1.16f
 private val NAME_GAP = androidx.compose.ui.unit.Dp(6f)
 private const val DISABLED_ALPHA = 0.45f

@@ -3,6 +3,7 @@ package jp.miyavi.android.kobitolauncher
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
 import jp.miyavi.android.kobitolauncher.feature.home.SlideRow
 import jp.miyavi.android.kobitolauncher.feature.home.SpringLaw
 import org.junit.Assert.assertEquals
@@ -11,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 
 /** 小のフォルダの列の、形と選び方（specs/004-smart-folder）。1dp = 2px、画面は 800 × 1800px。 */
@@ -29,7 +31,7 @@ class SlideRowTest {
         for (n in listOf(2, 3, 4, 5, 8, 12, 30)) for (x in listOf(90f, 400f, 710f)) for (y in listOf(140f, 900f, 1600f)) {
             val r = row(n, x, y)
             assertTrue("$n 個 x=$x", r.row.left >= 0f && r.row.right <= 800f)
-            assertTrue("ふくらんでも上へはみ出さない", r.row.top - 48f >= 80f)
+            assertTrue("ふくらんでも上へはみ出さない", r.row.top - 60f >= 80f)
             if (y > 500f) assertTrue("指の上に浮く", r.row.bottom < y - 60f)
         }
         val r = row(5).apply { spread(Offset(100f, 900f)); settle() }
@@ -109,13 +111,66 @@ class SlideRowTest {
         assertTrue(p.getBounds().width in r.row.width - 2f..r.row.width + 2f)
     }
 
+    /** ふくらみは、アイコンの形をそのまま外へ広げた輪郭。丸なら丸く、四角なら上が平らで角が丸い。 */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun swellFollowsTheIconShape() {
+        for (round in listOf(0.5f, 0.28f)) {
+            val r = SlideRow(SlideRow.Metrics(800f, 80f, face(400f, 900f), 104f, 32f, 2f, false, round), List(5) { it + 1L }, SlideRow.Laws(SpringLaw(800f, 0.6f), SpringLaw(380f, 0.8f)))
+            r.spread(Offset(400f, 900f)); r.settle(); r.move(Offset(400f, 900f), 900f); r.settle()
+            val c = r.cells[r.selected]
+            val p = Path().also(r::outline)
+            val m = android.graphics.PathMeasure(p.asAndroidPath(), false)
+            val at = FloatArray(2); val half = c.size / 2 + 18f; val corner = c.size * round + 18f
+            var checked = 0
+            for (i in 0..4000) {
+                assertTrue(m.getPosTan(m.length * i / 4000f, at, null))
+                val dx = abs(at[0] - c.x); val dy = c.y - at[1]
+                // 板と溶け合う幅（24dp）より上
+                if (dy <= 0f || at[1] > r.row.top - 49f) continue
+                val over = (dx - (half - corner)).coerceAtLeast(0f)
+                assertEquals("round=$round dx=$dx", corner, kotlin.math.hypot(over, dy - (half - corner)), 1.5f); checked++
+            }
+            assertTrue("$checked", checked > 20)
+        }
+    }
+
+    /** 輪郭はどこも折れない。端のアプリで板の角とふくらみが重なっても、選び替える途中でも。 */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun outlineHasNoCorners() {
+        for (round in listOf(0.5f, 0.28f)) for (n in listOf(2, 5, 12)) {
+            val r = SlideRow(SlideRow.Metrics(800f, 80f, face(400f, 900f), 104f, 32f, 2f, false, round), List(n) { it + 1L }, SlideRow.Laws(SpringLaw(800f, 0.6f), SpringLaw(380f, 0.8f)))
+            r.spread(Offset(400f, 900f)); r.settle()
+            for (x in listOf(5f, 400f, 795f)) {
+                r.move(Offset(x, 900f), 900f)
+                var frame = 0
+                do {
+                    val live = r.step(1 / 120f)
+                    if (frame++ % 6 != 0 && live) continue
+                    val p = Path().also(r::outline)
+                    val m = android.graphics.PathMeasure(p.asAndroidPath(), false)
+                    val b = p.getBounds()
+                    assertTrue("画面の中 $b", b.left >= 0f && b.right <= 800f)
+                    // 8dp ごとの向きの変わり方
+                    val at = FloatArray(2); val pts = generateSequence(0f) { it + 8f }.takeWhile { it < m.length }.map { m.getPosTan(it, at, null); Offset(at[0], at[1]) }.toList()
+                    for (i in pts.indices) {
+                        val a = pts[i]; val o = pts[(i + 1) % pts.size]; val e = pts[(i + 2) % pts.size]
+                        val u = o - a; val v = e - o
+                        if (u.getDistance() < 4f || v.getDistance() < 4f) continue
+                        val turn = abs(kotlin.math.atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y))
+                        assertTrue("round=$round n=$n x=$x frame=$frame $o: $turn", turn < 0.62f)
+                    }
+                } while (live)
+            }
+        }
+    }
+
     /** 選んだ所だけ、板の上の縁がふくらむ。 */
     @Test fun plateSwellsAtTheChosenOne() {
         val r = row(5, 400f).apply { spread(Offset(400f, 900f)); settle() }
         val p = Path()
         r.outline(p); assertEquals(r.row.top, p.getBounds().top, 1f)
         r.move(Offset(400f, 900f), 900f); r.settle()
-        r.outline(p); assertEquals(r.row.top - 48f, p.getBounds().top, 1f)
+        r.outline(p); assertEquals(r.row.top - 60f, p.getBounds().top, 1f)
         assertTrue("選んだものは大きい", r.cells[r.selected].size > r.cells.first().size * 1.1f)
     }
 }
