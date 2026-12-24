@@ -52,7 +52,7 @@ internal class SpringValue(var x: Float) {
 }
 
 /**
- * 小のフォルダの長押しで広がる面の、形と動き（specs/004-smart-folder。モック kobitolauncher-folder-reach の A・小幅（中））。
+ * 小のフォルダの長押しで広がる面の、形と動き（specs/004-smart-folder。モック kobitolauncher-folder-reach の A・小幅（大））。
  * フォルダの前の板が面へ伸び、板の小さなアイコンがそのまま格子の場所へ飛ぶ。指を小さく横へ動かすと、並びの順に 1 つずつ進む。
  *
  * 画面の座標（px）で持つ。右から左へ書く言語では、中では左右を裏返して計算し、出すときに戻す（[flip]）。
@@ -133,14 +133,12 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     /** 何かを選んでいる度合い。選んでいないものは、この分だけ引く。 */
     var focus = 0f; private set
 
-    /** 1 つ進むのに動かす指の長さ（マスター選択 2026-12-24「小幅（中）」。面の幅をそのままなぞる長さと、いちばん短い長さの間）。 */
+    /** 1 つ進むのに動かす指の長さ（「小幅（大）」。左上から始めると「小幅（中）」では最後までが長くなったので縮めた。マスター了承 2026-12-24）。 */
     val stride: Float
         get() {
             val n = cells.size.coerceAtLeast(2)
-            val wide = min(n * REACH_CELL + REACH_SIDE, REACH_WIDE) / n
-            val tight = min(TIGHT_CELL, TIGHT_WIDE / (n - 1))
             // とても多いときも細かくしすぎない。ただし、画面の端から端までには収める
-            return max(lerp(wide, tight, REACH) * dp, min(STRIDE_MIN * dp, m.width * 0.9f / n))
+            return max(min(STRIDE_MAX, STRIDE_ALL / (n - 1)) * dp, min(STRIDE_MIN * dp, m.width * 0.9f / n))
         }
 
     fun watch() { tick }
@@ -469,13 +467,9 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         private const val LINES_MIN = 2
         private const val LINES_MAX = 4
         private const val PEEK = 18f
-        /** 1 つ進む指の長さ: 面の幅をなぞるとき（1 つ分・左右・上限）と、いちばん短いとき（1 つ分・全部で）を、[REACH] の割合で混ぜる。 */
-        private const val REACH_CELL = 78f
-        private const val REACH_SIDE = 36f
-        private const val REACH_WIDE = 364f
-        private const val TIGHT_CELL = 20f
-        private const val TIGHT_WIDE = 132f
-        private const val REACH = 2f / 3f
+        /** 1 つ進む指の長さ: 多くとも・全部で・少なくとも。 */
+        private const val STRIDE_MAX = 20f
+        private const val STRIDE_ALL = 132f
         private const val STRIDE_MIN = 12f
         /** 指が届かない画面の端・なぞり始めと認められるまでの長さ・両端で余る動き・境目で今のものを持つ長さ。 */
         private const val REST = 12f
