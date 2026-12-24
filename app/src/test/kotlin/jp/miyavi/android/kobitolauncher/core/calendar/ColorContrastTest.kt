@@ -84,21 +84,22 @@ class ColorContrastTest {
 
     @Test fun `ガラスの今のカードは、どんな壁紙が透けても文字が読める`() {
         val walls = listOf(0xFFFFFFFF, 0xFF000000, 0xFF808080, 0xFFB0A060, 0xFF3060C0).map { it.toInt() }
-        for (seed in googleColors) for (dark in listOf(true, false)) {
-            val t = EventTones.glass(seed, dark)
+        val themes = listOf(0xFF7A7A3A, 0xFFFFB68A, 0xFFAAC7FF, 0xFF006A6A, 0xFFB3261E).map { it.toInt() }
+        for (theme in themes) for (seed in googleColors) for (dark in listOf(true, false)) {
+            val t = EventTones.glass(theme, seed, dark)
             for (w in walls) {
-                val a = EventTones.glassOpacity(0.4f, t.container, t.accent, t.onContainer, listOf(w))
+                val a = EventTones.glassOpacity(0.24f, t.container, t.accent, t.onContainer, listOf(w))
                 val seen = BackgroundOpacity.blend(t.container, w, a)
-                assertTrue(a in 0.4f..1f)
+                assertTrue(a in 0.24f..1f)
                 assertTrue(BackgroundOpacity.ratio(t.onContainer, seen) >= BackgroundOpacity.AA)
-                assertTrue(BackgroundOpacity.ratio(t.onContainer, BackgroundOpacity.blend(t.accent, seen, EventTones.CARD_FILL)) >= BackgroundOpacity.AA)
+                assertTrue(BackgroundOpacity.ratio(t.onContainer, BackgroundOpacity.blend(t.accent, seen, EventTones.GLASS_FILL)) >= BackgroundOpacity.AA)
             }
         }
-        // 壁紙と同じ向きの明るさなら、どの色の予定でも透けたまま
-        for (seed in googleColors) {
-            val d = EventTones.glass(seed, true); val l = EventTones.glass(seed, false)
-            listOf(0xFF3A2A20, 0xFF50401C, 0xFF602040).forEach { assertTrue(EventTones.glassOpacity(0.36f, d.container, d.accent, d.onContainer, listOf(it.toInt())) <= 0.5f) }
-            listOf(0xFFE8E0D0, 0xFFC8D8F0).forEach { assertTrue(EventTones.glassOpacity(0.36f, l.container, l.accent, l.onContainer, listOf(it.toInt())) <= 0.5f) }
+        // 壁紙と同じ向きの明るさなら、どのテーマ・どの色の予定でも透けたまま
+        for (theme in themes) for (seed in googleColors) {
+            val d = EventTones.glass(theme, seed, true); val l = EventTones.glass(theme, seed, false)
+            listOf(0xFF3A2A20, 0xFF50401C, 0xFF602040).forEach { assertTrue(EventTones.glassOpacity(0.24f, d.container, d.accent, d.onContainer, listOf(it.toInt())) <= 0.5f) }
+            listOf(0xFFE8E0D0, 0xFFC8D8F0).forEach { assertTrue(EventTones.glassOpacity(0.24f, l.container, l.accent, l.onContainer, listOf(it.toInt())) <= 0.5f) }
         }
     }
 }

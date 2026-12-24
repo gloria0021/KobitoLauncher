@@ -89,14 +89,15 @@ object EventTones {
     }
 
     /**
-     * 「今」のカードをガラスにするときの色。[dark]（後ろが暗い）なら暗い面に明るい文字、明るい後ろなら淡い面に濃い文字にして、壁紙と面の明るさの向きを
+     * 「今」のカードをガラスにするときの色。面と文字は [theme]（テーマの主役の色。マスター指定 2026-12-24）、波と満ちる色だけ [line]（予定の色）。[dark]（後ろが暗い）なら暗い面に明るい文字、明るい後ろなら淡い面に濃い文字にして、壁紙と面の明るさの向きを
      * そろえる。向きが逆だと、文字を読ませるために面が濃くなりきって、透けなくなる（マスター指摘 2026-12-24）。
      */
-    fun glass(seed: Int, dark: Boolean): EventTone {
-        val hct = Hct.fromInt(seed or (0xFF shl 24))
-        val surface = Hct.from(hct.hue, minOf(hct.chroma, if (dark) 32.0 else 24.0), if (dark) 22.0 else 95.0).toInt()
+    fun glass(theme: Int, line: Int, dark: Boolean): EventTone {
+        val hct = Hct.fromInt(theme or (0xFF shl 24))
+        val wave = Hct.fromInt(line or (0xFF shl 24))
+        val surface = Hct.from(hct.hue, minOf(hct.chroma, if (dark) 24.0 else 20.0), if (dark) 22.0 else 95.0).toInt()
         val text = Hct.from(hct.hue, minOf(hct.chroma, 8.0), if (dark) 97.0 else 10.0).toInt()
-        return EventTone(surface, surface, text, Hct.from(hct.hue, hct.chroma, if (dark) 72.0 else 50.0).toInt())
+        return EventTone(surface, surface, text, Hct.from(wave.hue, wave.chroma, if (dark) 72.0 else 50.0).toInt())
     }
 
     /**
@@ -108,7 +109,7 @@ object EventTones {
         while (a < 1f) {
             val ok = backs.all { b ->
                 val seen = BackgroundOpacity.blend(face, b, a)
-                BackgroundOpacity.ratio(on, seen) >= BackgroundOpacity.AA && BackgroundOpacity.ratio(on, BackgroundOpacity.blend(accent, seen, CARD_FILL)) >= BackgroundOpacity.AA
+                BackgroundOpacity.ratio(on, seen) >= BackgroundOpacity.AA && BackgroundOpacity.ratio(on, BackgroundOpacity.blend(accent, seen, GLASS_FILL)) >= BackgroundOpacity.AA
             }
             if (ok) return a
             a += 0.02f
@@ -118,6 +119,8 @@ object EventTones {
 
     /** 「今」のカードで、過ぎた分に満ちる色の濃さ。 */
     const val CARD_FILL = 0.24f
+    /** ガラスのときの、満ちる色の濃さ。面の色と重なって色の板に見えないよう、薄くする。 */
+    const val GLASS_FILL = 0.16f
     private const val CARD_ACCENT_TONE = 72.0
 
     /**

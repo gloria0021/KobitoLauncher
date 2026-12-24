@@ -148,6 +148,10 @@ class CalendarScreenTest {
         home(feed = false, glass = true) { s, _ -> s.right(); s.pass(900); s.shot("g1_free_glass") }
     }
 
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.cal.eventglass"]) fun eventGlassKeepsTheTheme() {
+        home(feed = false, glass = true) { s, _ -> s.right(); s.pass(900); s.shot("g2_event_glass") }
+    }
+
     /** 名前がどれだけ長くても、ダイヤルの幅は同じ。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.names"]) fun longNamesKeepTheDial() {
         views = listOf(views[0], views[0].copy(id = "mid", name = "家族の予定"), views[0].copy(id = "long", name = "キッズAIスクールハックの全部の予定"))

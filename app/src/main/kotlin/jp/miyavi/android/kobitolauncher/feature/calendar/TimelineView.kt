@@ -393,10 +393,10 @@ private fun NowCard(
     val env = LocalGlass.current
     val behind = LocalWallpaperTone.current
     val clear = !env.plain && env.real && env.commonStrength > 0 && behind != null
-    val tone = if (clear) ink.glass(e?.color ?: colors.tertiary.toArgb()) else e?.let { ink.card(it.color) }
-    val face = tone?.let { Color(it.container) } ?: colors.tertiaryContainer
-    val on = tone?.let { Color(it.onContainer) } ?: colors.onTertiaryContainer
-    val accent = tone?.let { Color(it.accent) } ?: colors.tertiary
+    val tone = if (clear) colors.primary.toArgb().let { ink.glass(it, e?.color ?: it) } else e?.let { ink.card(it.color) }
+    val face = tone?.let { Color(it.container) } ?: colors.primaryContainer
+    val on = tone?.let { Color(it.onContainer) } ?: colors.onPrimaryContainer
+    val accent = tone?.let { Color(it.accent) } ?: colors.primary
     val start = row.start
     val end = row.slice?.visibleEnd ?: (row as TimelineRow.Free).end
     val title = e?.let { res.eventTitle(it.title) } ?: stringResource(R.string.calendar_free_title)
@@ -437,7 +437,7 @@ private fun NowCard(
             }
             drawPath(wave, accent, style = Stroke(CalendarDimens.nowLine.toPx(), join = StrokeJoin.Round))
             wave.lineTo(size.width, 0f); wave.lineTo(0f, 0f); wave.close()
-            if (y > 0f) drawPath(wave, accent, alpha = EventTones.CARD_FILL)
+            if (y > 0f) drawPath(wave, accent, alpha = if (clear) EventTones.GLASS_FILL else EventTones.CARD_FILL)
         }.then(if (e?.response == Response.NeedsAction) Modifier.border(2.dp, accent, shape) else Modifier)
             .clickable(onClick = open).clearAndSetSemantics { contentDescription = spoken; role = Role.Button; onClick { open(); true } }
             .padding(horizontal = CalendarDimens.nowPad, vertical = CalendarDimens.nowPad * 0.75f),
@@ -465,8 +465,8 @@ private fun NowCard(
 }
 
 private const val WAVE_STEPS = 48
-/** ガラスの「今」のカードの、色の濃さの下限（予定の色が分かる濃さ）と、壁紙の明るさを見る数。 */
-private const val GLASS_LEAST = 0.36f
+/** ガラスの「今」のカードの、色の濃さの下限（テーマの色がほのかに分かる濃さ）と、壁紙の明るさを見る数。 */
+private const val GLASS_LEAST = 0.24f
 /** 壁紙を見る範囲を、カードの上下に広げる量（画面に対する割合）。 */
 private const val NEAR_CARD = 0.03f
 private const val GLASS_SAMPLES = 8
