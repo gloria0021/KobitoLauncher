@@ -31,6 +31,12 @@ class SlideRowTest {
         for (i in 1..n) { move(Offset(from + (to - from) * i / n, y), y); step(1 / 120f); each() }
     }
 
+    /** 長押しの所から [way]（右が 1、左が -1）へ、[i] 番の真ん中まで動かす。動かした後の指の場所を返す。 */
+    private fun SlideRow.reach(i: Int, x: Float, way: Float, y: Float = 900f): Float {
+        val s = kotlin.math.min(stride, (kotlin.math.max(x, 800f - x) - 45f) / (cells.size - 1).coerceAtLeast(1))
+        return (x + way * (16f + (i + 0.5f) * s)).also { drag(x, it, y) }
+    }
+
     /** フォルダが端にあっても、面もふくらみも画面の中。上に場所があれば、指の上に浮く。 */
     @Test fun staysOnScreen() {
         for (n in listOf(2, 3, 4, 5, 8, 12, 30)) for (x in listOf(90f, 400f, 710f)) for (y in listOf(140f, 900f, 1600f)) {
@@ -53,41 +59,52 @@ class SlideRowTest {
         }
     }
 
-    /** 1 つ進む指の長さは、マスターが選んだ「小幅（中）」（モック kobitolauncher-folder-reach/width.html）。 */
+    /** 1 つ進む指の長さは「小幅（大）」（モック kobitolauncher-folder-reach/width.html）。 */
     @Test fun strideIsTheChosenOne() {
-        // dp。12 個で 2.9mm、7 個で 4.9mm、4 個で 6.7mm
-        for ((n, dp) in listOf(12 to 18.1f, 7 to 30.7f, 4 to 42.3f)) assertEquals("$n 個", dp, row(n).stride / 2f, 0.1f)
+        for ((n, dp) in listOf(12 to 12f, 7 to 20f, 4 to 20f)) assertEquals("$n 個", dp, row(n).stride / 2f, 0.1f)
     }
 
-    /** どこにあるフォルダからでも、横へ動かすだけで全部を 1 つずつ通る。選んだものは、いつも面の中に見えている。 */
+    /** なぞり始めは、どこのフォルダでも、右へでも左へでも、最初のもの。戻せば最初へ戻る。 */
+    @Test fun alwaysStartsFromTheFirst() {
+        for (n in listOf(2, 4, 12)) for (x in listOf(90f, 400f, 710f)) for (way in listOf(1f, -1f)) for (rtl in listOf(false, true)) {
+            val r = row(n, x, rtl = rtl).apply { spread(Offset(x, 900f)); settle() }
+            assertEquals("動かすまでは選ばない", -1, r.selected)
+            r.move(Offset(x + way * 17f, 900f), 900f); assertEquals(0, r.selected)
+            r.move(Offset(x + way * 36f, 900f), 900f); assertEquals("最初のものにも 1 つ分の幅がある", 0, r.selected)
+            r.move(Offset(x + way * 70f, 900f), 900f); assertTrue(r.selected >= 1)
+            r.move(Offset(x + way * 20f, 900f), 900f); assertEquals(0, r.selected)
+        }
+    }
+
+    /** どこにあるフォルダからでも、広いほうへ動かすだけで全部を 1 つずつ通る。選んだものは、いつも面の中に見えている。 */
     @Test fun everyAppIsReachable() {
-        for (n in listOf(2, 4, 7, 12, 20, 40)) for (x in listOf(90f, 280f, 520f, 710f)) for (y in listOf(300f, 900f)) for (rtl in listOf(false, true)) {
+        for (n in listOf(2, 4, 7, 12, 20, 40)) for (x in listOf(90f, 280f, 400f, 520f, 710f)) for (y in listOf(300f, 900f)) for (rtl in listOf(false, true)) {
             val r = row(n, x, y, rtl).apply { spread(Offset(x, y)); settle() }
-            val from = if (rtl) 780f else 20f; val to = 800f - from
-            r.drag(x, from, y)
-            assertEquals("$n 個 x=$x rtl=$rtl", 0, r.selected)
-            val seen = mutableListOf(0)
-            r.drag(from, to, y) { if (seen.last() != r.selected) seen += r.selected }
+            val edge = if (x < 400f) 780f else 20f
+            val seen = mutableListOf<Int>()
+            r.drag(x, edge, y) { if (r.selected >= 0 && seen.lastOrNull() != r.selected) seen += r.selected }
             assertEquals("$n 個 x=$x rtl=$rtl", (0 until n).toList(), seen)
-            for (i in listOf(to, 400f, from)) {
-                r.drag(400f, i, y); r.settle()
-                val c = r.cells[r.selected]
+            for (i in listOf(n - 1, n / 2, 0)) {
+                val s = row(n, x, y, rtl).apply { spread(Offset(x, y)); settle() }
+                s.reach(i, x, if (x < 400f) 1f else -1f, y); s.settle()
+                assertEquals("$n 個 x=$x", i, s.selected)
+                val c = s.cells[i]
                 val cx = if (rtl) 800f - c.x else c.x
-                assertTrue("$n 個 ${r.selected}: $cx ${c.y} ${r.row}", cx - c.size / 2 >= r.row.left - 1f && cx + c.size / 2 <= r.row.right + 1f && c.y - c.size / 2 >= r.row.top - 52f && c.nameY + 16f <= r.row.bottom + 1f)
-                assertTrue("組んである", r.selected in r.visible())
+                assertTrue("$n 個 $i: $cx ${c.y} ${s.row}", cx - c.size / 2 >= s.row.left - 1f && cx + c.size / 2 <= s.row.right + 1f && c.y - c.size / 2 >= s.row.top - 52f && c.nameY + 16f <= s.row.bottom + 1f)
+                assertTrue("組んである", i in s.visible())
             }
         }
     }
 
     /** 境目で指が震えても、行ったり来たりしない。端を越えて動かした分は、戻すときに待たせない。 */
     @Test fun doesNotFlickerAndTurnsBackAtOnce() {
-        val r = row(12, 400f).apply { spread(Offset(400f, 900f)); settle() }
+        val r = row(12, 100f).apply { spread(Offset(100f, 900f)); settle() }
+        val edge = 100f + 16f + r.stride * 3
         val seen = mutableListOf<Int>()
-        r.drag(400f, 400f + r.stride * 0.56f); seen += r.selected
-        for (i in 0..20) { r.move(Offset(400f + r.stride * 0.5f + if (i % 2 == 0) 2f else -2f, 900f), 900f); seen += r.selected }
-        assertEquals("$seen", 1, seen.drop(1).distinct().size)
-        r.drag(400f, 795f); assertEquals(11, r.selected)
-        r.drag(795f, 795f - r.stride * 1.2f); assertTrue("${r.selected}", r.selected <= 10)
+        for (i in 0..20) { r.move(Offset(edge + if (i % 2 == 0) 2f else -2f, 900f), 900f); seen += r.selected }
+        assertEquals("$seen", 1, seen.distinct().size)
+        r.drag(edge, 795f); assertEquals(11, r.selected)
+        r.drag(795f, 795f - r.stride * 1.3f); assertEquals(10, r.selected)
     }
 
     /** 上か下へ外れると選択が消え、戻せばまた選べる。大きく引き出したら持ち上がる。横へは、どれだけ動かしても外れない。 */
@@ -151,8 +168,8 @@ class SlideRowTest {
     @Test fun swellFollowsTheIconShape() {
         for (round in listOf(0.5f, 0.28f)) {
             val r = SlideRow(SlideRow.Metrics(800f, 80f, face(400f, 900f), 104f, 32f, 2f, false, round), List(5) { it + 1L }, SlideRow.Laws(SpringLaw(800f, 0.6f), SpringLaw(380f, 0.8f)))
-            r.spread(Offset(400f, 900f)); r.settle(); r.move(Offset(400f, 900f), 900f); r.settle()
-            val c = r.cells[r.selected]; assertTrue("一番上の段", r.selected < 3)
+            r.spread(Offset(400f, 900f)); r.settle(); r.reach(1, 400f, 1f); r.settle()
+            val c = r.cells[r.selected]; assertEquals("一番上の段の真ん中", 1, r.selected)
             val p = Path().also(r::outline)
             val m = android.graphics.PathMeasure(p.asAndroidPath(), false)
             val at = FloatArray(2); val half = c.size / 2 + 18f; val corner = c.size * round + 18f
@@ -175,8 +192,9 @@ class SlideRowTest {
         for (round in listOf(0.5f, 0.28f)) for (n in listOf(2, 5, 7, 12, 20)) {
             val r = SlideRow(SlideRow.Metrics(800f, 80f, face(400f, 900f), 104f, 32f, 2f, false, round), List(n) { it + 1L }, SlideRow.Laws(SpringLaw(800f, 0.6f), SpringLaw(380f, 0.8f)))
             r.spread(Offset(400f, 900f)); r.settle()
-            for (x in listOf(5f, 400f, 795f)) {
-                r.drag(if (x == 400f) 5f else 400f, x)
+            var at0 = 400f
+            for (x in listOf(420f, 795f, 600f, 400f, 5f)) {
+                r.drag(at0, x); at0 = x
                 var frame = 0
                 do {
                     val live = r.step(1 / 120f)
@@ -204,10 +222,10 @@ class SlideRowTest {
         val r = row(12, 400f).apply { spread(Offset(400f, 900f)); settle() }
         val p = Path()
         r.outline(p); assertEquals(r.row.top, p.getBounds().top, 1f)
-        r.drag(400f, 40f); r.settle(); assertEquals(0, r.selected)
+        val at = r.reach(0, 400f, 1f); r.settle(); assertEquals(0, r.selected)
         r.outline(p); assertEquals(r.row.top - 52f, p.getBounds().top, 1f)
         assertTrue("選んだものは大きい", r.cells[0].size > r.cells[1].size * 1.1f); assertEquals(1f, r.focus, 0.01f)
-        r.drag(40f, 40f + r.stride * 5); r.settle(); assertTrue(r.selected in 4..7)
+        r.drag(at, at + r.stride * 5); r.settle(); assertTrue(r.selected in 4..7)
         r.outline(p); assertEquals(r.row.top, p.getBounds().top, 1f)
     }
 }
@@ -239,7 +257,7 @@ class FolderSlideTest {
 
     @Test fun picksOpensAndLands() = kotlinx.coroutines.test.runTest {
         val r = Rig(this)
-        r.hold(1, 100f); wait(400); r.slide.move(Offset(5f, 900f), 16f); r.slide.release()
+        r.hold(1, 100f); wait(400); r.slide.move(Offset(130f, 900f), 16f); r.slide.release()
         assertEquals(listOf(10L), r.opened); wait(1500)
         assertEquals("戻って片付く", listOf(1L), r.landed); assertEquals(null, r.slide.session)
     }

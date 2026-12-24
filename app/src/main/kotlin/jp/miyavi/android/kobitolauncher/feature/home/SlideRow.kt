@@ -193,7 +193,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         finger = flip(at.x); anchor = finger; outside = false; away = 0f
         // いつも最初のもの（左上）から始める。広いほうへ動かせば、画面の中で最後まで届く速さにする
         origin = 0; fromFirst = true
-        pace = min(stride, (max(finger, m.width - finger) - (REST + LEAD) * dp) / max(1, cells.lastIndex))
+        pace = min(stride, (max(finger, m.width - finger) - (REST + LEAD + STICK) * dp) / max(1, cells.lastIndex))
         reveal(origin); if (open.x <= 0.01f) scroll = scrollTo
         open.to = 1f; near.to = 1f; carry.to = 0f
         cells.forEachIndexed { i, c ->
@@ -237,8 +237,8 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
             if (finger - anchor > high) anchor = finger - high
             origin + (finger - anchor) / s
         }
-        // 境目で震えないように、今のものを少し長く持つ
-        val i = if (selected >= 0 && abs(at0 - selected) < 0.5f + STICK * dp / s) selected else at0.roundToInt()
+        // 境目で震えないように、今のものを少し長く持つ（数が多くて 1 つ分が短いときは、短く持つ）
+        val i = if (selected >= 0 && abs(at0 - selected) < 0.5f + min(STICK * dp / s, 0.25f)) selected else at0.roundToInt()
         choose(if (outside) -1 else i.coerceIn(0, cells.lastIndex))
     }
 
