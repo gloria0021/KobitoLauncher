@@ -167,6 +167,10 @@ private fun ViewRow(
                 )
                 Choice(stringResource(R.string.calendar_view_mode), listOf(CalendarViewMode.Timeline to R.string.calendar_mode_timeline, CalendarViewMode.Day to R.string.calendar_mode_day), view.mode) { onChange(view.copy(mode = it)) }
                 HoursRow(view, onChange)
+                // 目盛りがあるのは日ビューだけ
+                AnimatedVisibility(
+                    view.mode == CalendarViewMode.Day, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()), exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()), label = "calendarGrid",
+                ) { TextChoice(stringResource(R.string.calendar_view_grid), LauncherSettings.CALENDAR_GRID.map { it to stringResource(R.string.duration_h, it) }, view.gridHours) { onChange(view.copy(gridHours = it)) } }
                 Text(stringResource(R.string.calendar_view_calendars), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = Spacing.l))
                 if (calendars.isEmpty()) Text(stringResource(R.string.calendar_none), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = Spacing.l))
                 calendars.forEach { c ->

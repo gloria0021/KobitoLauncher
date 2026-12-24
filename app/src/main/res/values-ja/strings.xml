@@ -449,4 +449,5 @@
     <string name="calendar_settings_cd">カレンダーの設定</string>
     <string name="calendar_next_view">次のビュー</string>
     <string name="calendar_previous_view">前のビュー</string>
+    <string name="calendar_view_grid">時間幅</string>
 </resources>

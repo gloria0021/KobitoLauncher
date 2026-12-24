@@ -1029,7 +1029,7 @@ internal fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T,
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun <T> TextChoice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> TextChoice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     val toggle = withToggleHaptics { }
     Column(Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s)) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = Spacing.xs))

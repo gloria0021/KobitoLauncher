@@ -454,4 +454,5 @@
     <string name="calendar_settings_cd">Calendar settings</string>
     <string name="calendar_next_view">Next view</string>
     <string name="calendar_previous_view">Previous view</string>
+    <string name="calendar_view_grid">Time interval</string>
 </resources>

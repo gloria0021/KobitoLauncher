@@ -77,6 +77,7 @@ class CalendarRepositoryTest {
         val s = LauncherSettings(calendarViews = listOf(own.copy(startHour = 30, endHour = 2)), calendarCorner = 99).sanitized()
         assertEquals(23 to 24, s.calendarViews.single().let { it.startHour to it.endHour })
         assertEquals(12, s.calendarCorner)
+        assertEquals(3, LauncherSettings(calendarViews = listOf(own.copy(gridHours = 9))).sanitized().calendarViews.single().gridHours)
         assertEquals(LauncherSettings.DEFAULT_CALENDAR_VIEWS, LauncherSettings(calendarViews = emptyList()).sanitized().calendarViews)
         assertTrue("初めはフィードの手前", LauncherSettings().calendarBeforeFeed)
         assertFalse(LauncherSettings().calendarEnabled)

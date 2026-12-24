@@ -105,7 +105,7 @@ internal fun DayGridView(
             val hours = view.endHour - view.startHour
             val hourH = (maxHeight - labelH) / hours
             // 文字が詰まる高さなら、入るまで刻みを広げる
-            val step = listOf(1, 2, 3, 4, 6).firstOrNull { it >= GRID_STEP && hourH * it >= labelH * 1.8f } ?: 6
+            val step = listOf(1, 2, 3, 4, 6).firstOrNull { it >= view.gridHours && hourH * it >= labelH * 1.8f } ?: 6
             val left = labelW + Spacing.s
             val gridW = maxWidth - left - CalendarDimens.blockInset
             val top = labelH / 2
@@ -160,9 +160,6 @@ internal fun DayGridView(
         if (model.afterCount > 0) Text(stringResource(R.string.calendar_after, model.afterCount), style = hour, color = ink.sub, modifier = Modifier.padding(start = labelW + Spacing.s).graphicsLayer { alpha = reveal() })
     }
 }
-
-/** 時刻と罫線の刻み（時間）。 */
-private const val GRID_STEP = 2
 
 @Composable
 private fun Block(

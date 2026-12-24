@@ -224,6 +224,8 @@ data class CalendarView(
     val calendars: Set<String> = emptySet(),
     val startHour: Int = 8,
     val endHour: Int = 21,
+    /** 日ビューの時刻と罫線を何時間ごとに出すか（1〜3）。 */
+    val gridHours: Int = 2,
 )
 
 /** 登録したサイト。[url] はフィードの場所（これで見分ける）、[home] はサイトの場所。 */
@@ -378,6 +380,7 @@ data class LauncherSettings(
         const val CALENDAR_VIEWS_MAX = 6
         const val CALENDAR_NAME_MAX = 20
         val CALENDAR_CORNER = 0..12
+        val CALENDAR_GRID = 1..3
         const val FEED_NAME_MAX = 60
         /** アプリの名前の上書きの長さの上限。 */
         const val APP_LABEL_MAX = 40
@@ -428,7 +431,7 @@ data class LauncherSettings(
 
 private fun CalendarView.sanitized(): CalendarView {
     val from = startHour.coerceIn(0, 23)
-    return copy(name = name.trim().take(LauncherSettings.CALENDAR_NAME_MAX), startHour = from, endHour = endHour.coerceIn(from + 1, 24))
+    return copy(name = name.trim().take(LauncherSettings.CALENDAR_NAME_MAX), startHour = from, endHour = endHour.coerceIn(from + 1, 24), gridHours = gridHours.coerceIn(LauncherSettings.CALENDAR_GRID))
 }
 
 private fun ItemAppearance.sanitized() = copy(
