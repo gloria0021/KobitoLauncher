@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,15 +48,21 @@ import androidx.compose.ui.unit.IntOffset
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.model.BadgeStyle
 import jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop
+import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.CountBadge
+import jp.miyavi.android.kobitolauncher.core.designsystem.FALLBACK_OPACITY
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassBand
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_STAY_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.ReportWindowDepth
 import jp.miyavi.android.kobitolauncher.core.designsystem.badgeOffset
-import jp.miyavi.android.kobitolauncher.core.designsystem.cardGlassFace
+import jp.miyavi.android.kobitolauncher.core.designsystem.commonSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.drawFreeSurface
+import jp.miyavi.android.kobitolauncher.core.designsystem.effectiveColor
 import jp.miyavi.android.kobitolauncher.core.designsystem.folderColors
+import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.plainSurfaceColor
 import jp.miyavi.android.kobitolauncher.core.icons.IconSpec
 import jp.miyavi.android.kobitolauncher.core.model.FolderItem
@@ -248,10 +255,13 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
     val row = s.row
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
-    val plain = LocalGlass.current.plain
-    val face = plainSurfaceColor()
-    // 透過効果を使えるときだけ、ぼけた壁紙を映す。文字は面の上でいつも読める濃さ（[cardGlassFace]）
-    val glass = cardGlassFace(face, colors.onSurface).takeIf { backdrop != null }
+    val env = LocalGlass.current
+    val plain = env.plain
+    // 面の濃さ・色味と文字の明暗は、開いたフォルダ（FolderSheet）と同じ決め方にする（マスター指摘 2026-12-25）
+    val glass = backdrop.takeIf { env.real && !plain && env.commonStrength > 0 }
+    val face = if (plain) plainSurfaceColor() else commonSpec(CommonOpacity.folder).effectiveColor().let { if (glass == null) it.copy(alpha = FALLBACK_OPACITY) else it }
+    val screenH = LocalWindowInfo.current.containerSize.height.coerceAtLeast(1).toFloat()
+    val band = remember(row) { GlassBand().apply { top = row.row.top / screenH; bottom = row.row.bottom / screenH } }
     val flap = folderColors().flap
     val outline = remember { Path() }
     val density = LocalDensity.current
@@ -282,17 +292,17 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
                 if (row.progress <= 0f && plain.not()) return@drawBehind
                 row.outline(outline)
                 val shown = if (slide.phase == FolderSlide.Phase.Launch) 1f else if (plain) 1f else smooth(0f, 0.22f, row.progress)
-                val fill = if (plain) lerp(flap, face, (row.progress * 1.3f).coerceIn(0f, 1f)) else glass ?: face
-                drawFreeSurface(outline, backdrop.takeIf { glass != null }, fill, colors.scrim, dark, shown)
+                val fill = if (plain) lerp(flap, face, (row.progress * 1.3f).coerceIn(0f, 1f)) else face
+                drawFreeSurface(outline, glass, fill, colors.scrim, dark, shown)
             },
         )
-        Box(Modifier.fillMaxSize().drawWithContent {
+        GlassInk(face, band) { Box(Modifier.fillMaxSize().drawWithContent {
             row.watch()
             if (row.clips) clipPath(outline) { this@drawWithContent.drawContent() } else drawContent()
         }) {
             val range by remember(row) { derivedStateOf { row.visible() } }
             val cover by remember(row) { derivedStateOf { row.showsCover } }
-            val style = labelStyle(state.settings.home, shadow = false)
+            val style = labelStyle(state.settings.home, shadow = false).onGlass()
             val strong = remember(style) { style.copy(fontWeight = FontWeight.Bold, fontSize = style.fontSize * PICK_TEXT, lineHeight = style.lineHeight * PICK_TEXT) }
             val leaves = remember(folder.contents) { folder.contents.associateBy { it.id } }
             val cellWidth = with(density) { (row.cellWidth).toDp() }
@@ -302,7 +312,7 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
                 val leaf = leaves[cell.id] ?: continue
                 key(cell.id) { SlideCell(slide, row, cell, leaf, state, spec, style, strong, cellWidth, i >= jp.miyavi.android.kobitolauncher.core.designsystem.FolderSlots.SHOWN) }
             }
-        }
+        } }
     }
 }
 
@@ -383,4 +393,4 @@ private val NAME_GAP = androidx.compose.ui.unit.Dp(6f)
 private const val DISABLED_ALPHA = 0.45f
 /** 何かを選んでいる間に、ほかのアイコンと名前が引く量。 */
 private const val HUSH_ICON = 0.18f
-private const val HUSH_NAME = 0.35f
+private const val HUSH_NAME = 0.2f

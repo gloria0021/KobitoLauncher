@@ -158,6 +158,18 @@ class FolderSlideScreenTest {
         assertNull("ホームへ移った", stored().dock.getOrNull(3))
     }
 
+    /** ライトで暗めの壁紙でも、広がった面は開いたフォルダと同じ透け方・同じ文字の明暗になる（白く濃い面にならない）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.lightglass"]) fun looksLikeTheOpenFolder() = home(glass = true) {
+        val at = cell(2, 4)
+        hold(at, 60 + 560); shot("g0_opening"); pass(900); shot("g1_slide")
+        slide(at, at + dp(-39f, -28f)); pass(500); shot("g2_pick")
+        lift(down, at + dp(-39f, -28f)); pass(1800)
+    }
+
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.lightopen"]) fun theOpenFolderOnGlass() = home(glass = true) {
+        touch(cell(2, 4), 40); pass(1500); shot("g3_open")
+    }
+
     /** 開いたフォルダの編集ボタンから、名前と大きさを変える。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.settings"]) fun editsFromTheOpenFolder() = home {
         val at = cell(0, 2)

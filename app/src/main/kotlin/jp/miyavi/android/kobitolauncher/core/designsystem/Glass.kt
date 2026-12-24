@@ -492,19 +492,24 @@ fun Modifier.cardGlass(backdrop: CardBackdrop, face: Color, moving: () -> Unit =
     }
 }
 
-/** 面いっぱい（画面と同じ大きさ）に、[backdrop] を敷く。絵が無いときは、下のホームを消して窓の後ろの壁紙を見せる。 */
-fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardBackdrop(backdrop: CardBackdrop, scrim: Color) {
-    val veil = scrim.copy(alpha = backdrop.dim)
+/** 面いっぱい（画面と同じ大きさ）に、[backdrop] を濃さ [alpha] で敷く。絵が無いときは、下のホームを消して窓の後ろの壁紙を見せる。 */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardBackdrop(backdrop: CardBackdrop, scrim: Color, alpha: Float = 1f) {
+    val veil = scrim.copy(alpha = backdrop.dim * alpha)
     val image = backdrop.image
-    if (image == null) { drawRect(veil, blendMode = androidx.compose.ui.graphics.BlendMode.Src); return }
+    if (image == null) {
+        // 途中の濃さでは、下のホームをその割合だけ消す
+        if (alpha >= 1f) drawRect(veil, blendMode = androidx.compose.ui.graphics.BlendMode.Src)
+        else { drawRect(scrim.copy(alpha = alpha), blendMode = androidx.compose.ui.graphics.BlendMode.DstOut); drawRect(veil) }
+        return
+    }
     val w = image.width * size.height / image.height
     val dx = if (w > size.width) -(w - size.width) * backdrop.fraction() else (size.width - w) / 2f
-    drawImage(image, dstOffset = androidx.compose.ui.unit.IntOffset(dx.toInt(), 0), dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(w).toInt(), kotlin.math.ceil(size.height).toInt()))
+    drawImage(image, dstOffset = androidx.compose.ui.unit.IntOffset(dx.toInt(), 0), dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(w).toInt(), kotlin.math.ceil(size.height).toInt()), alpha = alpha)
     if (backdrop.dim > 0f) drawRect(veil)
 }
 
 /**
- * 形が毎フレーム変わる面（フォルダの列）。[outline] の形で、透過効果ならぼけた壁紙を貼って [face] の色味を重ね、縁を細く光らせる。
+ * 形が毎フレーム変わる面（フォルダの列）。[outline] の形で、透過効果ならぼけた壁紙を貼って [face] の色味を重ね、縁の光と下の陰りを付ける（[glassBevel] と同じ）。
  * 面ごとの屈折・ぼかしは形が変わるたびに作り直しになるので使わない。[backdrop] が無ければ [face] のベタ塗り。画面いっぱいの層で描く。
  */
 fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFreeSurface(
@@ -512,12 +517,18 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFreeSurface(
 ) {
     if (alpha <= 0f) return
     if (backdrop == null) { drawPath(outline, face, alpha = alpha); return }
-    clipPath(outline) {
-        // 薄いうちは、下のフォルダの板を消さない（絵が無いときの壁紙は、窓を抜いて見せるため、薄くは敷けない）
-        if (alpha >= 1f) drawCardBackdrop(backdrop, scrim)
-        drawRect(face, alpha = alpha)
-    }
     val box = outline.getBounds()
+    val shade = Brush.verticalGradient(
+        GLASS_SHADE_START to Color.Transparent,
+        1f to scrim.copy(alpha = if (dark) GLASS_SHADE_ALPHA_DARK else GLASS_SHADE_ALPHA_LIGHT),
+        startY = box.top, endY = box.bottom,
+    )
+    clipPath(outline) {
+        // 面が薄いので、壁紙も一緒に濃くしていく（後から急に敷くと、下のホームの物がぱっと消える）
+        drawCardBackdrop(backdrop, scrim, alpha.coerceAtMost(1f))
+        drawRect(face, alpha = alpha)
+        drawRect(shade, alpha = alpha)
+    }
     val rim = Brush.verticalGradient(
         0f to Color.White.copy(alpha = if (dark) GLASS_RIM_ALPHA_DARK else GLASS_RIM_ALPHA_LIGHT),
         GLASS_RIM_FADE to Color.White.copy(alpha = 0f),
