@@ -51,6 +51,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 - 通知へのアクセス：アプリのアイコンに通知の件数（通知ドット）を出すため。読み取るのはアプリごとの件数だけで、通知の本文・タイトル・送り主は読み取らず、保存も送信もしません。
 - ユーザー補助：設定でオンにしたジェスチャーのため。「ホームを下へスワイプで通知を開く」「何も無い所をダブルタップで画面をロックする」の 2 つの操作をシステムに頼むことだけに使います。画面の内容や入力した文字は読み取りません。
 - 通知：アプリを「バブル」（小窓）で開くための通知を出すため。
+- カレンダー：ホームの隣のカレンダーに、端末に入っている予定を表示するため。読み取りだけを行い、予定の作成・変更・削除はしません。予定は表示するときに端末から読み、本アプリの中に保存せず、端末の外へ送りません。
 - 壁紙の設定：本アプリで選んだ壁紙を端末の壁紙にも設定するため。
 - アプリの削除の依頼：利用者がアプリ一覧から「アンインストール」を選んだときに、端末の削除の画面を開くため。
 - ほかのアプリの一覧：ホーム画面とアプリ一覧に、端末のアプリを表示するため。
@@ -118,6 +119,7 @@ Each is used only after you allow it in settings.
 - Notification access: to show notification counts (notification dots) on app icons. The app reads only the number of notifications for each app. It does not read, store, or send the content, title, or sender of notifications.
 - Accessibility: only for the gestures you turn on in settings. It is used only to ask the system to perform two actions: "swipe down on the home screen to open notifications" and "double-tap an empty space to lock the screen". It does not read the screen's content or what you type.
 - Notifications: to post the notification used to open an app in a bubble.
+- Calendar: to show the events on your device in the calendar next to the home screen. The app only reads them and never creates, changes, or deletes events. Events are read when they are shown; the app does not store them or send them off your device.
 - Set wallpaper: to set the wallpaper you chose in the app as the device wallpaper.
 - Request to delete apps: to open the system uninstall screen when you choose "Uninstall" in the app list.
 - List of other apps: to show your device's apps on the home screen and in the app list.

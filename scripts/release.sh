@@ -74,7 +74,7 @@ cp app/build/outputs/mapping/release/mapping.txt "$OUT/mapping-$VERSION.txt"
 # 権限が、決めたものだけであることを確かめる（憲章 IV。INTERNET はフィードのため。知らない権限が依存関係から混ざったら止める）
 # （grep -q は途中で読むのをやめ、pipefail で見落とすので、出力を受け取ってから数える）
 PERMS=$("$(dirname "$APKSIGNER")/aapt2" dump permissions "$APK")
-ALLOWED='SET_WALLPAPER|POST_NOTIFICATIONS|REQUEST_DELETE_PACKAGES|INTERNET|ACCESS_NETWORK_STATE'
+ALLOWED='SET_WALLPAPER|POST_NOTIFICATIONS|REQUEST_DELETE_PACKAGES|INTERNET|ACCESS_NETWORK_STATE|READ_CALENDAR'
 EXTRA=$(grep "uses-permission" <<<"$PERMS" | grep -vE "android\.permission\.($ALLOWED)'|com\.google\.android\.apps\.aicore\.service\.BIND_SERVICE'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)
 [ -z "$EXTRA" ] || fail "APK に決めていない権限が入っています: $EXTRA"
 # 接続を作る所は 1 つだけ（core/feed/FeedNet.kt）
