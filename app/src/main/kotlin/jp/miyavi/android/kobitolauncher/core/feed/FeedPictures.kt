@@ -16,8 +16,11 @@ import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/** 記事の画像。画面に要る大きさへ縮めて手元に持ち（FR-018）、載せる値打ちの無いものを見分ける（FR-019）。 */
-class FeedPictures(private val dir: File) {
+/**
+ * 記事の画像。画面に要る大きさへ縮めて手元に持ち（FR-018）、載せる値打ちの無いものを見分ける（FR-019）。
+ * ふだんは [dir]（端末が片付けてよいキャッシュの場所）に、保存した記事の画像だけ [savedDir]（勝手に消えない場所）に置く（[arrange]。FR-018b）。
+ */
+class FeedPictures(private val dir: File, private val savedDir: File) {
     /** 縮めた絵と、その特徴。 */
     class Look(val key: String, val solid: Boolean, val edge: IntArray, val inner: IntArray)
 
@@ -30,12 +33,18 @@ class FeedPictures(private val dir: File) {
 
     fun has(key: String) = file(key).exists()
 
+    /** 手元にある絵の名前の全部。 */
+    @Synchronized
+    fun names(): Set<String> = listOf(dir, savedDir).flatMapTo(HashSet()) { it.list()?.asList().orEmpty() }
+
     fun peek(key: String): Photo? = memory.get(key)
 
     /** 手元の絵を読む。無ければ（端末が片付けた）null。 */
     suspend fun load(key: String): Photo? = memory.get(key) ?: withContext(Dispatchers.IO) {
         // もう縮めてあるので、そのまま読む
-        runCatching { BitmapFactory.decodeFile(file(key).path)?.let(::photo) }.getOrNull()?.also { memory.put(key, it) }
+        // 読む間に置き場所が移ることがあるので、無ければもう 1 回だけ探す
+        fun read() = runCatching { BitmapFactory.decodeFile(file(key).path)?.let(::photo) }.getOrNull()
+        (read() ?: read())?.also { memory.put(key, it) }
     }
 
     /** 受け取った画像を縮めて手元に置く。絵として読めない・小さすぎるものは null。 */
@@ -48,9 +57,7 @@ class FeedPictures(private val dir: File) {
         if (bitmap.width < MIN_SIDE || bitmap.height < MIN_SIDE) return null
         val key = name(url)
         dir.mkdirs()
-        val temp = File.createTempFile("incoming", null, dir)
-        temp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, QUALITY, it) }
-        temp.renameTo(file(key))
+        if (!put(key, bitmap, Bitmap.CompressFormat.WEBP_LOSSY, QUALITY)) return null
         look(key, bitmap)
     }.getOrNull()
 
@@ -87,23 +94,48 @@ class FeedPictures(private val dir: File) {
         canvas.drawBitmap(source, null, android.graphics.RectF(inset, inset, ICON_SIDE - inset, ICON_SIDE - inset), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG))
         val key = name(url) + ICON_MARK
         dir.mkdirs()
-        val temp = File.createTempFile("incoming", null, dir)
-        temp.outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        temp.renameTo(file(key))
+        if (!put(key, out, Bitmap.CompressFormat.PNG, 100)) return null
         key
     }.getOrNull()
 
-    /** [keep] に無いファイルを消す。 */
-    fun prune(used: Set<String>) {
-        dir.listFiles()?.forEach { if (it.name !in used) it.delete() }
+    /** 書ききれなかった絵（空きが無いなど）は残さない。 */
+    private fun put(key: String, bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int): Boolean {
+        val temp = File.createTempFile("incoming", null, dir)
+        val done = runCatching { temp.outputStream().use { bitmap.compress(format, quality, it) } && temp.renameTo(File(dir, key)) }.getOrDefault(false)
+        if (!done) temp.delete()
+        return done
+    }
+
+    /**
+     * 置き場所をそろえる。[saved]（保存した記事の画像）は勝手に消えない場所へ、保存を外したものはキャッシュの場所へ戻す。
+     * どの記事も使っていない（[used] に無い）ものは消す。届いたばかりのもの（[now] から [JUST_ARRIVED_MS] 以内）は、
+     * まだ記事に結び付いていないだけかもしれないので残し、次に見る。
+     */
+    @Synchronized
+    fun arrange(used: Set<String>, saved: Set<String>, now: Long) {
+        savedDir.listFiles()?.forEach { if (it.name !in saved) move(it, dir) }
+        dir.listFiles()?.forEach {
+            if (it.name in saved) move(it, savedDir)
+            else if (it.name !in used && now - it.lastModified() > JUST_ARRIVED_MS) it.delete()
+        }
+    }
+
+    /** 2 つの場所は、端末によっては名前の付け替えで移せない（容量の数え方が違う）。そのときは写してから消す。 */
+    private fun move(from: File, to: File) {
+        to.mkdirs()
+        val target = File(to, from.name)
+        if (from.renameTo(target)) return
+        val temp = File(to, from.name + ".moving")
+        if (runCatching { from.copyTo(temp, overwrite = true).renameTo(target) }.getOrDefault(false)) from.delete() else temp.delete()
     }
 
     fun trimMemory() = memory.evictAll()
 
-    private fun file(key: String) = File(dir, key)
+    private fun file(key: String) = File(savedDir, key).takeIf { it.exists() } ?: File(dir, key)
 
     companion object {
         private const val MEMORY_KB = 24 * 1024
+        private const val JUST_ARRIVED_MS = 10 * 60_000L
         private const val MAX_WIDTH = 1080f
         private const val MAX_HEIGHT = 1440f
         /** これより小さい絵は、印や追跡用とみなす。 */
@@ -130,6 +162,8 @@ class FeedPictures(private val dir: File) {
         /** 縁の色がほとんど 1 色（白い背景の図など）なら、型の判定に使わない。 */
         private const val PLAIN_EDGE = 6.0
         const val EDGES_KEPT = 6
+        /** 同じ型かを見分けるのに要る枚数。 */
+        const val JUDGED_BY = 3
 
         fun name(url: String): String = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 
@@ -171,7 +205,7 @@ class FeedPictures(private val dir: File) {
         fun isTemplate(looks: List<Look>, known: List<String>): Boolean {
             val past = known.mapNotNull(::unpack)
             val all = looks.map { it.edge to it.inner } + past
-            if (all.size < 3) return false
+            if (all.size < JUDGED_BY) return false
             val hits = all.count { (edge, inner) ->
                 spread(edge) >= PLAIN_EDGE && all.count { (e, i) -> e !== edge && distance(edge, e) < SAME_EDGE && distance(inner, i) > SAME_INNER } >= 2
             }

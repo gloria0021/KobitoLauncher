@@ -35,8 +35,6 @@
             <data android:scheme="https" />
         </intent>
         <package android:name="com.google.android.googlequicksearchbox" />
-        <!-- 左端のフィード（設定でオンにしたときだけつなぐ。記事の取得と表示は Neo Feed が行う） -->
-        <package android:name="com.saulhdev.neofeed" />
         <!-- フォント（Google Play 開発者サービスのフォントの提供元に頼む。ランチャー自身は通信しない） -->
         <provider android:authorities="com.google.android.gms.fonts" />
         <!-- アイコンパック（ADW・Nova・Apex・GO の決まり。IconPackRepository.THEME_ACTIONS と合わせる） -->
@@ -98,6 +96,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- 端末の中の AI（ML Kit。フィードの翻訳）: 起動のときに勝手に始めず、使うときに NanoModel が始める -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+        <!-- ML Kit の利用の統計を Google へ送る部品を外す（ランチャーの通信は、許可したフィードだけ。憲章 IV） -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
 
         <!-- 他のアプリの「ホーム画面に追加」（FR-048） -->
         <activity

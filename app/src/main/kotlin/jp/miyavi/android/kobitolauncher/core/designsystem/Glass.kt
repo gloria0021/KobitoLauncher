@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
@@ -199,6 +200,8 @@ data class SurfaceSpec(
     val strength: Int,
     val opacity: Float,
     val source: GlassSource = GlassSource.All,
+    /** 面の色味。指定が無ければ、どの面も同じ [glassTint]（フォルダだけ違う色を使う）。 */
+    val tint: Color = Color.Unspecified,
 )
 
 /** ドック・アプリ一覧の個別の設定から（FR-039）。 */
@@ -255,9 +258,9 @@ fun commonSpec(opacity: SurfaceOpacity, source: GlassSource = GlassSource.All, f
 @Composable
 fun SurfaceSpec.effectiveColor(): Color {
     val env = LocalGlass.current
-    val tint = glassTint()
+    val face = tint.takeOrElse { glassTint() }
     // glassSurface が実際に塗る色と同じ分け方にする（判定と描画がずれると明暗を誤る。コードレビュー 2026-12-19）
-    if (env.plain && kind != SurfaceKind.None) return plainSurfaceColor()
+    if (env.plain && kind != SurfaceKind.None) return tint.takeOrElse { plainSurfaceColor() }
     val a = when {
         kind == SurfaceKind.None -> 0f
         !env.real || env.hazeState == null || strength <= 0 -> FALLBACK_OPACITY
@@ -265,7 +268,7 @@ fun SurfaceSpec.effectiveColor(): Color {
         env.wallpaper -> opacity
         else -> 1f - (1f - WALLPAPER_VEIL) * (1f - opacity)
     }
-    return tint.copy(alpha = a.coerceIn(0f, 1f))
+    return face.copy(alpha = a.coerceIn(0f, 1f))
 }
 
 /** 色味（どの面も 1 種類）。 */
@@ -312,12 +315,12 @@ fun Modifier.glassSurface(
     liftAlpha: () -> Float = { 1f },
 ): Modifier = composed {
     val env = LocalGlass.current
-    val tint = glassTint()
+    val tint = spec.tint.takeOrElse { glassTint() }
     val colors = MaterialTheme.colorScheme
     val surface = colors.surface
     val state = env.hazeState
     if (spec.kind == SurfaceKind.None) return@composed this
-    if (env.plain) return@composed this.clip(shape).background(plainSurfaceColor(), shape)
+    if (env.plain) return@composed this.clip(shape).background(spec.tint.takeOrElse { plainSurfaceColor() }, shape)
     // 壁紙に沈まないよう、下に柔らかい影を落とし、上の縁を光らせ下へ少し陰らせる（上から光が当たった厚みのある板。
     // マスター指摘 2026-12-19）。影・グラデーションはガラスの面でだけ許す（AGENTS.md 2.7）
     val dark = surface.luminance() < 0.5f
@@ -487,6 +490,17 @@ fun Modifier.cardGlass(backdrop: CardBackdrop, face: Color, moving: () -> Unit =
         if (backdrop.dim > 0f) drawRect(veil)
         drawRect(face)
     }
+}
+
+/** 面いっぱい（画面と同じ大きさ）に、[backdrop] を敷く。絵が無いときは、下のホームを消して窓の後ろの壁紙を見せる。 */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardBackdrop(backdrop: CardBackdrop, scrim: Color) {
+    val veil = scrim.copy(alpha = backdrop.dim)
+    val image = backdrop.image
+    if (image == null) { drawRect(veil, blendMode = androidx.compose.ui.graphics.BlendMode.Src); return }
+    val w = image.width * size.height / image.height
+    val dx = if (w > size.width) -(w - size.width) * backdrop.fraction() else (size.width - w) / 2f
+    drawImage(image, dstOffset = androidx.compose.ui.unit.IntOffset(dx.toInt(), 0), dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(w).toInt(), kotlin.math.ceil(size.height).toInt()))
+    if (backdrop.dim > 0f) drawRect(veil)
 }
 
 /** 面の影（下へずらした柔らかい影）・上の縁の光・下の陰り。 */

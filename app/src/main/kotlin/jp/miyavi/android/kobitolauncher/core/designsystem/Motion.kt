@@ -88,9 +88,29 @@ const val FEED_SINK_DIM = 0.42f
 val FEED_SINK_RISE = 18.dp
 /** 沈みきるまでの長さの下限（背の低い行でも、同じ深さに見えるように）。 */
 val FEED_SINK_MIN = 120.dp
-/** 引き出すときに、下のカードほど遅れる量（1 段・最大の段の数）。 */
-val FEED_LAG = 26.dp
-const val FEED_LAG_STEPS = 8f
+/**
+ * フィードとホームが段ごとに入れ替わる波（案 H。マスター選択 2026-12-24。FeedWave.kt）。
+ * 指の高さから [FEED_WAVE_NEAR] までは指にぴったり付き、そこから [FEED_WAVE_REACH] まで離れるほど遅れて（最大で面の幅の [FEED_WAVE_DELAY]）、
+ * 柔らかいばねで追いかける。距離は画面の高さに対する割合。[FEED_WAVE_LENS] は、つかみ直した高さへ寄る速さ。
+ */
+const val FEED_WAVE_NEAR = 0.14f
+const val FEED_WAVE_REACH = 0.6f
+const val FEED_WAVE_DELAY = 0.2f
+const val FEED_WAVE_STIFF_NEAR = 1100f
+const val FEED_WAVE_STIFF_FAR = 240f
+const val FEED_WAVE_DAMPING = 0.74f
+const val FEED_WAVE_LENS = 14f
+/** 決まる所を越えたときに、花びらと縁が弾むばねと、はじく強さ（1 秒あたり）。 */
+const val FEED_WOBBLE_STIFFNESS = 420f
+const val FEED_WOBBLE_DAMPING = 0.32f
+const val FEED_WOBBLE_KICK = 6f
+/**
+ * 訳の演出（TranslatingText.kt）。訳が一文字ずつ出る速さ（1 秒あたりの文字。長い文でも [FEED_TYPING_LONGEST] 秒で出きるように速める）と、
+ * 帯の上を光が流れる速さ（1 秒あたりの回数）。文字を打つ・光が流れるのは一定の速さで見せるもので、ばねの「動き」ではない。
+ */
+const val FEED_TYPING_PER_SECOND = 30f
+const val FEED_TYPING_LONGEST = 1.8f
+const val FEED_SHIMMER_PER_SECOND = 0.87f
 /** 引いて更新が決まる量・触感の 1 段・これ以上は引けない量。 */
 val FEED_PULL_THRESHOLD = 84.dp
 val FEED_PULL_STEP = 28.dp

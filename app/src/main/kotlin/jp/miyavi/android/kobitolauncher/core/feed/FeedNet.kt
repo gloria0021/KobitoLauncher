@@ -1,7 +1,12 @@
 package jp.miyavi.android.kobitolauncher.core.feed
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -39,8 +44,7 @@ class FeedNet(
             ensureActive()
             if (!allowed()) throw FeedNotAllowed()
             val c = open(URL(at))
-            live += c
-            try {
+            cutWhenCancelled(c) {
                 // 作っている間に取り消されたかもしれない
                 if (!allowed()) throw FeedNotAllowed()
                 c.instanceFollowRedirects = false
@@ -55,18 +59,32 @@ class FeedNet(
                 if (code in 300..399 && code != HttpURLConnection.HTTP_NOT_MODIFIED) {
                     // 行き先を 1 つずつ確かめる（暗号化されていない所へは行かない）
                     at = c.getHeaderField("Location")?.let { l -> FeedText.resolve(at, l) } ?: throw IOException("bad redirect")
-                    return@repeat
+                    return@cutWhenCancelled null
                 }
                 if (code != HttpURLConnection.HTTP_NOT_MODIFIED && code !in 200..299) throw IOException("http $code")
                 val charset = c.contentType?.substringAfter("charset=", "")?.trim('"', ' ', ';')?.takeIf { it.isNotEmpty() }
                 val body = if (code == HttpURLConnection.HTTP_NOT_MODIFIED) InputStream.nullInputStream() else Capped(unpacked(c.inputStream), maxBytes)
-                return@withContext read(FeedResponse(at, code, charset, c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"), body))
-            } finally {
-                live -= c
-                runCatching { c.disconnect() }
-            }
+                Answer(read(FeedResponse(at, code, charset, c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"), body)))
+            }?.let { return@withContext it.value }
         }
         throw IOException("too many redirects")
+    }
+
+    private class Answer<T>(val value: T)
+
+    /** 読むのを待っている間に頼んだ側がやめたら（フィードを閉じた・時間切れ）、つながりごと切る。読む所は止まって待つので、切らないと続いてしまう。 */
+    private suspend fun <T> cutWhenCancelled(c: HttpURLConnection, talk: () -> T): T = try {
+        live += c
+        coroutineScope {
+            val watch = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { runCatching { c.disconnect() } } }
+            try { talk() } finally { watch.cancel() }
+        }
+    } catch (e: IOException) {
+        // 切ったための失敗は、「取れなかった」にしない
+        currentCoroutineContext().ensureActive()
+        throw e
+    } finally {
+        live -= c
     }
 
     /** 圧縮したのに、そう知らせてこないサイトがある（Google DeepMind。2026-12-23）。中身の頭を見て解く。大きさは解いた後で数える。 */

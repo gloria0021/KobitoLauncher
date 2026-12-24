@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -19,36 +20,33 @@ import androidx.compose.ui.unit.dp
  * 後ろの板（左上にタブ）と、少し下げて重ねた前の板（中身）の 2 枚。小（1×1）は案 A、大（2×2）はタブに名前と件数。
  */
 data class FolderColors(
-    /** 後ろの板とタブ（テーマの色をうっすら混ぜる）。 */
+    /** 後ろの板（肩）と「+n」の面。前の板より一段濃い。 */
     val back: Color,
-    /** 前の板。 */
+    /** 前の板。指定が無ければ、ほかの面と同じ色味。 */
     val flap: Color,
-    /** 前の板の上の縁の光。 */
-    val rim: Color,
-    /** タブの文字。 */
+    /** 後ろの板の色の上の文字。 */
     val onBack: Color,
 )
 
+/**
+ * 透過効果がオフなら Pixel Launcher のフォルダと同じ役の色（マスター指定 2026-12-24）: ライトはテーマの補助色の一段暗い色（tone 80。
+ * 実機の画像の #E7BDB1 と明るさが同じ）、ダークは暗い面の色。オンのときは、ほかの面と同じガラスのまま変えない。
+ */
 @Composable
 fun folderColors(): FolderColors {
     val c = MaterialTheme.colorScheme
     val dark = c.surface.luminance() < 0.5f
-    return if (dark) {
-        FolderColors(
-            back = c.primary.copy(alpha = FOLDER_BACK_ALPHA_DARK),
-            flap = glassTint().copy(alpha = FOLDER_FLAP_ALPHA_DARK),
-            rim = c.onSurface.copy(alpha = FOLDER_RIM_ALPHA_DARK),
-            onBack = c.onSurface,
-        )
-    } else {
-        FolderColors(
-            back = c.primaryContainer.copy(alpha = FOLDER_BACK_ALPHA_LIGHT),
-            flap = c.surfaceContainerLowest.copy(alpha = FOLDER_FLAP_ALPHA_LIGHT),
-            rim = c.surfaceContainerLowest.copy(alpha = FOLDER_RIM_ALPHA_LIGHT),
-            onBack = c.onPrimaryContainer,
-        )
+    return when {
+        LocalGlass.current.plain && dark -> FolderColors(back = c.surfaceContainerHighest, flap = c.surfaceContainer, onBack = c.onSurface)
+        LocalGlass.current.plain -> FolderColors(back = lerp(c.secondaryFixedDim, c.onSecondaryFixedVariant, FOLDER_BACK_SHADE), flap = c.secondaryFixedDim, onBack = c.onSecondaryFixed)
+        dark -> FolderColors(back = c.primary.copy(alpha = FOLDER_BACK_ALPHA_DARK), flap = Color.Unspecified, onBack = c.onSurface)
+        else -> FolderColors(back = c.primaryContainer.copy(alpha = FOLDER_BACK_ALPHA_LIGHT), flap = Color.Unspecified, onBack = c.onPrimaryContainer)
     }
 }
+
+/** 前の板の面。 */
+@Composable
+fun folderSpec(): SurfaceSpec = commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly).copy(tint = folderColors().flap)
 
 /**
  * 後ろの板の形（案 B「肩の段差」。マスター選択 2026-12-18）。取っ手は作らず、上の辺の左側（幅 [shoulderWidth]）だけを
@@ -90,13 +88,11 @@ class FolderBackShape(
     }
 }
 
-/** 後ろの板・前の板の不透明度（テーマの役割の色に掛ける）。 */
+/** 後ろの板を、前の板よりどれだけ濃くするか。 */
+private const val FOLDER_BACK_SHADE = 0.28f
+/** 透過効果がオンのときの、後ろの板の不透明度（テーマの役割の色に掛ける）。 */
 private const val FOLDER_BACK_ALPHA_DARK = 0.30f
-private const val FOLDER_FLAP_ALPHA_DARK = 0.55f
-private const val FOLDER_RIM_ALPHA_DARK = 0.14f
 private const val FOLDER_BACK_ALPHA_LIGHT = 0.62f
-private const val FOLDER_FLAP_ALPHA_LIGHT = 0.62f
-private const val FOLDER_RIM_ALPHA_LIGHT = 0.7f
 
 /** 大のフォルダの寸法（案 B）。 */
 object FolderDimens {

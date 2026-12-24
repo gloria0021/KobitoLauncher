@@ -188,13 +188,20 @@ enum class ColorTheme { Dynamic, Standard, Custom }
 @Serializable
 enum class DarkMode { Auto, Light, Dark }
 
-/** フィードの出どころ（マスター指定 2026-12-23）。オリジナルはランチャーが自分で作るフィード（specs/002-original-feed）。 */
+/**
+ * フィードの出どころ。オリジナル（ランチャーが自分で作る。specs/002-original-feed）に固定で、設定では選べない（マスター指定 2026-12-24）。
+ * Neo Feed につなぐコードは残してある（[LauncherSettings.neoFeedOffered]）。
+ */
 @Serializable
 enum class FeedSource { Original, NeoFeed }
 
 /** フィードの表示方法。マガジンは大小の緩急、リストは小さな行だけ（マスター選択 2026-12-23）。 */
 @Serializable
 enum class FeedLayout { Magazine, List }
+
+/** フィード演出: ホームからフィードへの出方（マスター選択 2026-12-24）。標準（段ごとに入れ替わる）・クッキー（形が開く）・流体（弾む縁で押し出す）。 */
+@Serializable
+enum class FeedEntrance { Rows, Bloom, Edge }
 
 /** 登録したサイト。[url] はフィードの場所（これで見分ける）、[home] はサイトの場所。 */
 @Serializable
@@ -236,7 +243,8 @@ data class LauncherSettings(
     /** アイコンの見た目。null は古い保存（[themedIcons] から決める）。 */
     val iconStyle: IconStyle? = null,
     /**
-     * アプリ一覧のアイコンは通常の見た目のままにする（ホームだけミニマルなどにしたい人のため。既定はホームと同じ。マスター指定 2026-12-23）。
+     * アイコンの適用範囲が「ホームのみ」か。アプリ一覧は、形も見た目も通常のままにする（既定は「全て」。マスター指定 2026-12-24。
+     * 前は見た目だけの「アプリ一覧のアイコン」だったので、保存の名前はそのまま）。
      */
     val drawerPlainIcons: Boolean = false,
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
@@ -292,13 +300,18 @@ data class LauncherSettings(
     /** 登録したサイト（並びの順。バックアップに入る。通信の許可は端末ごとなので入れない。LauncherStore の feedConsent）。 */
     val feedSites: List<FeedSite> = emptyList(),
     val feedLayout: FeedLayout = FeedLayout.Magazine,
+    val feedEntrance: FeedEntrance = FeedEntrance.Rows,
     /** フィードに画像が無い記事を、記事のページの共有用の画像と説明で補う（マスター指定 2026-12-23）。 */
     val feedFillImages: Boolean = true,
     val feedMutedWords: List<String> = emptyList(),
+    /** 端末の言語でない記事を、端末の中の AI で訳す（対応機種だけ。既定オフ。マスター指定 2026-12-24）。 */
+    val feedTranslate: Boolean = false,
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {
     companion object {
+        /** Neo Feed を使えるようにするか。オフの間は、前に選んでいた人もオリジナルに読み替える。試験だけがオンにする。 */
+        @kotlin.jvm.Volatile var neoFeedOffered = false
         /**
          * 新しく入れたときの設定（透過効果オフ。オンにして初めて使う。ドックの背景もオフ。マスター指定 2026-12-21）。
          * 前の版から上げた人は、保存に無い項目をクラスの既定（どちらもオン）で読むので見た目が変わらない。
@@ -339,10 +352,12 @@ data class LauncherSettings(
     /** 今のアイコンの見た目（古い保存は「ミニマルアイコン」のスイッチから）。 */
     val effectiveIconStyle: IconStyle get() = iconStyle ?: if (themedIcons) IconStyle.Minimal else IconStyle.Normal
 
-    /** アプリ一覧のアイコンの見た目。 */
+    /** アプリ一覧のアイコンの形と見た目。 */
+    val drawerIconShape: IconShape get() = if (drawerPlainIcons) IconShape.Normal else iconShape
     val drawerIconStyle: IconStyle get() = if (drawerPlainIcons) IconStyle.Normal else effectiveIconStyle
 
     fun sanitized(): LauncherSettings = copy(
+        feedSource = if (neoFeedOffered) feedSource else FeedSource.Original,
         // 内蔵していた LINE Seed JP は外した（マスター指定 2026-12-19）。選んでいたら端末のフォントに戻す
         fontFamily = fontFamily?.takeUnless { it == REMOVED_BUILTIN_FONT },
         glassStrength = glassStrength.coerceIn(STRENGTH),

@@ -528,7 +528,7 @@ private fun DrawerTile(
         style = style,
         showLabel = true,
         labelColor = drawerInk(),
-        shape = state.settings.iconShape,
+        shape = state.settings.drawerIconShape,
         badge = state.badgeFor(entry.component.packageName),
         badgeStyle = state.settings.badgeStyle,
         pressed = pressed,

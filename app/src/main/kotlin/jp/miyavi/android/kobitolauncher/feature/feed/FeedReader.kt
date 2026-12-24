@@ -76,11 +76,16 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved
 import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
 import jp.miyavi.android.kobitolauncher.core.feed.FeedOrder
+import jp.miyavi.android.kobitolauncher.core.feed.FeedTranslator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 開いている記事と、広がり始めたカードの場所（フィードの面の座標）。 */
-internal class OpenArticle(val article: FeedArticle, val kind: FeedOrder.Kind, val picture: String?, val from: Rect) {
+internal class OpenArticle(article: FeedArticle, val kind: FeedOrder.Kind, picture: String?, waiting: Boolean, val from: Rect) {
+    /** 開いてから届いた画像と説明も、ここに入る。 */
+    var article by mutableStateOf(article)
+    var picture by mutableStateOf(picture)
+    var waiting by mutableStateOf(waiting)
     var closing by mutableStateOf(false)
 }
 
@@ -91,13 +96,17 @@ internal class OpenArticle(val article: FeedArticle, val kind: FeedOrder.Kind, v
 @Composable
 internal fun FeedReader(
     open: OpenArticle,
+    /** 見せる文（訳か、元の文）。 */
+    article: FeedArticle,
+    /** 訳を見せているか。訳が無ければ null（切り替えを出さない）。 */
+    translated: Boolean?,
+    onTranslated: (Boolean) -> Unit,
     saved: Boolean,
     onSite: (Rect) -> Unit,
     onShare: () -> Unit,
     onSave: () -> Unit,
     onClosed: () -> Unit,
 ) {
-    val article = open.article
     val scope = rememberCoroutineScope()
     val haptics = LocalLauncherHaptics.current
     val removed = rememberAnimationsRemoved()
@@ -214,13 +223,27 @@ internal fun FeedReader(
                 .graphicsLayer { alpha = ((t.value - 0.05f) / 0.28f).coerceIn(0f, 1f); translationY = -lift.value * 0.45f }
                 .verticalScroll(scroll, overscrollEffect = null),
         ) {
-            if (open.picture != null) FeedImage(open.picture, Modifier.fillMaxWidth().aspectRatio(FEED_HERO_RATIO))
+            if (open.picture != null || open.waiting) FeedImage(open.picture, Modifier.fillMaxWidth().aspectRatio(FEED_HERO_RATIO))
             else Spacer(Modifier.statusBarsPadding().height(Spacing.xxl))
             Column(Modifier.padding(horizontal = Spacing.xl, vertical = Spacing.xl)) {
-                Text(article.title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = colors.onSurface, modifier = Modifier.semantics { heading() })
+                // 原文に戻しているときは、帯を重ねない
+                val working = LocalFeedWorking.current.takeIf { translated != false }.orEmpty()
+                val untouched = remember(open.article.summary) { open.article.summary.split('\n').toSet() }
+                TranslatingText(article.title, article.id in working, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), colors.onSurface, Modifier.semantics { heading() })
                 FeedMeta(article, colors.onSurface, Modifier.padding(top = Spacing.l))
+                // 機械の訳だと分かるようにし、いつでも元の文に戻せる
+                val motion = MaterialTheme.motionScheme
+                androidx.compose.animation.AnimatedVisibility(
+                    translated != null, enter = androidx.compose.animation.expandVertically(motion.defaultSpatialSpec()) + androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
+                    exit = androidx.compose.animation.shrinkVertically(motion.fastSpatialSpec()) + androidx.compose.animation.fadeOut(motion.fastEffectsSpec()), label = "feedTranslated",
+                ) { Row(Modifier.padding(top = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(if (translated != false) R.string.feed_translated else R.string.feed_original), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    androidx.compose.material3.TextButton(onClick = { haptics.toggle(translated == false); onTranslated(translated == false) }) {
+                        Text(stringResource(if (translated != false) R.string.feed_show_original else R.string.feed_show_translation))
+                    }
+                } }
                 article.summary.split('\n').filter { it.isNotBlank() }.forEach {
-                    Text(it, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.bodyLarge.fontSize * 1.8f), color = colors.onSurface, modifier = Modifier.padding(top = Spacing.l))
+                    TranslatingText(it, FeedTranslator.bodyKey(article.id) in working && it in untouched, MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.bodyLarge.fontSize * 1.8f), colors.onSurface, Modifier.padding(top = Spacing.l))
                 }
                 Text(
                     stringResource(if (article.summary.isBlank()) R.string.feed_only_title else R.string.feed_ends_here) + "\n" + stringResource(R.string.feed_pull_up),
@@ -236,7 +259,7 @@ internal fun FeedReader(
             transformOrigin = TransformOrigin(0f, 0f)
             scaleX = k; scaleY = k
         }.feedFace(open.kind) { t.value; drop.value }) {
-            Box(Modifier.width(with(density) { open.from.width.toDp() })) { FeedCardFace(article, open.kind, open.picture) }
+            Box(Modifier.width(with(density) { open.from.width.toDp() })) { FeedCardFace(article, open.kind, open.picture, open.waiting) }
         }
         Row(
             Modifier

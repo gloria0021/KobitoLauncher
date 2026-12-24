@@ -75,7 +75,7 @@ cp app/build/outputs/mapping/release/mapping.txt "$OUT/mapping-$VERSION.txt"
 # （grep -q は途中で読むのをやめ、pipefail で見落とすので、出力を受け取ってから数える）
 PERMS=$("$(dirname "$APKSIGNER")/aapt2" dump permissions "$APK")
 ALLOWED='SET_WALLPAPER|POST_NOTIFICATIONS|REQUEST_DELETE_PACKAGES|INTERNET|ACCESS_NETWORK_STATE'
-EXTRA=$(grep "uses-permission" <<<"$PERMS" | grep -vE "android\.permission\.($ALLOWED)'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)
+EXTRA=$(grep "uses-permission" <<<"$PERMS" | grep -vE "android\.permission\.($ALLOWED)'|com\.google\.android\.apps\.aicore\.service\.BIND_SERVICE'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)
 [ -z "$EXTRA" ] || fail "APK に決めていない権限が入っています: $EXTRA"
 # 接続を作る所は 1 つだけ（core/feed/FeedNet.kt）
 OTHERS=$(grep -rlE 'openConnection|java\.net\.Socket|OkHttp|HttpClient' app/src/main/kotlin | grep -v 'core/feed/FeedNet.kt' || true)

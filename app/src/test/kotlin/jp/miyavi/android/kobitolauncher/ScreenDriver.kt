@@ -49,6 +49,11 @@ class ScreenDriver(activity: Activity) {
         n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == name } == true
     }
 
+    /** 読み上げの名前が [start] で始まるものがあるか。 */
+    fun reads(start: String): Boolean = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.any { n ->
+        n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith(start) } == true
+    }
+
     fun touch(at: Offset, holdMs: Long) {
         val down = SystemClock.uptimeMillis()
         send(down, MotionEvent.ACTION_DOWN, at); pass(holdMs); send(down, MotionEvent.ACTION_UP, at); pass(600)
@@ -72,10 +77,10 @@ class ScreenDriver(activity: Activity) {
         send(down, MotionEvent.ACTION_UP, to); pass(600)
     }
 
-    /** [from] から [to] へ動かし、指を置いたまま [held] をしてから離す。 */
-    fun drag(down: Long, from: Offset, to: Offset, steps: Int = 12, held: () -> Unit) {
+    /** [from] から [to] へ動かし、指を置いたまま [held] をしてから離す。[atOnce] なら置いてすぐ動かす（[flick] と同じ理由）。 */
+    fun drag(down: Long, from: Offset, to: Offset, steps: Int = 12, atOnce: Boolean = false, held: () -> Unit) {
         send(down, MotionEvent.ACTION_DOWN, from)
-        for (i in 1..steps) { pass(16); send(down, MotionEvent.ACTION_MOVE, from + (to - from) * (i / steps.toFloat())) }
+        for (i in 1..steps) { if (!atOnce || i > 1) pass(16); send(down, MotionEvent.ACTION_MOVE, from + (to - from) * (i / steps.toFloat())) }
         held()
         send(down, MotionEvent.ACTION_UP, to); pass(300)
     }
@@ -92,5 +97,16 @@ class ScreenDriver(activity: Activity) {
         val bmp = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         decor.draw(Canvas(bmp).apply { drawColor(0xFF4A5A6A.toInt()) })
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    companion object {
+        /**
+         * 動き続ける印（読み込みの印など）が出る画面の試験で、画面を作る前に呼ぶ。ふだんは、動きが止まるまで時計が勝手に進むので、
+         * 止まらない動きがあると終わらない。これを呼ぶと、[pass] で進めた分だけ、実機に近い間隔で描く。
+         */
+        fun paced() {
+            org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+            org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        }
     }
 }

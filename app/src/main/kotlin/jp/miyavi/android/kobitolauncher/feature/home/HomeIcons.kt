@@ -87,6 +87,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.IconPlate
 import jp.miyavi.android.kobitolauncher.core.designsystem.SmallFolderRatio
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.folderColors
+import jp.miyavi.android.kobitolauncher.core.designsystem.folderSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.iconPlate
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
@@ -316,7 +317,7 @@ fun FolderCover(
                     .height(flapH)
                     .align(Alignment.BottomCenter)
                     // 前の板は壁紙を映すガラス（ほかの面と同じ透過効果。マスター指摘 2026-12-18）
-                    .glassSurface(commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly), flapShape),
+                    .glassSurface(folderSpec(), flapShape),
             )
         }
         shown.forEachIndexed { i, leaf ->
@@ -420,7 +421,7 @@ fun LargeFolder(
         // 後ろの板（左の肩だけ少し持ち上がる。案 B）と、少し下げて重ねた前の板。名前と件数は前の板の左上に小さく
         // 後ろの板は上の肩の部分だけ（前の板の下で薄れて消える。下や横から覗かない）
         Box(Modifier.matchParentSize().background(backStrip(colors.back, FolderDimens.flapTop, FolderDimens.flapTop * BACK_FADE_RATIO), back))
-        val flapSpec = commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly)
+        val flapSpec = folderSpec()
         val nameBand = rememberGlassBand()
         Column(
             Modifier

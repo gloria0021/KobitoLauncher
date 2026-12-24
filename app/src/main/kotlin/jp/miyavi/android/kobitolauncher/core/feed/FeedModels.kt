@@ -18,8 +18,10 @@ data class FeedArticle(
     val feedImage: String? = null,
     val saved: Boolean = false,
     val read: Boolean = false,
-    /** 画像の用意の結果。null はまだ調べていない（一覧には、用意ができてから出す）。 */
+    /** 画像の用意の結果。null はまだ調べていない（一覧では、画像の場所に光が流れる）。 */
     val picture: FeedPicture? = null,
+    /** [summary] は、記事のページの説明で補ったもの（決まり文句だと分かったら外す）。 */
+    val added: Boolean = false,
 )
 
 /**
@@ -38,6 +40,8 @@ data class FeedSiteStatus(
     val failures: Int = 0,
     /** 画像の縁の特徴（新しいもの順）。見出しを文字にしただけの画像を見分ける（[FeedPictures]）。 */
     val edges: List<String> = emptyList(),
+    /** このサイトのどの記事のページにも書いてある決まり文句（新しいもの順）。説明には使わない。 */
+    val stock: List<String> = emptyList(),
     /** このサイトの画像は、どれも同じ型（見出しの文字だけ）だった。 */
     val template: Boolean = false,
     /** サイトのアイコンの手元のファイルの名前（取れなければ null）と、最後に調べた時刻。 */

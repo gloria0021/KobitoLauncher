@@ -7,10 +7,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.asAndroidBitmap
 import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.iconPlate
-import jp.miyavi.android.kobitolauncher.core.feed.FeedProtocol
-import jp.miyavi.android.kobitolauncher.core.feed.NeoFeed
+import jp.miyavi.android.kobitolauncher.core.feed.FeedTranslator
+import jp.miyavi.android.kobitolauncher.core.model.FeedEntrance
 import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
-import jp.miyavi.android.kobitolauncher.core.model.FeedSource
 import androidx.compose.foundation.layout.imePadding
 import jp.miyavi.android.kobitolauncher.core.model.IconStyle
 import android.app.NotificationManager
@@ -236,15 +235,12 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
     var notifGranted by remember { mutableStateOf(false) }
     var gestureGranted by remember { mutableStateOf(false) }
     var defaultHome by remember { mutableStateOf(true) }
-    // Neo Feed を開くもの（入っていなければ null）
-    var neoFeed by remember { mutableStateOf<Intent?>(null) }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             notifGranted = context.getSystemService(NotificationManager::class.java)
                 .isNotificationListenerAccessGranted(ComponentName(context, BadgeListenerService::class.java))
             gestureGranted = LauncherGestureService.isEnabled
-            neoFeed = context.packageManager.getLaunchIntentForPackage(FeedProtocol.PACKAGE)
             defaultHome = context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
         }
     }
@@ -318,6 +314,14 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
     val feedList = androidx.compose.foundation.lazy.rememberLazyListState()
     val haptics = jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics.current
     val feedConsent by feedRepo.consent.collectAsStateWithLifecycle()
+    // 端末の中の AI は、許可した後に、フィードのページを見ている間だけ確かめる（取得の見守りも、離れたら止まる）
+    var translation by remember { mutableStateOf<FeedTranslator.State>(FeedTranslator.State.Checking) }
+    LaunchedEffect(page == SettingsPage.Feed, feedConsent == true) {
+        if (page != SettingsPage.Feed || feedConsent != true) return@LaunchedEffect
+        val translator = context.launcherApp.translator
+        launch { translator.state.collect { translation = it } }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { translator.watch() }
+    }
     val feedOpml = rememberFeedOpml(s, { commit(it) }) { message = it }
     // ライセンスの一覧（ページを開いたときだけ読む）と、全文を開いている行
     val licenses by produceState<List<jp.miyavi.android.kobitolauncher.core.licenses.OssEntry>?>(null, page == SettingsPage.Licenses) {
@@ -496,11 +500,11 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                             s.effectiveIconStyle,
                         ) { commit(s.copy(iconStyle = it, themedIcons = it == IconStyle.Minimal)) }
                     }
-                    // アプリ一覧だけ通常に戻せる（ホームだけミニマルにしたい人のため。通常なら違いが無いので出さない。マスター指定 2026-12-23）
-                    if (s.effectiveIconStyle != IconStyle.Normal) item {
+                    // 形と見た目を、アプリ一覧にも使うか（どちらも通常なら違いが無いので出さない。マスター指定 2026-12-24）
+                    if (s.effectiveIconStyle != IconStyle.Normal || s.iconShape != IconShape.Normal) item {
                         Choice(
-                            stringResource(R.string.drawer_icon_style),
-                            listOf(false to R.string.drawer_icon_style_same, true to R.string.icon_style_normal),
+                            stringResource(R.string.icon_scope),
+                            listOf(false to R.string.icon_scope_all, true to R.string.icon_scope_home),
                             s.drawerPlainIcons,
                         ) { commit(s.copy(drawerPlainIcons = it)) }
                     }
@@ -592,9 +596,8 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                     }
                     }
                     SettingsPage.Feed -> {
-                    // 接続の許可を一番上に（通知ドットと同じ作り。マスター指定 2026-12-23）。Neo Feed はランチャーの通信を使わないので要らない
-                    val original = s.feedSource == FeedSource.Original
-                    if (original) item(key = "feed:consent") {
+                    // 接続の許可を一番上に（通知ドットと同じ作り。マスター指定 2026-12-23）
+                    item(key = "feed:consent") {
                         jp.miyavi.android.kobitolauncher.feature.feed.FeedConsentCard(
                             feedConsent == true, feedRepo.blockedByDevice,
                             onAllow = { scope.launch { feedRepo.setConsent(true) } },
@@ -602,46 +605,32 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                             onOpenDevice = { runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
                         )
                     }
-                    item { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled) { commit(s.copy(feedEnabled = it)) } }
-                    // Neo Feed の見た目はこちらで変えられないので、オリジナルのときだけ（マスター指定 2026-12-23）
-                    if (original) item { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } }
-                    if (original) item { SwitchRow(stringResource(R.string.feed_fill), stringResource(R.string.feed_fill_summary), s.feedFillImages) { on -> commit(s.copy(feedFillImages = on)); if (on) scope.launch { feedRepo.retryPictures() } } }
+                    // 許可するまで、フィードはオフのまま、設定も触れない（押すと、上の許可のカードへ戻る。マスター指定 2026-12-24）。
+                    val locked = feedConsent != true
+                    val ask: () -> Unit = { haptics.threshold(); scope.launch { feedList.animateScrollToItem(0) } }
+                    item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled && !locked) { commit(s.copy(feedEnabled = it)) } } }
+                    item { Gated(locked, ask) { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } } }
+                    item { Gated(locked, ask) { Choice(stringResource(R.string.feed_entrance), listOf(FeedEntrance.Rows to R.string.feed_entrance_rows, FeedEntrance.Bloom to R.string.feed_entrance_bloom, FeedEntrance.Edge to R.string.feed_entrance_edge), s.feedEntrance) { commit(s.copy(feedEntrance = it)) } } }
+                    // 端末の中の AI が使えない機種でも、薄くして見せる（こういう機能があると分かるように。マスター指定 2026-12-24）。
+                    // モデルがまだ無ければ、オンにしたときに取得のカードを出す
+                    val noModel = translation == FeedTranslator.State.Unsupported
+                    val noModelText = resources.getString(R.string.feed_translate_unsupported)
                     item {
-                        Choice(
-                            stringResource(R.string.feed_source),
-                            listOf(FeedSource.Original to R.string.feed_source_original, FeedSource.NeoFeed to R.string.feed_source_neo),
-                            s.feedSource,
-                        ) { commit(s.copy(feedSource = it)) }
+                        Gated(locked || noModel, { if (locked) ask() else message = noModelText }, if (locked) null else noModelText) {
+                            SwitchRow(stringResource(R.string.feed_translate), stringResource(R.string.feed_translate_summary), s.feedTranslate && !noModel) { commit(s.copy(feedTranslate = it)) }
+                        }
                     }
-                    if (original) {
-                        val locked = feedConsent != true
-                        // 許可するまで触れない（押すと、上の許可のカードへ戻る）
-                        val ask: () -> Unit = { haptics.threshold(); scope.launch { feedList.animateScrollToItem(0) } }
-                        item { ActionRow(R.drawable.ic_huge_blocked, stringResource(R.string.feed_mute), if (s.feedMutedWords.isEmpty()) stringResource(R.string.feed_mute_none) else s.feedMutedWords.joinToString("、")) { page = SettingsPage.FeedMute } }
-                        section(R.string.feed_section_sites)
-                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_news, stringResource(R.string.feed_sites), if (s.feedSites.isEmpty()) stringResource(R.string.feed_sites_none) else stringResource(R.string.feed_sites_count, s.feedSites.size), shape = groupShape(0, 2)) { page = SettingsPage.FeedSites } } }
-                        item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_plus, stringResource(R.string.feed_add), stringResource(R.string.feed_add_summary), shape = groupShape(1, 2)) { page = SettingsPage.FeedAdd } } }
-                        item {
-                            Gated(locked, ask) {
-                                TransferCard(R.drawable.ic_huge_news, stringResource(R.string.feed_transfer), stringResource(R.string.feed_transfer_summary), canExport = s.feedSites.isNotEmpty(), onExport = { feedOpml.second() }, onImport = { feedOpml.first() })
-                            }
-                        }
-                    } else {
-                        item {
-                            if (neoFeed == null) {
-                                ActionRow(R.drawable.ic_huge_download, stringResource(R.string.feed_neo_get), stringResource(R.string.feed_neo_get_summary), highlight = true, external = true) {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FeedProtocol.DOWNLOAD_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                }
-                            } else {
-                                ActionRow(R.drawable.ic_huge_globe, stringResource(R.string.feed_neo_open), stringResource(R.string.feed_neo_open_summary), external = true) {
-                                    NeoFeed.visited = true
-                                    runCatching { context.startActivity(neoFeed) }
-                                }
-                            }
-                        }
-                        if (neoFeed != null) {
-                            item { Note(stringResource(R.string.feed_neo_blend_note)) }
-                            item { Note(stringResource(R.string.feed_neo_overlay_note)) }
+                    if (!locked && !noModel && s.feedTranslate && translation != FeedTranslator.State.Ready && translation != FeedTranslator.State.Checking) {
+                        item { FeedModelCard(translation) { context.launcherApp.translator.download() } }
+                    }
+                    item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_fill), stringResource(R.string.feed_fill_summary), s.feedFillImages) { on -> commit(s.copy(feedFillImages = on)); if (on) scope.launch { feedRepo.retryPictures() } } } }
+                    section(R.string.feed_section_sites)
+                    item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_news, stringResource(R.string.feed_sites), if (s.feedSites.isEmpty()) stringResource(R.string.feed_sites_none) else stringResource(R.string.feed_sites_count, s.feedSites.size), shape = groupShape(0, 3)) { page = SettingsPage.FeedSites } } }
+                    item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_plus, stringResource(R.string.feed_add), stringResource(R.string.feed_add_summary), shape = groupShape(1, 3)) { page = SettingsPage.FeedAdd } } }
+                    item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_blocked, stringResource(R.string.feed_mute), if (s.feedMutedWords.isEmpty()) stringResource(R.string.feed_mute_none) else s.feedMutedWords.joinToString("、"), shape = groupShape(2, 3)) { page = SettingsPage.FeedMute } } }
+                    item {
+                        Gated(locked, ask) {
+                            TransferCard(R.drawable.ic_huge_news, stringResource(R.string.feed_transfer), stringResource(R.string.feed_transfer_summary), canExport = s.feedSites.isNotEmpty(), onExport = { feedOpml.second() }, onImport = { feedOpml.first() })
                         }
                     }
                     }
@@ -987,7 +976,8 @@ private fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled
         Modifier.fillMaxWidth().heightIn(min = Dimens.minTouchTarget).padding(horizontal = Spacing.l, vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        // 文言とスイッチの間を空ける（スイッチのすぐ脇まで文字が来ていた。マスター指摘 2026-12-24）
+        Column(Modifier.weight(1f).padding(end = Spacing.xl)) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
             if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1166,9 +1156,9 @@ internal fun PermissionCard(
  * 押したら許可を頼む（[onLockedTap]）。許可されたら動きで元の濃さに戻る。
  */
 @Composable
-private fun Gated(locked: Boolean, onLockedTap: () -> Unit, content: @Composable () -> Unit) {
+private fun Gated(locked: Boolean, onLockedTap: () -> Unit, lockedCd: String? = null, content: @Composable () -> Unit) {
     val alpha by animateFloatAsState(if (locked) LOCKED_ALPHA else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "gatedAlpha")
-    val lockedDescription = stringResource(R.string.permission_locked_cd)
+    val lockedDescription = lockedCd ?: stringResource(R.string.permission_locked_cd)
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().graphicsLayer { this.alpha = alpha }) { content() }
         if (locked) {

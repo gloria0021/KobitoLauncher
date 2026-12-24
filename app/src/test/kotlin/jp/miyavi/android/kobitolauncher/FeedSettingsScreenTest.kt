@@ -31,6 +31,8 @@ class FeedSettingsScreenTest {
 
     @Test @Config(qualifiers = "ja-w411dp-h1500dp-420dpi", instrumentedPackages = ["kobito.feed.settings"]) fun lockedUntilAllowed() {
         val sites = listOf(FeedSite("https://a.example/feed", "あさの技術"), FeedSite("https://b.example/feed", "まちの電波"))
+        val model = FakeModel(jp.miyavi.android.kobitolauncher.core.ai.ModelStatus.Downloadable)
+        app.localModel = { model }
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.INTERNET)
         runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedSites = sites)); app.store.setFeedConsent(false) }
         val c = Robolectric.buildActivity(SettingsActivity::class.java, Intent().putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_FEED)).setup().get()
@@ -39,15 +41,29 @@ class FeedSettingsScreenTest {
             shot("g1_locked")
             tap("サイトを追加"); pass(900)
             assertNotNull("許可するまで進めない", find("表示方法"))
-            tap("リスト"); pass(300)
-            assertEquals("表示方法は、許可なしでも選べる", jp.miyavi.android.kobitolauncher.core.model.FeedLayout.List, settings().feedLayout)
-            flip("フィードを表示"); pass(300)
-            assertTrue("表示とソースは、許可なしでも変えられる", settings().feedEnabled)
-            tap("接続を許可"); pass(900);
+            tap("リスト"); pass(300); tap("クッキー"); pass(300); flip("フィードを表示"); pass(300); flip("ローカルAIで翻訳"); pass(300)
+            settings().let { assertEquals("許可するまで何も変えられない", LauncherSettings.FRESH_INSTALL.copy(feedSites = sites), it) }
+            tap("接続を許可"); pass(900)
             assertTrue(runBlocking { app.store.feedConsent.first() })
+            assertFalse("許可しただけではオンにしない", settings().feedEnabled)
+            flip("フィードを表示"); pass(300)
+            assertTrue(settings().feedEnabled)
+            tap("リスト"); pass(300)
+            assertEquals(jp.miyavi.android.kobitolauncher.core.model.FeedLayout.List, settings().feedLayout)
+            tap("クッキー"); pass(300)
+            assertEquals(jp.miyavi.android.kobitolauncher.core.model.FeedEntrance.Bloom, settings().feedEntrance)
+            assertEquals("オンにするまで、取得のカードは出さない", null, find("AIモデルのダウンロードが必要です"))
+            flip("ローカルAIで翻訳"); pass(600)
+            assertTrue(settings().feedTranslate)
+            assertNotNull(find("AIモデルのダウンロードが必要です"))
+            shot("g1b_model")
+            tap("ダウンロード"); pass(900)
+            assertEquals("取得できたらカードは消える", null, find("AIモデルのダウンロードが必要です"))
             flip("画像を補完"); pass(300)
             assertFalse(settings().feedFillImages)
             shot("g2_allowed")
+            val rows = listOf("サイトを追加", "ミュート", "データ管理").map { find(it)!!.boundsInRoot.top }
+            assertEquals("ミュートは、サイトを追加とデータ管理の間", rows.sorted(), rows)
             assertNotNull(find("インポート")); tap("登録済みのサイト"); pass(800)
             tap("あさの技術"); pass(800)
             shot("g3_sites")
@@ -64,10 +80,23 @@ class FeedSettingsScreenTest {
             c.onBackPressedDispatcher.onBackPressed(); pass(800)
             tap("許可を取り消す"); pass(700)
             assertFalse(runBlocking { app.store.feedConsent.first() })
-            tap("Neo Feed"); pass(700)
-            shot("g5_neo")
-            assertNotNull(find("Neo Feed を入手"))
-            assertEquals("Neo Feed の見た目は変えられない", null, find("表示方法"))
+            assertEquals("ソースは選ばせない", null, find("ソース")); assertEquals(null, find("Neo Feed"))
+        }
+    }
+
+    /** ローカル AI が使えない機種でも、項目は見せる。押すと理由が出て、オンにはならない。 */
+    @Test @Config(qualifiers = "ja-w411dp-h1500dp-420dpi", instrumentedPackages = ["kobito.feed.noai"]) fun showsTranslationEvenWhenUnsupported() {
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.INTERNET)
+        app.localModel = { FakeModel(jp.miyavi.android.kobitolauncher.core.ai.ModelStatus.Unsupported) }
+        runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = true)); app.store.setFeedConsent(true) }
+        val c = Robolectric.buildActivity(SettingsActivity::class.java, Intent().putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_FEED)).setup().get()
+        ScreenDriver(c).run {
+            pass(1200)
+            assertNotNull(find("記事タイトルとリード文をローカルAI(MLKit)でシステム言語に翻訳します。"))
+            shot("g6_unsupported")
+            flip("ローカルAIで翻訳"); pass(600)
+            assertFalse(settings().feedTranslate)
+            assertNotNull(described("この端末は、ローカルAI（Gemini Nano）に対応していません"))
         }
     }
 }

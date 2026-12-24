@@ -178,6 +178,8 @@ fun HomeGrid(
     keyOf: (HomeItem) -> Long = { it.id },
     /** ほどけて、このアプリだけが残った大のフォルダ（その姿から縮みながら変わる）。 */
     meltedFrom: (HomeItem) -> FolderItem? = { null },
+    /** 格子の中の、左端と真ん中の高さ（px）にある物を動かす（フィードに場所を譲る）。描く所で呼ぶ。 */
+    move: androidx.compose.ui.graphics.GraphicsLayerScope.(left: Float, y: Float) -> Unit = { _, _ -> },
     content: @Composable (item: HomeItem, cellWidth: Dp, cellHeight: Dp) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -222,6 +224,7 @@ fun HomeGrid(
                         .offset { position.value }
                         .size(cellW * item.span.w, cellH * item.span.h)
                         .graphicsLayer {
+                            move(position.value.x.toFloat(), position.value.y + size.height / 2f)
                             // 大きくしたウィジェットは、新しい大きさで描いて、前の大きさから切り抜きを広げる（引き伸ばすと文字が歪む）
                             val d = drawnSize.value
                             if (item is WidgetItem && (d.width < size.width || d.height < size.height)) {

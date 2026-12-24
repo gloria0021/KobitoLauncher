@@ -2,6 +2,22 @@ package jp.miyavi.android.kobitolauncher.feature.feed
 
 import android.content.Context
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.util.lerp
+import jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -102,6 +118,12 @@ internal fun feedGlass(kind: FeedOrder.Kind): Color? {
     return cardGlassFace(container, ink)
 }
 
+/** 見出しが訳に入れ替わることがある（[TranslatingText]）。 */
+internal val LocalFeedTranslating = staticCompositionLocalOf { false }
+
+/** 訳があれば、見出しを訳にした記事。 */
+internal fun FeedArticle.translated(words: jp.miyavi.android.kobitolauncher.core.feed.FeedTranslation?): FeedArticle = words?.title?.let { copy(title = it) } ?: this
+
 /** 一覧が描く所で動く量（奥へ沈む・引く・引き出す）を読む。カードの面が壁紙の場所を合わせ直す。 */
 internal val LocalFeedMoving = staticCompositionLocalOf<() -> Unit> { {} }
 
@@ -113,13 +135,64 @@ internal fun rememberFeedPicture(key: String?): FeedPictures.Photo? {
     return image
 }
 
+/** 画像を待っている間の光の位置（0〜1）。画面全体を 1 本の光が横切るように、全部のカードで同じ値を読む。 */
+internal val LocalFeedLight = staticCompositionLocalOf<() -> Float> { { 0f } }
+
+/**
+ * 記事の画像。[key] が null の間は、まだ届いていない（案 A。マスター選択 2026-12-24。モック kobitolauncher-feed-loading）。
+ * 待っている間は柔らかい光が流れ、届くと、少し大きい所からばねで収まりながら現れる。手元にあった画像は、演出なしですぐ出す。
+ */
 @Composable
-internal fun FeedImage(key: String, modifier: Modifier) {
+internal fun FeedImage(key: String?, modifier: Modifier) {
     val image = rememberFeedPicture(key)
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        if (image != null) Image(image.image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    val removed = rememberAnimationsRemoved()
+    val spring = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    val arrive = remember { Animatable(if (key == null) 0f else 1f) }
+    // 手元の絵が無くなっていて取り直すときは、また待つ所から
+    LaunchedEffect(key == null) { if (key == null) arrive.snapTo(0f) }
+    LaunchedEffect(image != null) { if (image != null && arrive.value < 1f) { if (removed) arrive.snapTo(1f) else arrive.animateTo(1f, spring) } }
+    val waiting by remember { derivedStateOf { arrive.value < 1f } }
+    val base = MaterialTheme.colorScheme.surfaceContainerHighest
+    val glint = feedGlint(dark = base.luminance() < 0.5f, GLINT_ON_DARK, GLINT_ON_LIGHT)
+    val light = LocalFeedLight.current
+    // 画面での左端と、画面の幅
+    val place = remember { FloatArray(2) }
+    Box(
+        modifier.clipToBounds().onPlaced { place[0] = it.positionInRoot().x; place[1] = it.findRootCoordinates().size.width.toFloat() }.drawBehind {
+            drawRect(base)
+            if (!waiting) return@drawBehind
+            val reach = GLINT_REACH.toPx()
+            val x = lerp(-reach, place[1] + reach, light()) - place[0]
+            if (x + reach > 0f && x - reach < size.width) drawRect(Brush.linearGradient(listOf(Color.Transparent, glint, Color.Transparent), Offset(x - reach, 0f), Offset(x + reach, reach * GLINT_SLANT)))
+        },
+    ) {
+        if (image != null) Image(
+            image.image, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val v = arrive.value
+                alpha = (v * 2.5f).coerceIn(0f, 1f)
+                // 収まった後に縮みすぎて、縁の下地を見せない
+                val s = lerp(ARRIVE_SCALE, 1f, v).coerceAtLeast(1f)
+                scaleX = s; scaleY = s
+            },
+        )
     }
 }
+
+/** 流れる光の色（訳の帯と、画像を待つ場所）。 */
+@Composable
+internal fun feedGlint(dark: Boolean, onDark: Float, onLight: Float): Color {
+    val c = MaterialTheme.colorScheme
+    val bright = listOf(c.surfaceContainerLowest, c.inverseSurface, c.onSurface).maxBy { it.luminance() }
+    return bright.copy(alpha = if (dark) onDark else onLight)
+}
+
+private const val GLINT_ON_DARK = 0.2f
+private const val GLINT_ON_LIGHT = 0.75f
+private const val GLINT_SLANT = 0.27f
+private val GLINT_REACH = 90.dp
+/** 届いた画像が現れ始める大きさ。 */
+private const val ARRIVE_SCALE = 1.14f
 
 /** 「23 分前」のような時刻。 */
 internal fun feedAge(context: Context, time: Long): String {
@@ -160,30 +233,37 @@ internal fun FeedMeta(article: FeedArticle, color: Color, modifier: Modifier = M
 
 /** カードの中身。記事を開くときも同じものを重ねて、そのまま広がったように見せる。 */
 @Composable
-internal fun FeedCardFace(article: FeedArticle, kind: FeedOrder.Kind, picture: String?, modifier: Modifier = Modifier) {
+internal fun FeedCardFace(article: FeedArticle, kind: FeedOrder.Kind, picture: String?, waiting: Boolean, modifier: Modifier = Modifier) {
+    val motion = MaterialTheme.motionScheme
+    // 待ったのに画像が無かったら、その場所を閉じる
+    val pictured = picture != null || waiting
     val (_, ink) = feedColors(kind)
     // 見出しの文字の大きさは、どのカードも同じ（マスター指定 2026-12-23）
     val title = @Composable { least: Int ->
-        Text(
-            article.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = ink.copy(alpha = if (article.read) 0.7f else 1f),
-            minLines = least, maxLines = FEED_TITLE_LINES, overflow = TextOverflow.Ellipsis,
+        TranslatingText(
+            article.title, article.id in LocalFeedWorking.current, MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            ink.copy(alpha = if (article.read) 0.7f else 1f), minLines = least, maxLines = FEED_TITLE_LINES,
         )
     }
     if (kind == FeedOrder.Kind.Hero) Column(modifier) {
-        if (picture != null) FeedImage(picture, Modifier.fillMaxWidth().aspectRatio(FEED_HERO_RATIO))
+        AnimatedVisibility(pictured, exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()), label = "feedHero") {
+            FeedImage(picture, Modifier.fillMaxWidth().aspectRatio(FEED_HERO_RATIO))
+        }
         Column(Modifier.padding(horizontal = Spacing.l + Spacing.xxs, vertical = Spacing.m + Spacing.xxs)) {
             title(1)
             FeedMeta(article, ink, Modifier.padding(top = Spacing.s))
         }
     } else Row(
         // 行の高さは見出しの長さで変えない: いつも 3 行ぶん取り、名前は下、画像は上下の真ん中（マスター指摘 2026-12-23）
-        modifier.padding(Spacing.m + Spacing.xxs), horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically,
+        modifier.padding(Spacing.m + Spacing.xxs), verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(start = Spacing.xs)) {
             title(FEED_TITLE_LINES)
-            FeedMeta(article, ink, Modifier.padding(top = Spacing.s), badge = picture == null)
+            FeedMeta(article, ink, Modifier.padding(top = Spacing.s), badge = !pictured)
         }
-        if (picture != null) FeedImage(picture, Modifier.size(Dimens.feedThumbWidth, Dimens.feedThumbHeight).clip(MaterialTheme.shapes.large))
+        AnimatedVisibility(pictured, exit = shrinkHorizontally(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()), label = "feedThumb") {
+            FeedImage(picture, Modifier.padding(start = Spacing.m).size(Dimens.feedThumbWidth, Dimens.feedThumbHeight).clip(MaterialTheme.shapes.large))
+        }
     }
 }
 
@@ -196,6 +276,8 @@ internal fun FeedCard(
     article: FeedArticle,
     kind: FeedOrder.Kind,
     picture: String?,
+    /** 画像がまだ届いていない。 */
+    waiting: Boolean,
     sink: Modifier,
     onOpen: (Rect) -> Unit,
     onSave: () -> Unit,
@@ -285,11 +367,11 @@ internal fun FeedCard(
                     customActions = listOf(CustomAccessibilityAction(saveLabel) { save(); true }) + extraActions.map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
                 },
         ) {
-            FeedCardFace(article, kind, picture)
+            FeedCardFace(article, kind, picture, waiting)
             // 保存した記事の印
             Box(
                 Modifier
-                    .align(if (kind == FeedOrder.Kind.Hero && picture != null) Alignment.TopEnd else Alignment.BottomEnd)
+                    .align(if (kind == FeedOrder.Kind.Hero && (picture != null || waiting)) Alignment.TopEnd else Alignment.BottomEnd)
                     .padding(Spacing.s)
                     .size(Dimens.feedSavedBadge)
                     .graphicsLayer { scaleX = badge.coerceAtLeast(0f); scaleY = scaleX; rotationZ = (1f - badge) * -90f; alpha = if (badge > 0.01f) 1f else 0f }

@@ -60,6 +60,7 @@ import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.feed.FeedRepository
+import jp.miyavi.android.kobitolauncher.core.feed.FeedTranslator
 import jp.miyavi.android.kobitolauncher.core.feed.Opml
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
@@ -248,4 +249,37 @@ internal fun rememberFeedOpml(settings: LauncherSettings, commit: (LauncherSetti
         }
     }
     return remember(importer, exporter) { { importer.launch(arrayOf("*/*")) } to { exporter.launch("kobitolauncher-feeds.opml") } }
+}
+
+/** 翻訳に使うモデルの用意（取得するのは AICore。接続の許可のカードと同じ形）。 */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun FeedModelCard(state: FeedTranslator.State, onDownload: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val loading = state as? FeedTranslator.State.Downloading
+    val failed = state == FeedTranslator.State.Failed
+    Column(
+        Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s).fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(if (loading != null) colors.surfaceContainerHigh else colors.tertiaryContainer).padding(Spacing.l).semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        val ink = if (loading != null) colors.onSurface else colors.onTertiaryContainer
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+            Box(Modifier.size(40.dp).background(if (loading != null) colors.primary else colors.tertiary, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(if (failed) R.drawable.ic_huge_info else R.drawable.ic_huge_download), contentDescription = null, tint = if (loading != null) colors.onPrimary else colors.onTertiary, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(if (loading != null) R.string.feed_model_loading else if (failed) R.string.feed_model_failed else R.string.feed_model_title), style = MaterialTheme.typography.titleMedium, color = ink)
+                Text(stringResource(if (loading != null) R.string.feed_model_loading_summary else if (failed) R.string.feed_model_failed_summary else R.string.feed_model_summary), style = MaterialTheme.typography.bodySmall, color = ink)
+            }
+        }
+        if (loading != null) {
+            val total = loading.total
+            if (total != null) {
+                val part = (loading.bytes.toFloat() / total).coerceIn(0f, 1f)
+                androidx.compose.material3.LinearWavyProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.feed_model_progress, loading.bytes / 1_000_000, total / 1_000_000, (part * 100).toInt()), style = MaterialTheme.typography.bodySmall, color = ink)
+            } else androidx.compose.material3.LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+        } else androidx.compose.material3.Button(onDownload, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(if (failed) R.string.feed_model_retry else R.string.feed_model_download)) }
+    }
 }

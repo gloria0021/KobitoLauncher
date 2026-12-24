@@ -29,7 +29,7 @@ import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 import jp.miyavi.android.kobitolauncher.feature.settings.PermissionCard
 import jp.miyavi.android.kobitolauncher.feature.settings.PermissionState
 
-/** 接続の許可のカード（FR-002・003）。設定のページと、許可する前のフィードの面の両方に出す。 */
+/** 接続の許可のカード（FR-002・003）。設定のページの一番上に出す。 */
 @Composable
 internal fun FeedConsentCard(allowed: Boolean, blockedByDevice: Boolean, onAllow: () -> Unit, onRevoke: () -> Unit, onOpenDevice: () -> Unit) {
     val state = when {

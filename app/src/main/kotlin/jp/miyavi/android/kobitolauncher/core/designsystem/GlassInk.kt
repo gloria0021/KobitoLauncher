@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
@@ -209,7 +210,7 @@ internal fun readableAccent(accent: Color, ink: Color, backdrop: Color): Color =
 fun SurfaceSpec.readable(top: Float, bottom: Float): SurfaceSpec {
     val tone = LocalWallpaperTone.current
     val colors = MaterialTheme.colorScheme
-    val tint = glassTint()
+    val tint = this.tint.takeOrElse { glassTint() }
     val least = opacity
     if (tone == null || LocalGlass.current.plain) return this
     val need = remember(tone, colors, tint, least, top, bottom) {

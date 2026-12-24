@@ -35,12 +35,22 @@ class LauncherApplication : Application() {
     val powerSave by lazy { PowerSaveMonitor(this) }
     val widgets by lazy { LauncherWidgetHost(this) }
     val shortcuts by lazy { ShortcutRepository(this) }
-    private val feedRepository = lazy { jp.miyavi.android.kobitolauncher.core.feed.FeedRepository(this, scope, store) }
+    /** フィードの通信。試験で差し替える。 */
+    internal var feedNet: (() -> Boolean) -> jp.miyavi.android.kobitolauncher.core.feed.FeedNet = { jp.miyavi.android.kobitolauncher.core.feed.FeedNet(it) }
+    private val feedRepository = lazy { jp.miyavi.android.kobitolauncher.core.feed.FeedRepository(this, scope, store, { feedNet(it) }) }
     /** オリジナルのフィード（specs/002-original-feed）。使うまで作らない。 */
     val feed by feedRepository
+    /** 端末の中の AI。試験で差し替える。 */
+    internal var localModel: () -> jp.miyavi.android.kobitolauncher.core.ai.LocalModel = { jp.miyavi.android.kobitolauncher.core.ai.NanoModel(this) }
+    private val feedTranslator = lazy {
+        jp.miyavi.android.kobitolauncher.core.feed.FeedTranslator(this, scope, localModel(), known = { feed.cache.value?.articles?.mapTo(HashSet()) { it.id } })
+    }
+    /** 記事の翻訳。設定のフィードのページを開くか、オンにするまで作らない（AICore にもつながない）。 */
+    val translator by feedTranslator
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && feedTranslator.isInitialized()) translator.rest()
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             if (iconCache.isInitialized()) icons.trimMemory()
             if (feedRepository.isInitialized()) feed.pictures.trimMemory()

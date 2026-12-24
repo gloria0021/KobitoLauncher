@@ -5,7 +5,7 @@ import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 
 /**
  * 始めるときのおすすめ（FR-041）。どれも公式に配っているフィードで、2026-12-23 に全部が読めることを確かめた。
- * 最初から足しておくことはしない。
+ * 黙って足しておくことはしない。はじめに選ぶ画面で、言葉ごとの 3 つ（[starters]）を選んだ状態で出す（マスター指定 2026-12-24）。
  */
 object FeedCatalog {
     class Group(val title: Int, val sites: List<FeedSite>)
@@ -46,6 +46,7 @@ object FeedCatalog {
             R.string.feed_group_ai,
             listOf(
                 FeedSite("https://rss.itmedia.co.jp/rss/2.0/aiplus.xml", "ITmedia AI＋", "https://www.itmedia.co.jp/aiplus/"),
+                FeedSite("https://techcrunch.com/category/artificial-intelligence/feed/", "TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/"),
                 FeedSite("https://zenn.dev/topics/ai/feed", "Zenn AI", "https://zenn.dev/topics/ai"),
                 FeedSite("https://openai.com/news/rss.xml", "OpenAI", "https://openai.com/news/"),
                 FeedSite("https://deepmind.google/blog/rss.xml", "Google DeepMind", "https://deepmind.google/blog/"),
@@ -70,4 +71,13 @@ object FeedCatalog {
             ),
         ),
     )
+
+    /** はじめに選んでおく 3 つ。ニュース・AI・スマホを 1 つずつ（日本語の 3 つはマスター指定 2026-12-24）。 */
+    fun starters(language: String): List<FeedSite> {
+        val urls = if (language == "ja") STARTERS_JA else STARTERS_EN
+        return groups.flatMap { it.sites }.filter { it.url in urls }.sortedBy { urls.indexOf(it.url) }
+    }
+
+    private val STARTERS_JA = listOf("https://news.web.nhk/n-data/conf/na/rss/cat0.xml", "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml", "https://smhn.info/feed")
+    private val STARTERS_EN = listOf("https://feeds.bbci.co.uk/news/world/rss.xml", "https://techcrunch.com/category/artificial-intelligence/feed/", "https://9to5google.com/feed/")
 }

@@ -159,4 +159,35 @@ class FeedCoreTest {
             assertTrue(f.name, p!!.entries.isNotEmpty() && p.entries.count { it.time == null } == 0)
         }
     }
+
+    /** はじめの 3 つは、おすすめの中にあるサイトで、言葉ごとに違う。 */
+    @Test fun startersComeFromTheCatalog() {
+        assertEquals(listOf("NHK ニュース", "ITmedia AI＋", "すまほん!!"), jp.miyavi.android.kobitolauncher.core.feed.FeedCatalog.starters("ja").map { it.name })
+        assertEquals(listOf("BBC News", "TechCrunch AI", "9to5Google"), jp.miyavi.android.kobitolauncher.core.feed.FeedCatalog.starters("en").map { it.name })
+    }
+
+    /** 前に Neo Feed を選んでいた人も、オリジナルになる。 */
+    @Test fun sourceIsAlwaysOriginal() {
+        val s = jp.miyavi.android.kobitolauncher.core.model.LauncherSettings(feedSource = jp.miyavi.android.kobitolauncher.core.model.FeedSource.NeoFeed)
+        assertEquals(jp.miyavi.android.kobitolauncher.core.model.FeedSource.Original, s.sanitized().feedSource)
+    }
+
+    /** もう出したカードの形は、画像の結果が違っても変えない。 */
+    @Test fun shownKindsStay() {
+        val day = java.time.LocalDate.of(2026, 12, 24)
+        val kinds = jp.miyavi.android.kobitolauncher.core.feed.FeedOrder.kinds(List(8) { true to day })
+        val after = jp.miyavi.android.kobitolauncher.core.feed.FeedOrder.kinds(List(10) { (it != 0 && it != 2) to day }, kinds)
+        assertEquals(kinds, after.take(8))
+        assertEquals(1, after.drop(5).count { it == jp.miyavi.android.kobitolauncher.core.feed.FeedOrder.Kind.Hero })
+    }
+
+    @Test fun sameOrderIgnoresPicturesAndReads() {
+        val a = List(3) { jp.miyavi.android.kobitolauncher.core.feed.FeedArticle("$it", "s", "S", "見出し $it", "文", "https://x.example/$it", it.toLong()) }
+        val b = a.map { it.copy(read = true, picture = jp.miyavi.android.kobitolauncher.core.feed.FeedPicture("k")) }
+        assertTrue(FeedOrder.sameOrder(a, b, words = true))
+        assertFalse(FeedOrder.sameOrder(a, a.map { it.copy(saved = true) }, words = false))
+        assertTrue(FeedOrder.sameOrder(a, a.map { it.copy(summary = "別") }, words = false))
+        assertFalse("ミュートの言葉は説明の文も見る", FeedOrder.sameOrder(a, a.map { it.copy(summary = "別") }, words = true))
+        assertFalse(FeedOrder.sameOrder(a, a.drop(1), words = false))
+    }
 }

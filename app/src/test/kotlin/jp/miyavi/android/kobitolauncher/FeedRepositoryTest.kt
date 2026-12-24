@@ -9,8 +9,10 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
 import jp.miyavi.android.kobitolauncher.core.feed.FeedNet
 import jp.miyavi.android.kobitolauncher.core.feed.FeedRepository
+import jp.miyavi.android.kobitolauncher.core.feed.KeptFile
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
@@ -19,6 +21,12 @@ import jp.miyavi.android.kobitolauncher.core.store.LauncherStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.serializer
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -61,16 +69,32 @@ class FeedRepositoryTest {
         private val props = HashMap<String, String>()
         private val reply get() = web[url.toString()] ?: Reply(code = 404)
         override fun setRequestProperty(key: String, value: String) { props[key] = value }
-        override fun getResponseCode(): Int { asked += url.toString(); sent += props; return reply.code }
+        override fun getResponseCode(): Int { asked += url.toString(); sent += props; hold?.await(); holds[url.toString()]?.await(); return reply.code }
         override fun getInputStream(): InputStream = if (reply.code >= 400) throw IOException() else ByteArrayInputStream(reply.body)
         override fun getHeaderField(name: String): String? = reply.headers[name]
         override fun getContentType(): String? = reply.headers["Content-Type"]
-        override fun disconnect() = Unit
+        override fun disconnect() { cut += url.toString(); hold?.countDown(); holds[url.toString()]?.countDown() }
         override fun usingProxy() = false
         override fun connect() = Unit
     }
 
     private lateinit var store: LauncherStore
+    private val cut: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    /** 相手が答えない間（切られるまで待つ）。 */
+    @Volatile private var hold: java.util.concurrent.CountDownLatch? = null
+    /** このアドレスだけ、答えない間。 */
+    private val holds = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
+    private fun holdOn(url: String) = java.util.concurrent.CountDownLatch(1).also { holds[url] = it }
+    private suspend fun until(done: () -> Boolean) = withTimeout(8000) { while (!done()) delay(5) }
+    private fun FeedRepository.start(list: List<FeedArticle>, s: LauncherSettings, wanted: MutableStateFlow<List<String>> = MutableStateFlow(list.map { it.id })) =
+        CoroutineScope(Dispatchers.Default).launch { prepare(wanted, s) }
+
+    /** [list] の用意が済むまで動かして、閉じる。 */
+    private suspend fun FeedRepository.prepare(list: List<FeedArticle>, s: LauncherSettings) {
+        val job = start(list, s)
+        until { !job.isActive || list.all { a -> cache.value!!.articles.first { it.id == a.id }.picture != null } }
+        job.cancelAndJoin()
+    }
     private var clock = System.currentTimeMillis()
 
     @Before fun start() { context.filesDir.resolve("feed.json").delete() }
@@ -198,6 +222,194 @@ class FeedRepositoryTest {
         // 許可は設定とは別（戻したバックアップでは付かない）
         store.replaceAll(HomeLayout(), emptySet(), LauncherSettings())
         assertTrue(store.feedConsent.first())
+    }
+
+    /** 保存した記事の画像は勝手に消えない場所へ、外したらキャッシュの場所へ戻る。消えた画像は取り直し、7 日を過ぎたら通信なしで片付ける。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.places"]) fun savedPicturesStay(): Unit = runBlocking {
+        val s = setUp(site("a"))
+        web["https://a.example/feed"] = rss("a", 1 to "<description>説明がある</description><enclosure url=\"https://img.example/1.png\" type=\"image/png\"/>", 2 to "<description>説明がある</description><enclosure url=\"https://img.example/2.png\" type=\"image/png\"/>")
+        web["https://img.example/1.png"] = png(1, false); web["https://img.example/2.png"] = png(2, false)
+        val r = repo()
+        r.ready(); r.setConsent(true); r.refresh(force = true); r.prepare(r.cache.value!!.articles, s)
+        fun of(n: Int) = r.cache.value!!.articles.first { it.title == "a $n" }
+        val one = of(1).picture!!.key!!; val two = of(2).picture!!.key!!
+        val cached = context.cacheDir.resolve("feed"); val safe = context.filesDir.resolve("feed-saved")
+        assertTrue(cached.resolve(one).exists())
+        r.setSaved(of(1), true)
+        assertTrue(safe.resolve(one).exists()); assertFalse(cached.resolve(one).exists())
+        r.setSaved(of(1), false)
+        assertTrue("消さずに戻す", cached.resolve(one).exists()); assertFalse(safe.resolve(one).exists())
+        // 端末がキャッシュを消した: 保存した方は残り、もう片方は取り直す
+        r.setSaved(of(1), true)
+        cached.deleteRecursively()
+        r.tend(always = true)
+        assertEquals(one, of(1).picture!!.key); assertNull(of(2).picture)
+        asked.clear(); r.prepare(r.cache.value!!.articles, s)
+        assertEquals(listOf("https://img.example/2.png"), asked)
+        assertTrue(cached.resolve(two).exists())
+        // 8 日後。通信しなくても、保存していない記事と画像が消える
+        clock += 8 * 86_400_000L; asked.clear()
+        r.tend()
+        assertEquals(listOf("a 1"), r.cache.value!!.articles.map { it.title })
+        assertFalse(cached.resolve(two).exists()); assertTrue(safe.resolve(one).exists())
+        // 保存を外すと、次の片付けで消える
+        r.setSaved(of(1), false); r.tend(always = true)
+        assertEquals(0, r.cache.value!!.articles.size)
+        assertFalse(cached.resolve(one).exists() || safe.resolve(one).exists())
+        assertEquals(emptyList<String>(), asked)
+    }
+
+    /** 閉じたら、答えを待っているつながりも切る。取れなかったことにはせず、次に開いたら続きから。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.cut"]) fun closingCutsTheConnection(): Unit = runBlocking {
+        val s = setUp(site("a"), site("b"))
+        web["https://a.example/feed"] = rss("a", 1 to "<description>説明がある</description><enclosure url=\"https://img.example/1.png\" type=\"image/png\"/>")
+        web["https://b.example/feed"] = rss("b", 2 to "")
+        web["https://img.example/1.png"] = png(1, false)
+        val r = repo()
+        r.ready(); r.setConsent(true); r.refresh(force = true)
+        asked.clear(); cut.clear(); hold = java.util.concurrent.CountDownLatch(1)
+        val job = r.start(r.cache.value!!.articles.filter { it.title == "a 1" }, s)
+        while (asked.isEmpty()) delay(5)
+        withTimeout(3000) { job.cancelAndJoin() }
+        assertTrue("https://img.example/1.png" in cut)
+        assertNull(r.cache.value!!.articles.first { it.title == "a 1" }.picture)
+        // 更新の途中で閉じたら、「更新した」ことにしない
+        val before = r.cache.value!!.refreshedAt
+        clock += FeedRepository.STALE_MS + 1; asked.clear(); hold = java.util.concurrent.CountDownLatch(1)
+        val update = CoroutineScope(Dispatchers.Default).launch { r.refresh(force = false) }
+        while (asked.size < 2) delay(5)
+        withTimeout(3000) { update.cancelAndJoin() }
+        assertEquals(before, r.cache.value!!.refreshedAt)
+        assertFalse(r.refreshing.value)
+        hold = null
+        assertTrue(r.refresh(force = false).ran)
+        r.prepare(r.cache.value!!.articles, s)
+        assertNotNull(r.cache.value!!.articles.first { it.title == "a 1" }.picture!!.key)
+    }
+
+    /** 待っている間に保存した記事の画像は、途中で閉じても、勝手に消えない場所へ入る。届いていた説明も残る。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.late"]) fun closingKeepsWhatArrived(): Unit = runBlocking {
+        val s = setUp(site("a"))
+        web["https://a.example/feed"] = rss("a", 1 to "", 2 to "")
+        // 短い説明にサイトの名前があると決まり文句とみなすので、名前を入れない
+        (1..2).forEach { web["https://a.example/$it"] = page("a", it, "写真の記事 $it の、十分に長くて中身のある説明の文です。") }
+        web["https://img.example/a1.png"] = png(1, false); web["https://img.example/a2.png"] = png(2, false)
+        val r = repo()
+        r.ready(); r.setConsent(true); r.refresh(force = true)
+        fun of(n: Int) = r.cache.value!!.articles.first { it.title == "a $n" }
+        val one = holdOn("https://img.example/a1.png"); holdOn("https://img.example/a2.png")
+        val job = r.start(r.cache.value!!.articles, s)
+        until { asked.containsAll(listOf("https://img.example/a1.png", "https://img.example/a2.png")) }
+        r.setSaved(of(1), true)
+        one.countDown()
+        // 1 が置かれた後、2 を待っている間に閉じる
+        until { context.cacheDir.resolve("feed").list().orEmpty().any { !it.startsWith("incoming") } }
+        delay(300)
+        assertNull("同じサイトの残りを待っている", of(1).picture)
+        job.cancelAndJoin()
+        assertTrue(context.filesDir.resolve("feed-saved").resolve(of(1).picture!!.key!!).exists())
+        assertTrue(of(1).summary.startsWith("写真の記事 1"))
+        assertNull(of(2).picture)
+        holds.clear(); asked.clear()
+        r.prepare(r.cache.value!!.articles, s)
+        assertTrue(of(2).summary.startsWith("写真の記事 2"))
+        assertTrue("済んだ記事へは、もうつながない", asked.none { it.endsWith("/1") || it.endsWith("a1.png") })
+    }
+
+    /** 取っている間に画像の場所が変わったら、古い画像を付けずに取り直す。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.moved"]) fun lateOldPictureIsNotUsed(): Unit = runBlocking {
+        val s = setUp(site("a"))
+        fun feed(n: Int) = rss("a", 1 to "<description>説明がある</description><enclosure url=\"https://img.example/$n.png\" type=\"image/png\"/>")
+        web["https://a.example/feed"] = feed(1)
+        web["https://img.example/1.png"] = png(1, false); web["https://img.example/2.png"] = png(2, false)
+        val r = repo()
+        r.ready(); r.setConsent(true); r.refresh(force = true)
+        val old = holdOn("https://img.example/1.png")
+        val job = r.start(r.cache.value!!.articles, s)
+        until { "https://img.example/1.png" in asked }
+        web["https://a.example/feed"] = feed(2); r.refresh(force = true)
+        old.countDown()
+        until { r.cache.value!!.articles.single().picture != null }
+        job.cancelAndJoin()
+        assertEquals(jp.miyavi.android.kobitolauncher.core.feed.FeedPictures.name("https://img.example/2.png"), r.cache.value!!.articles.single().picture!!.key)
+    }
+
+    /** 差し替わった古い画像は、サイトの画像がどれも同じ型かの見分けにも使わない。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.stale"]) fun lateOldPictureDoesNotJudgeTheSite(): Unit = runBlocking {
+        val s = setUp(site("a"))
+        fun item(n: Int, image: String) = n to "<description>説明 $n</description><enclosure url=\"https://img.example/$image.png\" type=\"image/png\"/>"
+        web["https://a.example/feed"] = rss("a", item(1, "1"), item(2, "2"), item(3, "old"))
+        web["https://img.example/1.png"] = png(1, true); web["https://img.example/2.png"] = png(2, true); web["https://img.example/old.png"] = png(3, true)
+        web["https://img.example/new.png"] = png(1, false)
+        val r = repo()
+        r.ready(); r.setConsent(true); r.refresh(force = true)
+        val old = holdOn("https://img.example/old.png")
+        val job = r.start(r.cache.value!!.articles, s)
+        until { "https://img.example/old.png" in asked }
+        web["https://a.example/feed"] = rss("a", item(1, "1"), item(2, "2"), item(3, "new")); r.refresh(force = true)
+        old.countDown()
+        until { r.cache.value!!.articles.all { it.picture != null } }
+        job.cancelAndJoin()
+        assertFalse(r.cache.value!!.status["https://a.example/feed"]!!.template)
+        assertTrue("写真はどれも残る", r.cache.value!!.articles.all { it.picture!!.key != null })
+        assertTrue("https://img.example/new.png" in asked)
+    }
+
+    /** 決まり文句は、1 件ずつ別々に届いても、サイトごとに見分けて使わない。サイトが自分で配った説明は消さない。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.stock"]) fun stockPhrasesStayAway(): Unit = runBlocking {
+        val s = setUp(site("a"), site("b"))
+        val words = "毎日のくらしに役立つ、新しい話題と読み物をお届けしています。"
+        web["https://a.example/feed"] = rss("a", 1 to "", 2 to "", 3 to ""); web["https://b.example/feed"] = rss("b", 4 to "")
+        (1..3).forEach { web["https://a.example/$it"] = page("a", it, words) }; web["https://b.example/4"] = page("b", 4, words)
+        val r = repo()
+        r.ready(); r.setConsent(true); r.refresh(force = true)
+        fun of(name: String) = r.cache.value!!.articles.first { it.title == name }
+        r.prepare(listOf(of("a 1"), of("b 4")), s)
+        assertEquals(words, of("a 1").summary)
+        assertEquals("別のサイトの同じ文は数えない", words, of("b 4").summary)
+        r.prepare(listOf(of("a 2")), s)
+        assertEquals("", of("a 1").summary); assertEquals("", of("a 2").summary)
+        r.prepare(listOf(of("a 3")), s)
+        assertEquals("消した後の 3 件目にも使わない", "", of("a 3").summary)
+        // 補った後にサイトが自分で配った説明は、同じ文がほかにあっても残す
+        web["https://b.example/feed"] = rss("b", 4 to "<description>$words</description>", 5 to ""); web["https://b.example/5"] = page("b", 5, words)
+        r.refresh(force = true)
+        r.prepare(listOf(of("b 5")), s)
+        assertEquals("", of("b 5").summary)
+        assertEquals(words, of("b 4").summary)
+    }
+
+    /** 遅い画像で枠が埋まっていても、空いた枠は、今見えている所から使う。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.order"]) fun freeLanesGoToWhatIsVisibleNow(): Unit = runBlocking {
+        val s = setUp(site("a"))
+        web["https://a.example/feed"] = rss("a", *Array(20) { it + 1 to "<description>説明がある</description><enclosure url=\"https://img.example/${it + 1}.png\" type=\"image/png\"/>" })
+        (1..20).forEach { web["https://img.example/$it.png"] = png(it % 3 + 1, false) }
+        val gates = (1..6).map { holdOn("https://img.example/$it.png") }
+        val r = repo()
+        r.ready(); r.setConsent(true); r.refresh(force = true); asked.clear()
+        val list = r.cache.value!!.articles.sortedByDescending { it.time }
+        val wanted = MutableStateFlow(list.take(14).map { it.id })
+        val job = r.start(list, s, wanted)
+        until { asked.size == 6 }
+        wanted.value = list.drop(14).map { it.id }
+        delay(100)
+        gates[0].countDown()
+        until { list.drop(14).all { a -> r.cache.value!!.articles.first { it.id == a.id }.picture != null } }
+        assertEquals("通り過ぎた 7〜14 は取りに行かない", (1..6).toSet() + (15..20), asked.map { it.substringAfterLast('/').removeSuffix(".png").toInt() }.toSet())
+        assertEquals("二重に取らない", asked.size, asked.toSet().size)
+        withTimeout(3000) { job.cancelAndJoin() }
+    }
+
+    /** 書けなくても落ちず、前の中身が残る。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.full"]) fun failedWritesKeepTheOldFile(): Unit = runBlocking {
+        val dir = context.filesDir.resolve("kept").apply { mkdirs() }
+        val file = KeptFile(dir.resolve("x.json"), String.serializer())
+        assertNull(file.read())
+        assertTrue(file.write { "前" })
+        // 書く途中のファイルを作れないようにする
+        dir.resolve("x.json.new/block").mkdirs()
+        assertFalse(file.write { "後" })
+        assertTrue(dir.resolve("x.json").readText().contains("前"))
     }
 
     /** 圧縮したことを知らせずに送ってくるサイトも読める。 */

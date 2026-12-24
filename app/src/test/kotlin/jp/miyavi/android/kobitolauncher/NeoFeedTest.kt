@@ -69,6 +69,7 @@ class NeoFeedTest {
     }
 
     private fun start(enabled: Boolean, feed: FakeFeed, then: (ScreenDriver, ActivityController<LauncherActivity>) -> Unit) {
+        LauncherSettings.neoFeedOffered = true
         shadowOf(app).setComponentNameAndServiceForBindService(name, feed)
         val layout = HomeLayout(pages = listOf(Page(1, listOf(AppItem(1, AppKey("a", "a"), Cell(1, 2)))), Page(2, listOf(AppItem(2, AppKey("b", "b"), Cell(2, 2))))), nextId = 5)
         runBlocking { app.store.replaceAll(layout, emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = enabled, feedSource = jp.miyavi.android.kobitolauncher.core.model.FeedSource.NeoFeed)) }

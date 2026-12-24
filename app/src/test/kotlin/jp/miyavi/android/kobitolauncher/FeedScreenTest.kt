@@ -11,6 +11,10 @@ import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
 import jp.miyavi.android.kobitolauncher.core.feed.FeedCache
 import jp.miyavi.android.kobitolauncher.core.feed.FeedPicture
 import jp.miyavi.android.kobitolauncher.core.feed.FeedSiteStatus
+import jp.miyavi.android.kobitolauncher.core.model.AppItem
+import jp.miyavi.android.kobitolauncher.core.model.AppKey
+import jp.miyavi.android.kobitolauncher.core.model.Cell
+import jp.miyavi.android.kobitolauncher.core.model.FeedEntrance
 import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
@@ -35,7 +39,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FeedScreenTest {
     private val app get() = RuntimeEnvironment.getApplication() as LauncherApplication
-    private val sites = listOf(FeedSite("https://a.example/feed", "あさの技術"), FeedSite("https://b.example/feed", "まちの電波"))
+    private var sites = listOf(FeedSite("https://a.example/feed", "あさの技術"), FeedSite("https://b.example/feed", "まちの電波"))
+
+    /** ホームが場所を譲る様子を見るためのアイコン（入っていないアプリでも、置いた物として描かれる）。 */
+    private val icons = List(12) { i -> AppItem(10L + i, AppKey("a$i", "a"), Cell(i % 4, 1 + i / 4)) }
 
     private fun articles(count: Int): List<FeedArticle> {
         val dir = app.cacheDir.resolve("feed").apply { mkdirs() }
@@ -50,7 +57,7 @@ class FeedScreenTest {
                 Canvas(b).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 960f, 540f, Color.HSVToColor(floatArrayOf(i * 47f % 360, 0.55f, 0.8f)), Color.HSVToColor(floatArrayOf((i * 47f + 70) % 360, 0.5f, 0.45f)), Shader.TileMode.CLAMP) })
                 dir.resolve(key).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
-            val s = sites[i % 2]
+            val s = sites[i % sites.size]
             FeedArticle("https://x.example/$i", s.url, s.name, if (i == 3) "短い見出し" else "記事 $i 折りたたむ太陽電池、ベランダの一枚で冷蔵庫がまる一日動いた", "朝の光が差し込む窓辺で、その試みは静かに始まった。", "https://x.example/$i", now - i * 60_000L, picture = FeedPicture(key))
         }
     }
@@ -64,13 +71,15 @@ class FeedScreenTest {
         return mapOf(sites[0].url to FeedSiteStatus(icon = "iconc", iconAt = now), sites[1].url to FeedSiteStatus(iconAt = now))
     }
 
-    private fun home(count: Int = 25, consent: Boolean = true, withSites: Boolean = true, layout: FeedLayout = FeedLayout.Magazine, glass: Boolean = false, then: (ScreenDriver, LauncherActivity) -> Unit) {
+    private fun home(count: Int = 25, consent: Boolean = true, withSites: Boolean = true, layout: FeedLayout = FeedLayout.Magazine, glass: Boolean = false, entrance: FeedEntrance = FeedEntrance.Rows, translate: Boolean = false, title: (Int) -> String? = { null }, siteCount: Int = 2, waiting: Boolean = false, then: (ScreenDriver, LauncherActivity) -> Unit) {
+        if (siteCount > 2) sites = sites + List(siteCount - 2) { FeedSite("https://s$it.example/feed", "サイト ${it + 3}") }
+        ScreenDriver.paced()
         runBlocking {
-            app.store.replaceAll(HomeLayout(pages = listOf(Page(1))), emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = true, feedSites = if (withSites) sites else emptyList(), feedLayout = layout, translucency = glass))
+            app.store.replaceAll(HomeLayout(pages = listOf(Page(1, icons)), nextId = 40), emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = true, feedSites = if (withSites) sites else emptyList(), feedLayout = layout, feedEntrance = entrance, feedTranslate = translate, translucency = glass))
             app.store.setFeedConsent(consent)
         }
         // 前の更新は「今」。開いても更新しないので、通信しない
-        app.filesDir.resolve("feed.json").writeText(LauncherJson.encodeToString(FeedCache.serializer(), FeedCache(if (count > 0) articles(count) else emptyList(), status = status(), refreshedAt = System.currentTimeMillis())))
+        app.filesDir.resolve("feed.json").writeText(LauncherJson.encodeToString(FeedCache.serializer(), FeedCache(if (count > 0) articles(count).mapIndexed { i, x -> title(i)?.let { x.copy(title = it, summary = "It takes better photos at night.") } ?: x }.mapIndexed { i, x -> if (waiting) x.copy(picture = null, feedImage = "https://img.example/$i.png") else x } else emptyList(), status = status(), refreshedAt = System.currentTimeMillis())))
         if (glass) wallpaper()
         val controller = Robolectric.buildActivity(LauncherActivity::class.java).setup()
         val screen = ScreenDriver(controller.get())
@@ -100,7 +109,7 @@ class FeedScreenTest {
         s.openFeed(a)
         s.shot("f2_feed")
         // 記事を開き、下へ引いて閉じる
-        val card = s.at(0.4f, 0.45f)
+        val card = s.at(0.4f, 0.38f)
         s.touch(card, 40); s.pass(700)
         assertNotNull(s.find("サイトで読む"))
         s.shot("f3_article")
@@ -122,30 +131,42 @@ class FeedScreenTest {
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.save"]) fun swipeSavesAndTabsFilter() = home(layout = FeedLayout.List) { s, a ->
         s.openFeed(a)
         s.shot("f6_list")
+        val savedOnly = "保存した記事だけを表示"
+        assertNull("保存が無ければ、ボタンも無い", s.described(savedOnly))
         s.swipe(s.at(0.15f, 0.4f), s.at(0.6f, 0.4f)); s.pass(700)
         assertEquals(1, app.feed.cache.value!!.articles.count { it.saved })
         assertEquals("払っても面は閉じない", 1f, a.originalFeed.progress, 0.001f)
-        assertNotNull(s.find("保存"))
+        assertTrue("設定ボタンの左", s.described(savedOnly)!!.boundsInRoot.right <= s.described("フィードの設定")!!.boundsInRoot.left)
         s.shot("f7_saved")
-        s.tap("まちの電波"); s.pass(800)
-        s.shot("f8_tab")
-        s.tap("保存"); s.pass(800)
-        assertEquals("保存のタブには 1 件だけ", 1, app.feed.cache.value!!.articles.count { it.saved })
+        fun cards() = (0 until 25).count { n -> s.reads("記事 $n ") }
+        s.touch(s.described(savedOnly)!!.boundsInRoot.center, 40); s.pass(800)
+        s.shot("f8b_saved_only")
+        assertEquals("保存した 1 件だけ", 1, cards())
+        s.touch(s.described(savedOnly)!!.boundsInRoot.center, 40); s.pass(800)
+        assertTrue("もう一度押すと戻る", cards() > 1)
+        // 絞ったまま最後の保存を外すと、ボタンは消えて前のタブへ
+        s.touch(s.described(savedOnly)!!.boundsInRoot.center, 40); s.pass(800)
+        s.swipe(s.at(0.15f, 0.16f), s.at(0.6f, 0.16f)); s.pass(1200)
+        assertNull(s.described(savedOnly))
+        assertTrue(cards() > 1)
         // 途中まで引いて戻すと、開いたまま
         s.swipe(s.at(0.9f, 0.7f), s.at(0.7f, 0.7f), steps = 30); s.pass(700)
         assertEquals(1f, a.originalFeed.progress, 0.001f)
     }
 
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.invite"]) fun asksBeforeConnecting() = home(count = 0, consent = false, withSites = false) { s, a ->
-        s.openFeed(a)
-        s.shot("f9_invite")
+        s.swipe(s.at(0.15f, 0.6f), s.at(0.85f, 0.6f)); s.pass(700)
+        assertEquals("許可するまで引き出せない", 0f, a.originalFeed.progress, 0.001f)
         assertEquals(false, app.feed.consent.value)
-        s.tap("接続を許可"); s.pass(900)
-        assertEquals(true, app.feed.consent.value)
-        // 続けて、その場でサイトを選ぶ
+        runBlocking { app.feed.setConsent(true) }; s.pass(600)
+        s.openFeed(a)
+        // その場でサイトを選ぶ
         s.shot("f10_pick")
+        assertNotNull("はじめから 3 つ選んである", s.find("3 件ではじめる"))
+        s.tap("すまほん!!"); s.pass(400)
+        assertNotNull("外せる", s.find("2 件ではじめる"))
         s.tap("ケータイ Watch"); s.pass(400)
-        assertNotNull(s.find("1 件ではじめる"))
+        assertNotNull("足せる", s.find("3 件ではじめる"))
         // 選んで始めるところは通信するので、ここまで
     }
 
@@ -156,17 +177,173 @@ class FeedScreenTest {
         assertTrue(a.originalFeed.ready)
     }
 
-    /** タブは見出しの日付と同じく、上へ送ると消える（カードが沈む所に重ねない）。一番上へ戻ると、また押せる。 */
-    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.glass"]) fun tabsLeaveWithTheList() = home(glass = true) { s, a ->
+    /** フィード演出の 3 つとも: 指に付いて途中で止まり、離せば戻り、開ききれば記事は置き場所にある。 */
+    private fun entrance(which: FeedEntrance) = home(glass = true, entrance = which) { s, a ->
+        val feed = a.originalFeed
+        val h = s.decor.height.toFloat()
+        val name = which.name.lowercase()
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.15f, 0.6f), s.at(0.45f, 0.6f)) { s.pass(64); s.shot("k1_$name") }
+        s.pass(900)
+        assertEquals("引き足りなければ、止めて離すと戻る", 0f, feed.progress, 0.001f)
+        s.shot("k2_${name}_back")
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.15f, 0.6f), s.at(0.75f, 0.6f)) {
+            s.pass(48)
+            val p = feed.progress
+            assertTrue("$p", p in 0.45f..0.62f)
+            s.shot("k3_$name")
+            s.pass(600)
+            assertEquals("止めている間は変わらない", p, feed.progress, 0.001f)
+        }
+        s.pass(1200)
+        assertEquals(1f, feed.progress, 0.001f)
+        listOf(0f, 0.3f, 0.6f, 1f).forEach { assertEquals("記事は置き場所", 0f, feed.stage.feedShift(h * it), 0.5f) }
+        s.shot("k4_${name}_open")
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.85f, 0.3f), s.at(0.25f, 0.3f), atOnce = true) { s.pass(48); s.shot("k5_${name}_closing") }
+        s.pass(1200)
+        assertEquals(0f, feed.progress, 0.001f)
+    }
+
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.rows"]) fun rowsTradePlaces() = entrance(FeedEntrance.Rows)
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.bloom"]) fun shapeBlooms() = entrance(FeedEntrance.Bloom)
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.edge"]) fun edgePushes() = entrance(FeedEntrance.Edge)
+
+    /** 端末の中の AI の翻訳: 一覧の見出しと開いた記事が訳になり、原文に戻せる。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.words"]) fun translatesOnDevice() {
+        val model = FakeModel(answer = { if ("headline" in it) "Pixel 11 のカメラに賢い新モード、今月の大型アップデートで追加" else "夜でもきれいに撮れる。" })
+        app.localModel = { model }
+        home(count = 6, translate = true, title = { if (it == 0) "Pixel 11 gets a smarter camera mode in this month’s big update" else null }) { s, a ->
+            assertTrue("開くまで動かない", model.asked.isEmpty())
+            fun until(what: String, done: () -> Boolean) { var n = 0; while (!done()) { assertTrue(what, n++ < 300); s.pass(16) } }
+            model.gate.value = false
+            s.openFeed(a)
+            until("訳し始める") { app.translator.working.value == setOf("https://x.example/0") }
+            repeat(4) { s.pass(112); s.shot("t0_a_working$it") }
+            model.gate.value = true
+            until("訳せる") { app.translator.words.value.isNotEmpty() }
+            repeat(8) { s.pass(144); s.shot("t0_b_swap$it") }
+            s.pass(1500)
+            assertEquals(emptySet<String>(), app.translator.working.value)
+            assertEquals("日本語の記事は頼まない", 1, model.asked.size)
+            s.shot("t1_list")
+            model.gate.value = false
+            s.touch(s.at(0.4f, 0.4f), 40); s.pass(900); s.shot("t1b_reading")
+            assertTrue(jp.miyavi.android.kobitolauncher.core.feed.FeedTranslator.bodyKey("https://x.example/0") in app.translator.working.value)
+            model.gate.value = true
+            until("本文も訳せる") { s.find("夜でもきれいに撮れる。") != null }; s.pass(1000)
+            assertNotNull(s.find("Pixel 11 のカメラに賢い新モード、今月の大型アップデートで追加")); assertNotNull(s.find("夜でもきれいに撮れる。"))
+            s.shot("t2_article")
+            s.tap("原文を表示"); s.pass(400)
+            assertNotNull(s.find("Pixel 11 gets a smarter camera mode in this month’s big update"))
+            s.tap("翻訳を表示"); s.pass(400)
+            assertNotNull(s.find("夜でもきれいに撮れる。"))
+        }
+    }
+
+    private val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** 画像のサイトの代わり。[gate] が開くまで答えない（切られたら、待つのをやめる）。 */
+    private fun images(gate: java.util.concurrent.CountDownLatch) {
+        val image = java.io.ByteArrayOutputStream().also { out ->
+            val b = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+            Canvas(b).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 960f, 540f, 0xFFE4572E.toInt(), 0xFF2E86AB.toInt(), Shader.TileMode.CLAMP) })
+            b.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }.toByteArray()
+        app.feedNet = { allowed ->
+            jp.miyavi.android.kobitolauncher.core.feed.FeedNet(allowed) { url ->
+                object : java.net.HttpURLConnection(url) {
+                    // 2 番の画像だけ、無い
+                    private val missing = url.path == "/2.png"
+                    private val cut = java.util.concurrent.atomic.AtomicBoolean()
+                    override fun getResponseCode(): Int { asked += url.path; while (!gate.await(5, java.util.concurrent.TimeUnit.MILLISECONDS)) if (cut.get()) throw java.io.IOException(); return if (missing) 404 else 200 }
+                    override fun getInputStream() = java.io.ByteArrayInputStream(image)
+                    override fun getHeaderField(name: String): String? = null
+                    override fun getContentType(): String? = null
+                    override fun disconnect() { cut.set(true) }
+                    override fun usingProxy() = false
+                    override fun connect() = Unit
+                }
+            }
+        }
+        val manager = app.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance()
+        org.robolectric.Shadows.shadowOf(caps).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        org.robolectric.Shadows.shadowOf(manager).setNetworkCapabilities(manager.activeNetwork, caps)
+    }
+
+    /** 閉じている間は画像を取りに行かず、開いている途中で閉じたら止まる。画像が届かなくても、次の記事の文字は出る。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.quiet"]) fun connectsOnlyWhileOpenAndNeverHoldsTheWords() {
+        images(java.util.concurrent.CountDownLatch(1))
+        home(waiting = true) { s, a ->
+            s.pass(1000)
+            assertEquals("先に組んだだけでは通信しない", emptyList<String>(), asked.toList())
+            s.openFeed(a); s.pass(300)
+            assertTrue(asked.isNotEmpty())
+            repeat(10) { s.swipe(s.at(0.5f, 0.9f), s.at(0.5f, 0.15f), steps = 6); s.pass(300) }
+            assertTrue("画像が 1 枚も届かなくても、続きが読める", (12..24).any { s.reads("記事 $it ") })
+            assertTrue(app.feed.cache.value!!.articles.all { it.picture == null })
+            s.swipe(s.at(0.85f, 0.5f), s.at(0.15f, 0.5f)); s.pass(900)
+            assertEquals(0f, a.originalFeed.progress, 0.001f)
+            val n = asked.size
+            s.pass(1000)
+            assertEquals("閉じたら、新しくは取りに行かない", n, asked.size)
+            assertTrue("取れなかったことにはしない", app.feed.cache.value!!.articles.all { it.picture == null })
+        }
+    }
+
+    /** 画像を待っている間も文字は読め、届いた画像から出る。無かった記事は場所が閉じ、カードの形は変わらない。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.arrive"]) fun picturesArriveOneByOne() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        images(gate)
+        home(count = 6, waiting = true) { s, a ->
+            fun until(what: String, done: () -> Boolean) { var n = 0; while (!done()) { assertTrue(what, n++ < 300); s.pass(16) } }
+            s.openFeed(a)
+            assertTrue("文字は先に読める", (0..3).filter { it != 3 }.all { s.reads("記事 $it ") })
+            assertTrue("まだ届いていない", app.feed.cache.value!!.articles.all { it.picture == null })
+            repeat(3) { s.pass(160); s.shot("w1_waiting$it") }
+            gate.countDown()
+            until("届く") { app.feed.cache.value!!.articles.all { it.picture != null } }
+            repeat(4) { s.shot("w2_arriving$it"); s.pass(64) }
+            s.pass(1500)
+            s.shot("w3_done")
+            val by = app.feed.cache.value!!.articles.associateBy { it.id }
+            assertNull(by["https://x.example/2"]!!.picture!!.key)
+            assertNotNull(by["https://x.example/0"]!!.picture!!.key)
+        }
+    }
+
+    /** 下のピル（案 C）: なぞると次々に切り替わり、離すと閉じる。押すと開いたままで、次に押して選べる。どちらも面は閉じない。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.pill"]) fun slidesThroughSources() = home(glass = true, siteCount = 9) { s, a ->
+        fun pill(name: String) = s.described("記事のサイト: $name")
+        fun names() = sites.map { it.name }
+        fun only(site: Int) = (0 until 25).filter { s.reads("記事 $it ") }.let { it.isNotEmpty() && it.all { n -> n % 9 == site } }
         s.openFeed(a)
-        s.shot("j1_top")
-        repeat(2) { s.flick(s.at(0.5f, 0.85f), s.at(0.5f, 0.4f)); s.pass(500); s.shot("j2_scroll$it") }
-        assertNull("記事に重ねて残さない", s.find("まちの電波"))
-        repeat(3) { s.flick(s.at(0.5f, 0.35f), s.at(0.5f, 0.85f)); s.pass(700) }
-        s.touch(requireNotNull(s.find("まちの電波")).boundsInRoot.center, 40); s.pass(800)
-        s.shot("j3_tab")
-        val y = s.find("すべて")!!.boundsInRoot.center.y
-        s.flick(Offset(s.decor.width * 0.5f, y), Offset(s.decor.width * 0.5f, y + 60f)); s.pass(600)
+        s.shot("p1_closed")
+        val small = requireNotNull(pill("すべて")).boundsInRoot
+        val y = small.center.y
+        s.drag(android.os.SystemClock.uptimeMillis(), small.center, Offset(s.decor.width * 0.87f, y), steps = 30, atOnce = true) {
+            s.pass(300); s.shot("p2_right")
+            assertTrue("右の端は最後のサイト", pill(names().last()) != null)
+            assertTrue(only(8))
+        }
+        s.pass(900)
+        s.shot("p3_chosen")
+        assertTrue("離すと閉じる", pill(names().last())!!.boundsInRoot.width < s.decor.width * 0.6f)
+        assertEquals("面は閉じない", 1f, a.originalFeed.progress, 0.001f)
+        // ゆっくり戻すと、途中のサイトを全部通る
+        s.drag(android.os.SystemClock.uptimeMillis(), Offset(s.decor.width * 0.5f, y), Offset(s.decor.width * 0.12f, y), steps = 2, atOnce = true) { s.pass(400); s.shot("p4_left"); assertNotNull(pill("すべて")) }
+        s.pass(900)
+        assertEquals(1f, a.originalFeed.progress, 0.001f)
+    }
+
+    /** 押しただけなら少しの間開いたままで、次に押して選べる（待つ時間は実時間なので、描画の軽い画面で確かめる）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.pilltap"]) fun tapKeepsThePillOpen() = home(siteCount = 9) { s, a ->
+        s.openFeed(a)
+        val small = s.described("記事のサイト: すべて")!!.boundsInRoot
+        s.drag(android.os.SystemClock.uptimeMillis(), small.center, small.center, steps = 1, atOnce = true) { }
+        assertTrue("開いたまま", s.described("記事のサイト: すべて")!!.boundsInRoot.width > s.decor.width * 0.7f)
+        s.touch(small.center, 40); s.pass(900)
+        assertNull("押したサイトを選んだ", s.described("記事のサイト: すべて"))
+        assertTrue(sites.any { s.described("記事のサイト: ${it.name}") != null })
         assertEquals(1f, a.originalFeed.progress, 0.001f)
     }
 

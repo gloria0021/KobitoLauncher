@@ -69,6 +69,8 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            // 画面を組み立てる試験は 1 本ごとに別の環境を作るので、標準の 512MB では全部を続けて走らせると足りなくなる
+            all { it.maxHeapSize = "3g" }
         }
     }
 }
@@ -101,6 +103,7 @@ dependencies {
     implementation(libs.haze.glass)
     implementation(libs.haze.glass.material3)
     implementation(libs.material.kolor)
+    implementation(libs.genai.prompt)
 
     implementation(libs.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
