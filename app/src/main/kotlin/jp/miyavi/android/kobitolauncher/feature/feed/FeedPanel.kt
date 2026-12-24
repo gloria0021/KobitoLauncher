@@ -107,6 +107,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -230,6 +232,9 @@ fun FeedPanel(
     var before by rememberSaveable { mutableStateOf(TAB_ALL) }
     val sites = settings.feedSites
     val hasSaved = cache?.articles?.any { it.saved } == true
+    val flights = remember { SaveFlights() }
+    // 初めての保存では、印が着いてからボタンを出す
+    val showsSaved = hasSaved && (flights.incoming.isEmpty() || cache?.articles?.any { it.saved && it.id !in flights.incoming } == true)
     // 見ていたサイトが無くなったら「すべて」へ
     fun known(t: String) = t.takeIf { it == TAB_ALL || sites.any { s -> s.url == it } } ?: TAB_ALL
     LaunchedEffect(sites, hasSaved) { tab = if (tab == TAB_SAVED) (if (hasSaved) tab else known(before)) else known(tab) }
@@ -398,6 +403,15 @@ fun FeedPanel(
         }
     }
 
+    /** 保存が決まったカードの隣ほど、離れる向きへ大きくよける。 */
+    fun nudgeOf(id: String): Float {
+        val hit = flights.nudged ?: return 0f
+        if (hit == id) return 0f
+        val seen = state.layoutInfo.visibleItemsInfo
+        val a = seen.firstOrNull { it.key == hit } ?: return 0f
+        val b = seen.firstOrNull { it.key == id } ?: return 0f
+        return when (b.index - a.index) { 1 -> 1f; -1 -> -1f; 2 -> 0.4f; -2 -> -0.4f; else -> 0f }
+    }
     fun save(a: FeedArticle, on: Boolean) { scope.launch { repo.setSaved(a, on) } }
     fun openArticle(card: Entry.Card, from: Rect) {
         scope.launch { repo.markRead(card.article.id) }
@@ -490,11 +504,14 @@ fun FeedPanel(
                                 article = e.article.translated(wordsOf(e.article)), kind = e.kind, picture = e.picture, waiting = e.waiting,
                                 sink = Modifier.feedSink(state, e, feed, pull, fresh, { fresh = fresh - e.key }, removed, side, with(density) { bar.toPx() }),
                                 onOpen = { openArticle(e, it) },
-                                onSave = { save(e.article, !e.article.saved) },
+                                onSave = { save(e.article, !e.article.saved) }, flights = flights,
                                 extraActions = listOf(stringResource(R.string.feed_share) to { actions.shareLink(e.article.title, e.article.link) }, stringResource(R.string.feed_open_site) to { actions.openLink(e.article.link, Rect.Zero) }),
                                 modifier = place.padding(horizontal = Dimens.feedSide).padding(bottom = if (e.bottom) Spacing.m else 3.dp)
                                     // 開いた記事は、開いた面がそのカード自身なので、元の場所には出さない
-                                    .graphicsLayer { alpha = if (open?.article?.id == e.key) 0f else 1f },
+                                    .graphicsLayer {
+                                        alpha = if (open?.article?.id == e.key) 0f else 1f
+                                        translationY = flights.nudge.value * nudgeOf(e.key) * Spacing.s.toPx()
+                                    },
                             )
                         }
                     }
@@ -504,8 +521,9 @@ fun FeedPanel(
                 }
                 val tone = rememberCardTone(entries, state, bar)
                 LaunchedEffect(tone) { feed.cardTone = tone }
+                SaveFlightLayer(flights, scope)
                 PullMark(pull, bar, with(density) { FEED_PULL_THRESHOLD.toPx() }, Modifier.ridesIn(feed, side))
-                FeedHeader(entries, state, pull, statusTop, feed, saved = (tab == TAB_SAVED).takeIf { hasSaved }, onSaved = { on -> haptics.toggle(on); if (on) { before = tab; tab = TAB_SAVED } else tab = known(before) }, actions::openFeedSettings, Modifier.ridesIn(feed, side))
+                FeedHeader(entries, state, pull, statusTop, feed, saved = (tab == TAB_SAVED).takeIf { showsSaved }, flights = flights, onSaved = { on -> haptics.toggle(on); if (on) { before = tab; tab = TAB_SAVED } else tab = known(before) }, actions::openFeedSettings, Modifier.ridesIn(feed, side))
                 if (sites.size > 1) {
                     val all = stringResource(R.string.feed_tab_all)
                     val sources = remember(sites, icons, all) { listOf(FeedSource(all, null, R.drawable.ic_huge_layers)) + sites.map { FeedSource(it.name, icons[it.url], R.drawable.ic_huge_news) } }
@@ -669,7 +687,7 @@ private fun FeedDay(label: String, list: LazyListState, key: String, modifier: M
  * [saved] は、保存した記事だけに絞っているか（保存が 1 つも無ければ null で、ボタンを出さない）。
  */
 @Composable
-private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull, statusTop: androidx.compose.ui.unit.Dp, feed: OriginalFeed, saved: Boolean?, onSaved: (Boolean) -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull, statusTop: androidx.compose.ui.unit.Dp, feed: OriginalFeed, saved: Boolean?, flights: SaveFlights, onSaved: (Boolean) -> Unit, onSettings: () -> Unit, modifier: Modifier) {
     val haptics = LocalLauncherHaptics.current
     val motion = MaterialTheme.motionScheme
     val days = rememberUpdatedState(remember(entries) { entries.filterIsInstance<Entry.Card>().associate { it.key to it.day } })
@@ -711,13 +729,19 @@ private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull
         }
         val spec = onBackdrop()
         val gearBand = rememberGlassBand()
+        val density = LocalDensity.current
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         Row(Modifier.align(Alignment.TopEnd).padding(end = Spacing.l), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         AnimatedVisibility(
             saved != null, enter = scaleIn(motion.defaultSpatialSpec(), 0.4f) + fadeIn(motion.defaultEffectsSpec()),
             exit = scaleOut(motion.fastSpatialSpec(), 0.4f) + fadeOut(motion.fastEffectsSpec()), label = "feedSavedButton",
-        ) { FeedSavedButton(saved == true, onSaved) }
+        ) { Box(Modifier.graphicsLayer { val s = 1f + 0.9f * flights.bump.value; scaleX = s; scaleY = s; rotationZ = flights.bump.value * 60f }) { FeedSavedButton(saved == true, onSaved) } }
         Box(
-            Modifier.size(Dimens.minTouchTarget).glassPanel(spec, CircleShape, gearBand).clip(CircleShape).clickable(role = Role.Button, onClick = onSettings),
+            Modifier.size(Dimens.minTouchTarget).onGloballyPositioned { c ->
+                // 保存ボタンは、設定の隣（読む向きの手前）に出る
+                val step = c.size.width + with(density) { Spacing.xs.toPx() }
+                flights.target = c.boundsInRoot().center - Offset(if (rtl) -step else step, 0f)
+            }.glassPanel(spec, CircleShape, gearBand).clip(CircleShape).clickable(role = Role.Button, onClick = onSettings),
             contentAlignment = Alignment.Center,
         ) { GlassInk(spec, gearBand) { Icon(painterResource(R.drawable.ic_huge_settings), contentDescription = stringResource(R.string.feed_settings_cd), modifier = Modifier.size(22.dp)) } }
         }

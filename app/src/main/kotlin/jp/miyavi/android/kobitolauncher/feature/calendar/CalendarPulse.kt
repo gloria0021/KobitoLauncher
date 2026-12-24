@@ -6,7 +6,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -17,9 +16,6 @@ import androidx.compose.ui.graphics.vector.PathParser
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarSky
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * 「今」の印が応える動き。面が開ききった・ビューが替わった・予定が始まった、の 1 回ごとに [kick] で起き、ばねで収まったら止まる
@@ -59,22 +55,6 @@ internal fun smooth(from: Float, to: Float, v: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-/** 9 枚のクッキー形（今いる所の印）。 */
-internal fun DrawScope.cookie(path: Path, center: Offset, radius: Float, turn: Float, color: Color) {
-    if (radius <= 0f) return
-    path.rewind()
-    for (i in 0 until COOKIE_POINTS) {
-        val a = i / COOKIE_POINTS.toFloat() * 2f * PI.toFloat()
-        val r = radius * (1f + 0.1f * cos(9f * a))
-        val b = a + turn * PI.toFloat() / 180f
-        val x = center.x + cos(b) * r
-        val y = center.y + sin(b) * r
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    drawPath(path, color)
-}
-
 /** 輪郭の無い、柔らかい光。 */
 internal fun DrawScope.halo(center: Offset, radius: Float, color: Color, alpha: Float) {
     if (alpha <= 0.01f || radius <= 0f) return
@@ -111,7 +91,6 @@ internal fun DrawScope.moon(center: Offset, size: Float, rise: Float, bright: Bo
     }
 }
 
-private const val COOKIE_POINTS = 72
 private const val VIEW = 48f
 private val RayStroke = Stroke(2.8f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
 private val SunRays = PathParser().parsePathString("M8.59,21.99L3.27,20.26M14.48,13.89L11.19,9.36M24,10.8L24,5.2M33.52,13.89L36.81,9.36M39.41,21.99L44.73,20.26").toPath()

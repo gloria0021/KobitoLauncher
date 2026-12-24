@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,6 +84,7 @@ import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
 import jp.miyavi.android.kobitolauncher.core.feed.FeedOrder
 import jp.miyavi.android.kobitolauncher.core.feed.FeedPictures
 import jp.miyavi.android.kobitolauncher.launcherApp
+import kotlinx.coroutines.launch
 
 /** カードの面と文字の色。文字だけのカードはテーマの色の面にする（FR-022）。重なるので、面はどれも透けない色。 */
 @Composable
@@ -286,6 +288,8 @@ internal fun FeedCard(
     sink: Modifier,
     onOpen: (Rect) -> Unit,
     onSave: () -> Unit,
+    /** 保存の印を、保存ボタンへ飛ばす所。 */
+    flights: SaveFlights,
     extraActions: List<Pair<String, () -> Unit>>,
     modifier: Modifier = Modifier,
 ) {
@@ -295,10 +299,26 @@ internal fun FeedCard(
     val bounds = rememberBoundsRef()
     var pressed by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (pressed) PRESS_SCALE + (1f - PRESS_SCALE) / 2 else 1f, motion.fastSpatialSpec(), label = "feedPress")
-    val badge by animateFloatAsState(if (article.saved) 1f else 0f, motion.defaultSpatialSpec(), label = "feedSaved")
+    val burst = remember(article.id) { SaveBurst() }
+    val scope = rememberCoroutineScope()
+    val removed = rememberAnimationsRemoved()
+    val badge by animateFloatAsState(if (article.saved && !burst.running) 1f else 0f, motion.defaultSpatialSpec(), label = "feedSaved")
     val save by rememberUpdatedState(onSave)
     val open by rememberUpdatedState(onOpen)
     val saved by rememberUpdatedState(article.saved)
+    // 演出はカードと一緒に終わる。途中で画面の外へ出ても、保存は済んでいる
+    fun celebrate() {
+        if (removed) return
+        scope.launch {
+            var flown = false
+            try {
+                flights.begin(article.id, scope)
+                burst.play()
+                val b = bounds.value
+                if (!b.isEmpty) { flights.launch(article.id, b.topLeft + SaveBurst.markAt(b.width, b.height)); flown = true }
+            } finally { if (!flown) flights.drop(article.id) }
+        }
+    }
     val listMoving = LocalFeedMoving.current
     val context = LocalContext.current
     val saveLabel = stringResource(if (article.saved) R.string.feed_unsave else R.string.feed_save)
@@ -311,11 +331,12 @@ internal fun FeedCard(
                 .then(sink)
                 .feedFace(kind) { listMoving(); press }
                 .trackBounds(bounds)
+                .then(burst.paint(colors.primaryContainer, colors.primary, over = kind == FeedOrder.Kind.Hero && picture != null))
                 .pointerInput(article.id) {
                     detectTapGestures(
-                        onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                        onPress = { at -> pressed = true; val up = kotlinx.coroutines.CompletableDeferred<Unit>(); if (!removed && !saved) scope.launch { burst.press(at) { up.await() } }; try { tryAwaitRelease() } finally { up.complete(Unit); pressed = false } },
                         onTap = { open(bounds.value) },
-                        onLongPress = { pressed = false; haptics.toggle(!saved); save() },
+                        onLongPress = { pressed = false; haptics.toggle(!saved); if (saved) flights.drop(article.id) else celebrate(); save() },
                     )
                 }
                 .clearAndSetSemantics {

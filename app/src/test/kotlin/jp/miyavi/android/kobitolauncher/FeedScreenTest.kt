@@ -137,7 +137,17 @@ class FeedScreenTest {
         s.swipe(s.at(0.15f, 0.4f), s.at(0.6f, 0.4f)); s.pass(700)
         assertEquals("右へ払っても保存しない", 0, app.feed.cache.value!!.articles.count { it.saved })
         assertNull("右へ払っても記事は開かない", s.find("サイトで読む"))
-        s.touch(s.at(0.4f, 0.4f), 700); s.pass(700)
+        val hold = s.at(0.4f, 0.4f)
+        s.drag(android.os.SystemClock.uptimeMillis(), hold, hold, steps = 1) {
+            s.pass(330); s.shot("v1_hold")
+            // 決まった直後（色が広がっていく）を続けて撮る
+            repeat(6) { s.pass(32); s.shot("u$it") }
+            s.pass(64); s.shot("v2_spread")
+            assertEquals("指を離す前に決まる", 1, app.feed.cache.value!!.articles.count { it.saved })
+            assertNull("印が着くまで、保存ボタンは出さない", s.described(savedOnly))
+            s.pass(220); s.shot("v3_gather"); s.pass(150); s.shot("v4_fly"); s.pass(130); s.shot("v5_fly")
+        }
+        s.pass(900)
         assertEquals(1, app.feed.cache.value!!.articles.count { it.saved })
         assertEquals("長押しでは記事もメニューも開かない", 1f, a.originalFeed.progress, 0.001f)
         assertTrue("設定ボタンの左", s.described(savedOnly)!!.boundsInRoot.right <= s.described("フィードの設定")!!.boundsInRoot.left)

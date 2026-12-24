@@ -69,6 +69,7 @@ import jp.miyavi.android.kobitolauncher.core.calendar.Response
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarDimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.designsystem.cookie
 import jp.miyavi.android.kobitolauncher.core.model.CalendarView
 import java.time.Instant
 import java.time.LocalDate
