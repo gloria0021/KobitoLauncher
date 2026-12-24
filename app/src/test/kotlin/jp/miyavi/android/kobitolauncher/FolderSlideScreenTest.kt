@@ -71,24 +71,30 @@ class FolderSlideScreenTest {
     private fun ScreenDriver.hold(at: Offset, ms: Long = 1100) { down = SystemClock.uptimeMillis(); press(down, at); pass(ms) }
     private fun ScreenDriver.slide(from: Offset, to: Offset, steps: Int = 12) { for (i in 1..steps) { moveTo(down, from + (to - from) * (i / steps.toFloat())); pass(16) } }
 
+    /** 指を置いた所からの、dp での動き。 */
+    private fun ScreenDriver.dp(x: Float, y: Float) = Offset(x, y) * decor.resources.displayMetrics.density
+
     private companion object { const val SCREEN = "ja-w411dp-h914dp-420dpi" }
 
-    /** 長押しでメニューではなく列が出て、なぞると指の下のアプリへ替わる。離すと開き、フォルダは元へ戻る。 */
+    /** 長押しでメニューではなく列が出て、小さく動かした向きのアプリへ替わる。離すと開き、フォルダは元へ戻る。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.pick"]) fun slidesAndOpens() = home {
         shot("s1_home")
         val at = cell(0, 2)
         hold(at, 560); shot("s2_opening"); pass(500); shot("s3_open")
         assertTrue("メニューは出ない", !menuOpen())
         money.forEach { assertNotNull(it, icon("おかね", it)) }
-        val right = Offset(decor.width * 0.45f, at.y)
+        val right = at + dp(16f, 18f)
         slide(at, right); pass(400); shot("s4_pick")
-        // 選んだものが、いちばん大きい
+        // 右下へ動かせば右下。選んだものが、いちばん大きい
         val big = biggest("おかね", money)
-        assertTrue("指の近くのもの $big", icon("おかね", big)!!.boundsInRoot.let { kotlin.math.abs(it.center.x - right.x) < it.width * 1.6f })
+        assertEquals("バーコード決済", big)
         assertTrue("指に隠れない", icon("おかね", big)!!.boundsInRoot.bottom < at.y - 60f)
-        // 少し外すと、やめる
-        slide(right, right + Offset(0f, 190f)); pass(300); shot("s5_cancel")
-        lift(down, right + Offset(0f, 190f)); pass(900); shot("s6_back")
+        val up = at + dp(-16f, -18f)
+        slide(right, up); pass(400); assertEquals("左上へ動かせば左上", "みなと銀行", biggest("おかね", money))
+        // 格子の外まで外すと、やめる
+        val away = at + dp(0f, 100f)
+        slide(up, away); pass(300); shot("s5_cancel")
+        lift(down, away); pass(900); shot("s6_back")
         assertNull("列は片付く", icon("おかね", "カード"))
         assertNotNull(described("おかね"))
         // もう一度なぞって離すと、開く
@@ -106,12 +112,13 @@ class FolderSlideScreenTest {
         hold(at); lift(down, at); pass(4200)
         assertTrue("待つと閉じる", many.none { icon("ぜんぶ", it) != null })
         hold(at)
-        val first = at - Offset(50f, 0f)
+        val first = at + dp(-39f, -28f)
         slide(at, first); pass(500); shot("y3_first")
         assertEquals("アプリ 1", biggest("ぜんぶ", many))
-        slide(first, Offset(4f, at.y)); pass(500); shot("y2_last")
+        val last = at + dp(39f, 28f)
+        slide(first, last); pass(500); shot("y2_last")
         assertEquals("アプリ 12", biggest("ぜんぶ", many))
-        slide(Offset(4f, at.y), Offset(4f, at.y + 200f)); lift(down, Offset(4f, at.y + 200f)); pass(900)
+        slide(last, at + dp(39f, 110f)); lift(down, at + dp(39f, 110f)); pass(900)
         // 残っている列の中を押すと、その場で選んで開く
         hold(at); lift(down, at); pass(500)
         touch(icon("ぜんぶ", "アプリ 6")!!.boundsInRoot.center, 40); pass(1500)
@@ -143,9 +150,10 @@ class FolderSlideScreenTest {
     @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.slide.glass"]) fun dockOnGlass() = home(glass = true) {
         shot("d0_home")
         val at = described("ドック")?.boundsInRoot?.center ?: Offset(decor.width * 0.86f, decor.height * 0.84f)
-        hold(at, 1500); slide(at, Offset(decor.width * 0.55f, at.y)); pass(500); shot("d1_dock")
+        val pick = at + dp(-26f, -14f)
+        hold(at, 1500); slide(at, pick); pass(500); shot("d1_dock")
         assertTrue(many.take(5).all { icon("ドック", it) != null })
-        slide(Offset(decor.width * 0.55f, at.y), Offset(decor.width * 0.3f, decor.height * 0.62f), steps = 24); pass(900); shot("d2_carry")
+        slide(pick, Offset(decor.width * 0.3f, decor.height * 0.62f), steps = 24); pass(900); shot("d2_carry")
         lift(down, Offset(decor.width * 0.3f, decor.height * 0.62f)); pass(1200); shot("d3_dropped")
         assertNull("ホームへ移った", stored().dock.getOrNull(3))
     }
@@ -173,19 +181,21 @@ class FolderSlideScreenTest {
     /** スクエアのアイコンなら、ふくらみも角丸の四角。端のアプリでも形が崩れない。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.square"]) fun swellsInTheIconShape() = home(shape = IconShape.Square) {
         val at = cell(2, 4)
-        hold(at); slide(at, Offset(decor.width * 0.5f, at.y)); pass(500); shot("q1_square")
-        slide(Offset(decor.width * 0.5f, at.y), Offset(4f, at.y)); pass(500); shot("q2_square_first")
-        slide(Offset(4f, at.y), Offset(4f, at.y + 190f)); lift(down, Offset(4f, at.y + 190f)); pass(900)
+        val right = at + dp(39f, -28f); val first = at + dp(-39f, -28f); val away = at + dp(0f, 110f)
+        hold(at); slide(at, right); pass(500); shot("q1_square")
+        slide(right, first); pass(500); shot("q2_square_first")
+        slide(first, away); lift(down, away); pass(900)
     }
 
     /** 上に場所が無い一番上の段でも、選んだものが画面の中に見えて、全部に届く。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.top"]) fun worksInTheTopRow() = home(many12 = Cell(0, 0)) {
         val at = described("ぜんぶ")!!.boundsInRoot.center
         hold(at); shot("u1_top")
-        slide(at, Offset(decor.width * 0.5f, at.y)); pass(500); shot("u2_top_pick")
-        slide(Offset(decor.width * 0.5f, at.y), Offset(decor.width - 4f, at.y)); pass(600); shot("u3_top_last")
+        val last = at + dp(39f, 40f); val away = at + dp(39f, 130f)
+        slide(at, at + dp(-10f, -20f)); pass(500); shot("u2_top_pick")
+        slide(at + dp(-10f, -20f), last); pass(600); shot("u3_top_last")
         assertEquals("アプリ 12", biggest("ぜんぶ", many))
         assertTrue(icon("ぜんぶ", "アプリ 12")!!.boundsInRoot.let { it.top > 0f && it.bottom < decor.height })
-        slide(Offset(decor.width - 4f, at.y), Offset(decor.width - 4f, at.y + 190f)); lift(down, Offset(decor.width - 4f, at.y + 190f)); pass(900)
+        slide(last, away); lift(down, away); pass(900)
     }
 }

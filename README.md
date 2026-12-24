@@ -24,7 +24,7 @@ Choose from two kinds of translucency: Glass and Blur. It applies to widgets too
 
 ### Slide to open from a folder
 
-Long-press a small folder to fan out the apps inside. Keep your finger down, slide sideways to pick one, and lift to open it.
+Long-press a small folder to fan out the apps inside. Keep your finger on the folder, move it slightly like on a touchpad to pick one, and lift to open it.
 
 ### Widget stacks
 

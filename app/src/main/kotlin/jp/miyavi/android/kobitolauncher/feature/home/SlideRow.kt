@@ -52,18 +52,18 @@ internal class SpringValue(var x: Float) {
 }
 
 /**
- * 小のフォルダの長押しで広がる面の、形と動き（specs/004-smart-folder。モック kobitolauncher-folder-reach の A・小幅（大））。
- * フォルダの前の板が面へ伸び、板の小さなアイコンがそのまま格子の場所へ飛ぶ。指を小さく横へ動かすと、並びの順に 1 つずつ進む。
+ * 小のフォルダの長押しで広がる面の、形と動き（specs/004-smart-folder。モック kobitolauncher-folder-reach の C）。
+ * フォルダの前の板が面へ伸び、板の小さなアイコンがそのまま格子の場所へ飛ぶ。指はフォルダの上で小さく動かすだけで、動かした向きにあるものが選ばれる（タッチパッドのように）。
  *
  * 画面の座標（px）で持つ。右から左へ書く言語では、中では左右を裏返して計算し、出すときに戻す（[flip]）。
  * 値はフレームごとに [step] で進め、描く所で [watch] を呼んで読む（再構成しない）。
  */
 class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) {
     /**
-     * [face] はフォルダの絵（アイコンの大きさの正方形）、[top] は面が越えてはいけない上の端、[icon] は面のアイコンの大きさ、
+     * [width] と [height] は画面、[face] はフォルダの絵（アイコンの大きさの正方形）、[top] は面が越えてはいけない上の端、[icon] は面のアイコンの大きさ、
      * [label] は名前の行の高さ、[dp] は 1dp の px、[round] はアイコンの形の角の丸み（大きさに対する割合。0.5 で丸）。
      */
-    class Metrics(val width: Float, val top: Float, val face: Rect, val icon: Float, val label: Float, val dp: Float, val rtl: Boolean, val round: Float = 0.5f)
+    class Metrics(val width: Float, val height: Float, val top: Float, val face: Rect, val icon: Float, val label: Float, val dp: Float, val rtl: Boolean, val round: Float = 0.5f)
     class Laws(val fast: SpringLaw, val normal: SpringLaw)
 
     /** 面の 1 つ。[x]〜[size] は、今描くアイコンの真ん中と大きさ。 */
@@ -110,13 +110,13 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     var away = 0f; private set
     val out: Boolean get() = away > 0f || outside
     private var outside = false
-    /** 指の位置（裏返した座標）と、[origin] 番を選ぶ指の位置。 */
+    /** 指の横の位置（裏返した座標）。 */
     private var finger = face.center.x
-    private var anchor = finger
-    private var origin = 0
-    /** 長押しから続けてなぞっている。左右どちらへ離れても、最初のものから順に進む（触り直したときは、触ったものから左右へ）。 */
-    private var fromFirst = true
-    private var pace = 0f
+    private var fingerY = face.center.y
+    /** 指がここにあれば最初のもの（左上）、という位置。端を越えて動かした分だけ付いてくる。 */
+    private var corner0 = Offset.Zero
+    /** [corner0] の、置いたときの高さ。外れたかは、付いてきた分を入れずにここから測る。 */
+    private var rest = 0f
     /** 見えていない段があるときの、送った長さと行き先。 */
     private var scroll = 0f
     private var scrollTo = 0f
@@ -133,13 +133,9 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     /** 何かを選んでいる度合い。選んでいないものは、この分だけ引く。 */
     var focus = 0f; private set
 
-    /** 1 つ進むのに動かす指の長さ（「小幅（大）」。左上から始めると「小幅（中）」では最後までが長くなったので縮めた。マスター了承 2026-12-24）。 */
-    val stride: Float
-        get() {
-            val n = cells.size.coerceAtLeast(2)
-            // とても多いときも細かくしすぎない。ただし、画面の端から端までには収める
-            return max(min(STRIDE_MAX, STRIDE_ALL / (n - 1)) * dp, min(STRIDE_MIN * dp, m.width * 0.9f / n))
-        }
+    /** 隣の列・隣の段へ移るのに動かす指の長さ。5 段からは、全部の段が同じ長さに収まるように縮める。 */
+    val padX: Float get() = PAD_X * dp
+    val padY: Float get() = max(min(PAD_Y, PAD_ALL / max(1, lines - 1)), PAD_MIN).times(dp).coerceAtMost(m.height * 0.8f / lines)
 
     fun watch() { tick }
 
@@ -183,18 +179,17 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         row = place()
         choose(ids.indexOf(was))
         // 今の指の所から続ける
-        origin = (if (selected >= 0) selected else origin).coerceIn(0, max(0, cells.lastIndex)); anchor = finger; fromFirst = false
-        reveal(origin)
+        if (selected >= 0) { corner0 = Offset(finger - selected % columns * padX, fingerY - line(selected) * padY); rest = corner0.y; reveal(selected) } else reveal(0)
         tick++
     }
 
-    /** 長押しされた。[at] の近くのアイコンから順に飛び出す。 */
+    /** 長押しされた。[at] の近くのアイコンから順に飛び出す。押した所が、見えている格子の真ん中にあたる。 */
     fun spread(at: Offset) {
-        finger = flip(at.x); anchor = finger; outside = false; away = 0f
-        // いつも最初のもの（左上）から始める。広いほうへ動かせば、画面の中で最後まで届く速さにする
-        origin = 0; fromFirst = true
-        pace = min(stride, (max(finger, m.width - finger) - (REST + LEAD + STICK) * dp) / max(1, cells.lastIndex))
-        reveal(origin); if (open.x <= 0.01f) scroll = scrollTo
+        finger = flip(at.x); fingerY = at.y; outside = false; away = 0f
+        // 画面の端に近いフォルダでも、端の列・段まで指が届く所へ寄せる
+        corner0 = Offset(within(finger - (columns - 1) / 2f * padX, columns, padX, m.width), within(at.y - (seen - 1) / 2f * padY, lines, padY, m.height))
+        rest = corner0.y
+        reveal(0); if (open.x <= 0.01f) scroll = scrollTo
         open.to = 1f; near.to = 1f; carry.to = 0f
         cells.forEachIndexed { i, c ->
             val home = home(i, row)
@@ -205,6 +200,12 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         layout()
     }
 
+    /** 最初のものの位置 [v] を、[count] 個のどれも、画面の端から [REST] より内側の指で選べる所に収める。 */
+    private fun within(v: Float, count: Int, pitch: Float, size: Float): Float {
+        val low = (REST + EASE) * dp - pitch / 2f
+        return v.coerceIn(low, max(low, size - (REST + EASE) * dp - (count - 1.5f) * pitch))
+    }
+
     /** 今見えている面の中か。戻りかけの小さな面は、もう触れないものとして扱う（下のホームに任せる）。 */
     fun covers(at: Offset): Boolean = open.x > CATCH && edgeAt(flip(at.x), at.y) <= 0f
 
@@ -213,7 +214,8 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         if (!covers(at)) return false
         val range = visible(); val cover = showsCover
         val i = cells.indices.filter { draws(it, range, cover) && (it < FolderSlots.SHOWN || cells[it].fly.x > SEEN) && holds(cells[it], at) }.minByOrNull { hypot(cells[it].x - at.x, cells[it].y - at.y) } ?: return false
-        finger = flip(at.x); anchor = finger; origin = i; fromFirst = false; outside = false; away = 0f
+        finger = flip(at.x); fingerY = at.y; outside = false; away = 0f
+        corner0 = Offset(finger - i % columns * padX, fingerY - line(i) * padY); rest = corner0.y
         open.to = 1f; near.to = 1f; carry.to = 0f
         cells.forEach { it.delay = 0f; it.fly.to = 1f }
         choose(i)
@@ -227,32 +229,33 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     private fun holds(c: Cell, at: Offset): Boolean =
         c.size > 0f && abs(at.x - c.x) <= cellWidth / 2f && at.y >= c.y - c.size / 2f - PAD_TOP * dp && at.y <= c.nameY + m.label / 2f + PAD_BOTTOM * dp
 
-    /** 指が動いた。[away] と [out] で、外れたかが分かる。[press] は指を置いた高さ。横へは、どれだけ動かしても外れない。 */
-    fun move(at: Offset, press: Float) {
-        finger = flip(at.x)
-        val beyond = (abs(at.y - press) - OUT * dp) / (LIFT * dp)
+    /** 指が動いた。動かした向きと長さが、そのまま格子の列と段になる。[away] と [out] で、上か下へ外れたかが分かる。横へは、どれだけ動かしても外れない。 */
+    fun move(at: Offset) {
+        finger = flip(at.x); fingerY = at.y
+        val beyond = max(rest - padY / 2f - at.y, at.y - rest - (lines - 0.5f) * padY) / dp - OUT
         outside = beyond > 0f
-        away = beyond.coerceIn(0f, 1f)
+        away = (beyond / LIFT).coerceIn(0f, 1f)
         val to = if (outside) 1f - SHRINK * away else 1f
         open.to = to
         cells.forEach { it.delay = 0f; it.fly.to = to }
         // 端を越えて動かした分は捨てる（戻し始めたら、すぐ隣へ替わる）
-        val s = if (fromFirst) pace else stride
-        val at0 = if (fromFirst) {
-            val end = LEAD * dp + cells.size * s
-            if (abs(finger - anchor) > end) anchor = finger - if (finger > anchor) end else -end
-            // なぞり始めと認められるまでの分を除いて、最初のものにも 1 つ分の幅を持たせる
-            (abs(finger - anchor) - LEAD * dp) / s - 0.5f
-        } else {
-            val low = -origin * s - SLACK * dp; val high = (cells.lastIndex - origin) * s + SLACK * dp
-            if (finger - anchor < low) anchor = finger - low
-            if (finger - anchor > high) anchor = finger - high
-            origin + (finger - anchor) / s
-        }
-        // 境目で震えないように、今のものを少し長く持つ（数が多くて 1 つ分が短いときは、短く持つ）
-        val i = if (selected >= 0 && abs(at0 - selected) < 0.5f + min(STICK * dp / s, 0.25f)) selected else at0.roundToInt()
-        choose(if (outside) -1 else i.coerceIn(0, cells.lastIndex))
+        corner0 = Offset(follow(corner0.x, finger, columns, padX), if (outside) corner0.y else follow(corner0.y, fingerY, lines, padY))
+        // まだ選んでいないときは、真ん中の左上寄りから
+        val c = nearest((finger - corner0.x) / padX, if (selected >= 0) selected % columns else (columns - 1) / 2, columns, padX)
+        val l = nearest((fingerY - corner0.y) / padY, if (selected >= 0) line(selected) else (seen - 1) / 2, lines, padY)
+        // 最後の段の空いたマスは、最後のもの
+        choose(if (outside) -1 else min(l * columns + c, cells.lastIndex))
     }
+
+    /** 指 [v] が端のマスを越えていたら、最初のものの位置 [first] を付いてこさせる。 */
+    private fun follow(first: Float, v: Float, count: Int, pitch: Float): Float {
+        val slack = pitch / 2f + SLACK * dp
+        return first.coerceIn(v - (count - 1) * pitch - slack, v + slack)
+    }
+
+    /** [v] に近い番号。境目で震えないように、今の [now] を少し長く持つ（1 つ分が短いときは、短く持つ）。 */
+    private fun nearest(v: Float, now: Int, count: Int, pitch: Float): Int =
+        (if (abs(v - now) < 0.5f + min(STICK * dp / pitch, 0.25f)) now else v.roundToInt()).coerceIn(0, count - 1)
 
     private fun choose(i: Int) {
         if (i == selected) return
@@ -484,14 +487,15 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         private const val LINES_MIN = 2
         private const val LINES_MAX = 4
         private const val PEEK = 18f
-        /** 1 つ進む指の長さ: 多くとも・全部で・少なくとも。 */
-        private const val STRIDE_MAX = 20f
-        private const val STRIDE_ALL = 132f
-        private const val STRIDE_MIN = 12f
-        /** 指が届かない画面の端・なぞり始めと認められるまでの長さ・両端で余る動き・境目で今のものを持つ長さ。 */
+        /** 隣の列・隣の段へ移る指の長さと、段が多いときの全部の長さ・1 段の下限（モック kobitolauncher-folder-reach の C）。 */
+        private const val PAD_X = 26f
+        private const val PAD_Y = 28f
+        private const val PAD_ALL = 84f
+        private const val PAD_MIN = 12f
+        /** 指が届かない画面の端・端のマスへ入ってからの余裕・端で余る動き・境目で今のものを持つ長さ。 */
         private const val REST = 12f
-        private const val LEAD = 8f
-        private const val SLACK = 10f
+        private const val EASE = 7f
+        private const val SLACK = 3f
         private const val STICK = 2.5f
         /** 選んだものの大きくなる割合・名前の幅の上限・名前が下がる量・外へ出る量・上がる量と、隣がよける量・届く距離。 */
         private const val PICK_GROW = 0.2f
@@ -511,8 +515,8 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         /** 指へ垂れる長さ・指の上に空ける長さ。 */
         private const val DRIP = 16f
         private const val FINGER = 34f
-        /** 指を置いた高さから上か下へ、外れるまでと、そこから持ち上がるまで。 */
-        private const val OUT = 52f
+        /** 一番上・一番下の段を選ぶ範囲から上か下へ、外れるまでと、そこから持ち上がるまで。 */
+        private const val OUT = 48f
         private const val LIFT = 68f
         /** 外れるほど、面がフォルダへ縮む割合。 */
         private const val SHRINK = 0.62f

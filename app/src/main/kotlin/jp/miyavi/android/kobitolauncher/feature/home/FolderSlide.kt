@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
 
 /**
  * 小のフォルダを長押しして、中のアプリをなぞって選ぶ（specs/004-smart-folder。マスター指定 2026-12-24）。
- * 長押しで [SlideRow] が広がり、指を離すと選んだアプリが開く。上か下へ大きく引き出すと、フォルダとして持ち上がる。
+ * 長押しで [SlideRow] が広がり、指を離すと選んだアプリが開く。格子の外まで上か下へ大きく引き出すと、フォルダとして持ち上がる。
  * 指は、長押しから離すまでホームの一番外（子より先）で受けて、[move]・[release] へ渡してもらう。
  */
 @Stable
@@ -150,7 +150,7 @@ class FolderSlide(
         if (!moved && (at - press).getDistance() < slop) return
         moved = true
         val was = s.row.selected; val wasOut = s.row.out
-        s.row.move(at, press.y)
+        s.row.move(at)
         when {
             s.row.out != wasOut -> haptics().threshold()
             s.row.selected != was && s.row.selected >= 0 -> haptics().detent()
