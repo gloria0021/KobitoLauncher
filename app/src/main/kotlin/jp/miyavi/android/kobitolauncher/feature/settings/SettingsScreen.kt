@@ -327,6 +327,14 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
         value = false
         if (translation == FeedTranslator.State.Checking) { kotlinx.coroutines.delay(SLOW_CHECK_MS); value = true }
     }
+    // カレンダーの許可は端末の設定でも変わるので、画面に戻るたびに見直す。一覧は、許可があってページを見ている間だけ読む
+    val calendarRepo = app.calendar
+    val calendarGranted by calendarRepo.granted.collectAsStateWithLifecycle()
+    val calendarList = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { calendarRepo.check() } }
+    val calendars by produceState(emptyList<jp.miyavi.android.kobitolauncher.core.calendar.CalendarInfo>(), calendarGranted, page == SettingsPage.Calendar || page == SettingsPage.CalendarColors) {
+        if (calendarGranted && (page == SettingsPage.Calendar || page == SettingsPage.CalendarColors)) value = calendarRepo.calendars()
+    }
     val feedOpml = rememberFeedOpml(s, { commit(it) }) { message = it }
     // ライセンスの一覧（ページを開いたときだけ読む）と、全文を開いている行
     val licenses by produceState<List<jp.miyavi.android.kobitolauncher.core.licenses.OssEntry>?>(null, page == SettingsPage.Licenses) {
@@ -409,7 +417,7 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
             header?.invoke()
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().imePadding(),
-                state = if (current == SettingsPage.Feed) feedList else androidx.compose.foundation.lazy.rememberLazyListState(),
+                state = if (current == SettingsPage.Feed) feedList else if (current == SettingsPage.Calendar) calendarList else androidx.compose.foundation.lazy.rememberLazyListState(),
                 contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
             ) {
                 when (current) {
@@ -424,7 +432,7 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                         }
                     }
 
-                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Glass, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Feed, SettingsPage.HiddenApps, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
+                        settingsGroup(listOf(SettingsPage.Look, SettingsPage.Glass, SettingsPage.Home, SettingsPage.Dock, SettingsPage.Feed, SettingsPage.Calendar, SettingsPage.HiddenApps, SettingsPage.Badges, SettingsPage.Gestures)) { page = it }
                         // ここからは 1 階層目にそのまま置く（マスター指定 2026-12-18。通知ドットは 2 階層目へ）
                     // 触感・配置のロック・バックアップは「その他」に 1 つにまとめる（マスター指定 2026-12-18）
                     section(R.string.section_other)
@@ -641,6 +649,24 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                             TransferCard(R.drawable.ic_huge_news, stringResource(R.string.feed_transfer), stringResource(R.string.feed_transfer_summary), canExport = s.feedSites.isNotEmpty(), onExport = { feedOpml.second() }, onImport = { feedOpml.first() })
                         }
                     }
+                    }
+                    SettingsPage.Calendar -> {
+                    // フィードと同じ作り: 一番上に許可、許可するまで下は薄くして触れない（押すと、上のカードへ戻る。マスター指定 2026-12-24）
+                    item(key = "calendar:permission") { CalendarPermissionCard(calendarGranted) { calendarRepo.check() } }
+                    val locked = !calendarGranted
+                    val ask: () -> Unit = { haptics.threshold(); scope.launch { calendarList.animateScrollToItem(0) } }
+                    item { Gated(locked, ask) { SwitchRow(stringResource(R.string.calendar_show), stringResource(R.string.calendar_show_summary), s.calendarEnabled && !locked) { commit(s.copy(calendarEnabled = it)) } } }
+                    item { Gated(locked, ask) { SwitchRow(stringResource(R.string.calendar_before_feed), stringResource(R.string.calendar_before_feed_summary), s.calendarBeforeFeed) { commit(s.copy(calendarBeforeFeed = it)) } } }
+                    section(R.string.calendar_section_views)
+                    item { Gated(locked, ask) { CalendarViewsList(s, calendars, locked) { commit(it) } } }
+                    section(R.string.calendar_section_look)
+                    item { Gated(locked, ask) { StepSlider(stringResource(R.string.calendar_text_size), s.calendarTextScale, LauncherSettings.LABEL_SCALE, 10, { preview(s.copy(calendarTextScale = it)) }, { commit() }, suffix = "%") } }
+                    item { Gated(locked, ask) { StepSlider(stringResource(R.string.calendar_corner), s.calendarCorner, LauncherSettings.CALENDAR_CORNER, 1, { preview(s.copy(calendarCorner = it)) }, { commit() }, suffix = "dp") } }
+                    item { Gated(locked, ask) { ActionRow(R.drawable.ic_huge_palette, stringResource(R.string.calendar_colors), stringResource(R.string.calendar_colors_summary)) { page = SettingsPage.CalendarColors } } }
+                    }
+                    SettingsPage.CalendarColors -> {
+                        item { Note(stringResource(R.string.calendar_colors_note)) }
+                        item { CalendarColorsList(s, calendars) { commit(it) } }
                     }
                     SettingsPage.FeedSites -> item { FeedSitesList(s) { commit(it) } }
                     SettingsPage.FeedAdd -> item { FeedAddPage(s) { commit(it) } }
@@ -945,7 +971,7 @@ private fun SurfacePreview(
 
 /** 段のあるスライダー。段が変わるたびに目盛りの触感、離したら保存（AGENTS.md 2.11）。 */
 @Composable
-private fun StepSlider(
+internal fun StepSlider(
     label: String,
     value: Int,
     range: IntRange,
@@ -978,7 +1004,7 @@ private fun StepSlider(
 }
 
 @Composable
-private fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val toggle = withToggleHaptics(onChange)
     Row(
         Modifier.fillMaxWidth().heightIn(min = Dimens.minTouchTarget).padding(horizontal = Spacing.l, vertical = Spacing.s),
@@ -995,7 +1021,7 @@ private fun SwitchRow(label: String, summary: String?, checked: Boolean, enabled
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) =
+internal fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) =
     TextChoice(label, options.map { (v, text) -> v to stringResource(text) }, selected, onSelect)
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
@@ -1164,7 +1190,7 @@ internal fun PermissionCard(
  * 押したら許可を頼む（[onLockedTap]）。許可されたら動きで元の濃さに戻る。
  */
 @Composable
-private fun Gated(locked: Boolean, onLockedTap: () -> Unit, lockedCd: String? = null, content: @Composable () -> Unit) {
+internal fun Gated(locked: Boolean, onLockedTap: () -> Unit, lockedCd: String? = null, content: @Composable () -> Unit) {
     val alpha by animateFloatAsState(if (locked) LOCKED_ALPHA else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "gatedAlpha")
     val lockedDescription = lockedCd ?: stringResource(R.string.permission_locked_cd)
     Box(Modifier.fillMaxWidth()) {
@@ -1313,7 +1339,7 @@ private const val ICON_PACK_STORE_SEARCH = "market://search?q=icon%20pack&c=apps
 private val FONT_ROW_CORNER = 12.dp
 
 /** つながったグループの [index] 番目（全 [count]）の形。外側の角を大きく、内側を小さく（M3 Expressive のリスト）。 */
-private fun groupShape(index: Int, count: Int): RoundedCornerShape {
+internal fun groupShape(index: Int, count: Int): RoundedCornerShape {
     val top = if (index == 0) GROUP_OUTER else GROUP_INNER
     val bottom = if (index == count - 1) GROUP_OUTER else GROUP_INNER
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
@@ -1324,7 +1350,7 @@ private fun groupShape(index: Int, count: Int): RoundedCornerShape {
  * ラベルの横に同じ言葉のボタンを並べる事務的な形はやめた（マスター指摘 2026-12-18）。[highlight] は目立たせたい案内。
  */
 @Composable
-private fun ActionRow(
+internal fun ActionRow(
     icon: Int,
     label: String,
     summary: String?,
@@ -1440,7 +1466,7 @@ private fun TransferCard(icon: Int, title: String, summary: String, canExport: B
 private val TRANSFER_BUTTON_HEIGHT = 52.dp
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.l, vertical = Spacing.xs))
 }
 
@@ -1466,7 +1492,7 @@ private fun CustomColorRow(argb: Int, onClick: () -> Unit) {
 
 /** カスタムの色を選ぶ（SumahoClaw と同じ。色のコードと、赤・緑・青のスライダー）。 */
 @Composable
-private fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+internal fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
     var value by rememberSaveable { mutableStateOf(colorHex(initial)) }
     val parsed = remember(value) { parseHex(value) }
     AlertDialog(
@@ -1530,6 +1556,8 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     Dock(R.string.section_dock, R.string.page_dock_summary, R.drawable.ic_huge_layers),
     /** 左端のフィード（独立したページ。マスター指定 2026-12-23）。 */
     Feed(R.string.section_feed, R.string.page_feed_summary, R.drawable.ic_huge_news),
+    /** ホームの隣のカレンダー（端末の許可が要る。フィードと同じ作りの専用のページ。マスター指定 2026-12-24）。 */
+    Calendar(R.string.section_calendar, R.string.page_calendar_summary, R.drawable.ic_huge_calendar),
     /** 非表示にしたアプリ。以前は「アプリ一覧」のページの下にあった（マスター指定 2026-12-23）。 */
     HiddenApps(R.string.section_hidden, R.string.page_hidden_summary, R.drawable.ic_huge_view_off),
     Badges(R.string.section_badges, R.string.page_badges_summary, R.drawable.ic_huge_notification),
@@ -1537,6 +1565,7 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     FeedSites(R.string.feed_sites, R.string.feed_sites_page_summary, R.drawable.ic_huge_news, parent = Feed),
     FeedAdd(R.string.feed_add, R.string.feed_add_summary, R.drawable.ic_huge_plus, parent = Feed),
     FeedMute(R.string.feed_mute, R.string.feed_mute_summary, R.drawable.ic_huge_blocked, parent = Feed),
+    CalendarColors(R.string.calendar_colors, R.string.calendar_colors_summary, R.drawable.ic_huge_palette, parent = Calendar),
     /** オープンソースのライセンス（最初の画面の「その他」から）。 */
     Licenses(R.string.licenses_title, R.string.licenses_summary, R.drawable.ic_huge_info),
     /** 3 階層目（見た目の下）。 */

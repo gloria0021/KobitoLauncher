@@ -1,0 +1,38 @@
+package jp.miyavi.android.kobitolauncher.core.calendar
+
+import jp.miyavi.android.kobitolauncher.feature.calendar.RowPlan
+import jp.miyavi.android.kobitolauncher.feature.calendar.minuteOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 行の高さと、今の時刻の線の上の位置。 */
+class RowPlanTest {
+    private fun plan(a: DayAgenda, height: Float): RowPlan {
+        val m = TimelineBuilder.build(a, at(9), 8..21)
+        val rows = m.day()
+        return RowPlan(rows, TimelineStretch.minutes(m, rows), rows.map { minuteOf(it.start, a.date, a.zone) }, height, top = 30f, titleH = 24f, subH = 16f, pillH = 28f, gap = 12f)
+    }
+
+    @Test fun `今の位置は、始まる前は上の端、終わった後は下の端で、時刻と一緒に下がる`() {
+        // 8:00 の端と 8:00 からの空き、10:00 に始まる 2 件は、同じ時刻の行が続く
+        val p = plan(agenda(ev("A", at(10), at(11)), ev("B", at(10), at(12)), ev("C", at(15), at(16))), 700f)
+        assertEquals(p.y.first(), p.yOf(6 * 60f), 0.01f)
+        assertEquals("ちょうど始まりの時刻も、まだ上の端", p.y.first(), p.yOf(8 * 60f), 0.01f)
+        assertEquals(p.y.last(), p.yOf(23 * 60f), 0.01f)
+        val ys = (8 * 60..21 * 60).map { p.yOf(it.toFloat()) }
+        assertTrue("戻らない", ys.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue("分ごとに飛ばない", ys.zipWithNext().all { (a, b) -> b - a < 8f })
+        assertEquals("高さをちょうど使いきる", 700f, p.total, 1f)
+        assertFalse(p.scrolls)
+    }
+
+    @Test fun `入りきらない日は縮め、それでも入らなければ送る`() {
+        val many = agenda(*Array(12) { ev("$it", at(8 + it), at(8 + it, 45)) })
+        val tight = plan(many, 500f)
+        assertTrue(tight.scale.any { it < 1f }); assertTrue(tight.scale.max() == 1f)
+        assertFalse(tight.scrolls)
+        assertTrue(plan(many, 120f).scrolls)
+    }
+}

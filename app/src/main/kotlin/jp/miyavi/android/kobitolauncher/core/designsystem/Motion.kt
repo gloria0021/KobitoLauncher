@@ -115,8 +115,7 @@ const val FEED_SHIMMER_PER_SECOND = 0.87f
 val FEED_PULL_THRESHOLD = 84.dp
 val FEED_PULL_STEP = 28.dp
 val FEED_PULL_MAX = 300.dp
-/** 横へ払って保存が決まる量と、記事を閉じる・サイトを開くのが決まる量。 */
-val FEED_SAVE_THRESHOLD = 92.dp
+/** 記事を閉じる・サイトを開くのが決まる量。 */
 val FEED_READER_CLOSE = 120.dp
 val FEED_READER_LIFT = 84.dp
 

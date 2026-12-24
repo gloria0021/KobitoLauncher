@@ -23,11 +23,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,7 +58,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -74,11 +68,9 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
-import jp.miyavi.android.kobitolauncher.core.designsystem.FEED_SAVE_THRESHOLD
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.cardGlass
@@ -91,7 +83,6 @@ import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
 import jp.miyavi.android.kobitolauncher.core.feed.FeedOrder
 import jp.miyavi.android.kobitolauncher.core.feed.FeedPictures
 import jp.miyavi.android.kobitolauncher.launcherApp
-import kotlinx.coroutines.launch
 
 /** カードの面と文字の色。文字だけのカードはテーマの色の面にする（FR-022）。重なるので、面はどれも透けない色。 */
 @Composable
@@ -282,7 +273,7 @@ internal fun FeedCardFace(article: FeedArticle, kind: FeedOrder.Kind, picture: S
 }
 
 /**
- * 一覧の 1 枚。押すと開き、右へ払うと保存（FR-034）。左へは何もせず、面を閉じる動きに渡す。[sink] は奥へ沈む動き（FeedPanel）。
+ * 一覧の 1 枚。押すと開き、長押しで保存する・外す（マスター指定 2026-12-24。前は右へ払って保存、長押しでメニュー）。横の動きは取らずに面へ渡す（FR-034）。[sink] は奥へ沈む動き（FeedPanel）。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -295,90 +286,43 @@ internal fun FeedCard(
     sink: Modifier,
     onOpen: (Rect) -> Unit,
     onSave: () -> Unit,
-    onMenu: (Rect) -> Unit,
     extraActions: List<Pair<String, () -> Unit>>,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalLauncherHaptics.current
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
-    val shift = remember { Animatable(0f) }
     val bounds = rememberBoundsRef()
     var pressed by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (pressed) PRESS_SCALE + (1f - PRESS_SCALE) / 2 else 1f, motion.fastSpatialSpec(), label = "feedPress")
     val badge by animateFloatAsState(if (article.saved) 1f else 0f, motion.defaultSpatialSpec(), label = "feedSaved")
-    val side = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val save by rememberUpdatedState(onSave)
     val open by rememberUpdatedState(onOpen)
-    val menu by rememberUpdatedState(onMenu)
+    val saved by rememberUpdatedState(article.saved)
     val listMoving = LocalFeedMoving.current
     val context = LocalContext.current
     val saveLabel = stringResource(if (article.saved) R.string.feed_unsave else R.string.feed_save)
     val spoken = listOfNotNull(article.title, article.siteName, feedAge(context, article.time), if (article.saved) stringResource(R.string.feed_saved_cd) else null).joinToString("、")
     Box(modifier.fillMaxWidth()) {
-        // 払った後ろから育つ、保存の印
-        Box(
-            Modifier.align(Alignment.CenterStart).padding(start = Spacing.l).size(Dimens.feedSaveMark).graphicsLayer {
-                val q = (shift.value * side / FEED_SAVE_THRESHOLD.toPx()).coerceIn(0f, 1f)
-                alpha = q
-                val s = 0.4f + 0.6f * q + if (q >= 1f) 0.12f else 0f
-                scaleX = s; scaleY = s
-                rotationZ = q * 80f
-            }.background(colors.tertiaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(if (article.saved) R.drawable.ic_huge_close else R.drawable.ic_huge_bookmark), contentDescription = null, tint = colors.onTertiaryContainer,
-                modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = -(shift.value * side / FEED_SAVE_THRESHOLD.toPx()).coerceIn(0f, 1f) * 80f },
-            )
-        }
         Box(
             Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationX = shift.value; scaleX = press; scaleY = press }
+                .graphicsLayer { scaleX = press; scaleY = press }
                 .then(sink)
-                .feedFace(kind) { listMoving(); shift.value; press }
+                .feedFace(kind) { listMoving(); press }
                 .trackBounds(bounds)
-                .pointerInput(article.id, side) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var from = 0f
-                        // 閉じる向き（左）は取らずに、面へ渡す
-                        val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                            if (over * side > 0f) { change.consume(); from = over }
-                        } ?: return@awaitEachGesture
-                        pressed = false
-                        val limit = FEED_SAVE_THRESHOLD.toPx()
-                        var raw = from
-                        var past = false
-                        fun move(d: Float) {
-                            raw += d
-                            val x = (raw * side).coerceAtLeast(0f)
-                            // 決まった先は重くなる
-                            val shown = if (x < limit) x else limit + (x - limit) * 0.28f
-                            scope.launch { shift.snapTo(shown * side) }
-                            val now = x >= limit
-                            if (now != past) { past = now; haptics.threshold() }
-                        }
-                        move(0f)
-                        val ended = horizontalDrag(first.id) { change -> move(change.position.x - change.previousPosition.x); change.consume() }
-                        if (ended && past) { haptics.toggle(true); save() }
-                        scope.launch { shift.animateTo(0f, motion.defaultSpatialSpec()) }
-                    }
-                }
                 .pointerInput(article.id) {
                     detectTapGestures(
                         onPress = { pressed = true; tryAwaitRelease(); pressed = false },
                         onTap = { open(bounds.value) },
-                        onLongPress = { pressed = false; haptics.grab(); menu(bounds.value) },
+                        onLongPress = { pressed = false; haptics.toggle(!saved); save() },
                     )
                 }
                 .clearAndSetSemantics {
                     contentDescription = spoken
                     onClick { open(bounds.value); true }
-                    onLongClick { menu(bounds.value); true }
-                    customActions = listOf(CustomAccessibilityAction(saveLabel) { save(); true }) + extraActions.map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
+                    onLongClick(saveLabel) { save(); true }
+                    customActions = extraActions.map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
                 },
         ) {
             FeedCardFace(article, kind, picture, waiting)

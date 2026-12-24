@@ -351,7 +351,7 @@ fun WidgetStack(
  * 点はウィジェットの上に載るので、反転の面の小さな台に載せる。
  */
 @Composable
-private fun StackIndicator(count: Int, pos: () -> Float, visibility: () -> Float, modifier: Modifier) {
+internal fun StackIndicator(count: Int, pos: () -> Float, visibility: () -> Float, modifier: Modifier) {
     val bg = MaterialTheme.colorScheme.inverseSurface.copy(alpha = INDICATOR_BG_ALPHA)
     val dot = MaterialTheme.colorScheme.inverseOnSurface
     val d = Dimens.pageIndicatorDot
@@ -406,10 +406,10 @@ private class InsetShape(private val inset: Dp, private val base: Shape) : Shape
 }
 
 /** 止まっているとみなす位置のずれ。 */
-private const val SETTLED_EPSILON = 0.001f
+internal const val SETTLED_EPSILON = 0.001f
 /** スクロールの間、カードが縮む割合・カードの間の隙間・入れ物の台の濃さ。 */
-private const val STACK_LIFT_SHRINK = 0.08f
-private val STACK_CARD_GAP = 12.dp
+internal const val STACK_LIFT_SHRINK = 0.08f
+internal val STACK_CARD_GAP = 12.dp
 /** 点の台の高さの上限（ウィジェットの高さに対する割合）。 */
 private const val INDICATOR_MAX_HEIGHT = 0.8f
 private const val INDICATOR_BG_ALPHA = 0.5f

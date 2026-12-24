@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -30,7 +29,6 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassSource
 import jp.miyavi.android.kobitolauncher.core.designsystem.menuSpec
-import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -151,9 +149,6 @@ import jp.miyavi.android.kobitolauncher.core.feed.FeedOrder
 import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
-import jp.miyavi.android.kobitolauncher.feature.home.GlassMenu
-import jp.miyavi.android.kobitolauncher.feature.home.MenuAction
-import jp.miyavi.android.kobitolauncher.feature.home.rememberMenuVisibility
 import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -214,6 +209,8 @@ fun FeedPanel(
     updateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     /** お知らせ（2 つ目があれば「元に戻す」）。 */
     notify: (String, (() -> Unit)?) -> Unit,
+    /** この左隣にある面（カレンダーをフィードの奥に置いたとき）。無ければ null。 */
+    outer: () -> SidePanel? = { null },
 ) {
     val context = LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
@@ -378,14 +375,12 @@ fun FeedPanel(
     LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 }.distinctUntilChanged().filter { it }.collect { above = 0 } }
 
     var open by remember { mutableStateOf<OpenArticle?>(null) }
-    var menu by remember { mutableStateOf<Pair<Entry.Card, Rect>?>(null) }
-    val menuVisible = rememberMenuVisibility(menu) { menu = null }
     // ステータスバーの印の明暗は、開いている記事の写真に合わせる
     val colors = MaterialTheme.colorScheme
     val openBack = open?.takeIf { !it.closing }?.let { o -> o.picture?.let(repo.pictures::peek)?.let { Color(it.top) } ?: colors.surfaceContainer }
     LaunchedEffect(openBack) { feed.statusBack = openBack }
-    // 面が閉じたら、開いていた記事とメニューも片付ける
-    LaunchedEffect(feed) { snapshotFlow { feed.open.value <= 0f }.distinctUntilChanged().filter { it }.collect { open = null; menu = null } }
+    // 面が閉じたら、開いていた記事も片付ける
+    LaunchedEffect(feed) { snapshotFlow { feed.open.value <= 0f }.distinctUntilChanged().filter { it }.collect { open = null } }
 
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     val bar = statusTop + Dimens.feedBar
@@ -408,15 +403,6 @@ fun FeedPanel(
         scope.launch { repo.markRead(card.article.id) }
         open = OpenArticle(card.article, card.kind, card.picture, card.waiting, from)
     }
-    fun removeSite(url: String) {
-        val at = sites.indexOfFirst { it.url == url }
-        val site = sites.getOrNull(at) ?: return
-        updateSettings { s -> s.copy(feedSites = s.feedSites.filterNot { it.url == url }) }
-        notify(resources.getString(R.string.feed_site_removed, site.name)) {
-            updateSettings { s -> if (s.feedSites.any { it.url == url }) s else s.copy(feedSites = s.feedSites.toMutableList().apply { add(at.coerceAtMost(size), site) }) }
-        }
-    }
-
     val plain = LocalGlass.current.plain
     val ground = feedGround()
     val paneTitle = stringResource(R.string.feed_panel_cd)
@@ -451,7 +437,14 @@ fun FeedPanel(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (open != null) return@awaitEachGesture
                     var x = 0f
-                    val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over -> if (over * side < 0f) { change.consume(); x = over } } ?: return@awaitEachGesture
+                    val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over -> change.consume(); x = over } ?: return@awaitEachGesture
+                    // 右へ引いたら、この左隣の面（カレンダー）を引き出す。無ければ何もしないが、動きは取る
+                    // （取らないと、カードが「押した」「長押しした」とみなし、払っただけで記事が開いた・保存された）
+                    if (x * side > 0f) {
+                        val next = outer()
+                        if (next != null) pullPanel(next, first.id, x, down.position.y, side) else horizontalDrag(first.id) { it.consume() }
+                        return@awaitEachGesture
+                    }
                     val tracker = VelocityTracker()
                     feed.grabAt(down.position.y)
                     feed.startScroll()
@@ -498,7 +491,6 @@ fun FeedPanel(
                                 sink = Modifier.feedSink(state, e, feed, pull, fresh, { fresh = fresh - e.key }, removed, side, with(density) { bar.toPx() }),
                                 onOpen = { openArticle(e, it) },
                                 onSave = { save(e.article, !e.article.saved) },
-                                onMenu = { menu = e to it },
                                 extraActions = listOf(stringResource(R.string.feed_share) to { actions.shareLink(e.article.title, e.article.link) }, stringResource(R.string.feed_open_site) to { actions.openLink(e.article.link, Rect.Zero) }),
                                 modifier = place.padding(horizontal = Dimens.feedSide).padding(bottom = if (e.bottom) Spacing.m else 3.dp)
                                     // 開いた記事は、開いた面がそのカード自身なので、元の場所には出さない
@@ -534,19 +526,6 @@ fun FeedPanel(
                     Button(onClick = { above = 0; scope.launch { if (removed) state.scrollToItem(0) else state.animateScrollToItem(0) } }) { Text(stringResource(R.string.feed_new_count, above)) }
                 }
             }
-        }
-
-        menu?.let { (card, anchor) ->
-            val a = card.article
-            fun done(run: () -> Unit): () -> Unit = { menuVisible.targetState = false; run() }
-            FeedGlass(feed, feed.cardTone) { GlassMenu(
-                anchor = anchor, visible = menuVisible, onDismiss = { menuVisible.targetState = false },
-                actions = listOf(
-                    MenuAction(R.drawable.ic_huge_bookmark, stringResource(if (a.saved) R.string.feed_unsave else R.string.feed_save), onClick = done { haptics.toggle(!a.saved); save(a, !a.saved) }),
-                    MenuAction(R.drawable.ic_huge_share, stringResource(R.string.feed_share), onClick = done { actions.shareLink(a.title, a.link) }),
-                    MenuAction(R.drawable.ic_huge_arrow_up_right, stringResource(R.string.feed_open_site), onClick = done { actions.openLink(a.link, anchor) }),
-                ) + if (sites.any { it.url == a.site }) listOf(MenuAction(R.drawable.ic_huge_view_off, stringResource(R.string.feed_remove_site), onClick = done { removeSite(a.site) })) else emptyList(),
-            ) }
         }
 
         // 記事は 1 枚の面なので、開いたままホームボタンで閉じるときは丸ごと動く
@@ -772,7 +751,7 @@ private val SAVED_ON_CORNER = 14.dp
 
 /** 保存と設定のボタンのガラス。壁紙だけを映す。 */
 @Composable
-private fun onBackdrop() = menuSpec().copy(source = GlassSource.WallpaperOnly).readable(0f, HEADER_BAND).let { if (LocalGlass.current.plain) it.copy(tint = feedButtonFace()) else it }
+internal fun onBackdrop() = menuSpec().copy(source = GlassSource.WallpaperOnly).readable(0f, HEADER_BAND).let { if (LocalGlass.current.plain) it.copy(tint = feedButtonFace()) else it }
 
 /** 見出しとボタンが通る高さ（画面の割合）。 */
 private const val HEADER_BAND = 0.25f

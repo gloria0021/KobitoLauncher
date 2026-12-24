@@ -295,6 +295,10 @@ fun PageIndicator(
     feedEnabled: Boolean = false,
     /** フィードにつながっていて引き出せる。点の左に印を出す（マスター指定 2026-12-23）。 */
     feedShown: Boolean = false,
+    /** 隣のカレンダーを引き出せる。フィードの印と同じ列に、短い縦の線と点の印を出す。 */
+    calendarShown: Boolean = false,
+    /** カレンダーがフィードの手前（点に近い側）か。 */
+    calendarFirst: Boolean = true,
 ) {
     val count = pager.pageCount
     if (count <= 1 && !feedEnabled) return
@@ -306,7 +310,9 @@ fun PageIndicator(
     val width = step * (count - 1) + pill
     val pages = androidx.compose.ui.res.stringResource(jp.miyavi.android.kobitolauncher.R.string.page_indicator_cd, pager.currentPage + 1, count)
     val feedHint = androidx.compose.ui.res.stringResource(jp.miyavi.android.kobitolauncher.R.string.page_indicator_feed_cd)
-    val description = if (feedShown) "$pages, $feedHint" else pages
+    val calendarHint = androidx.compose.ui.res.stringResource(jp.miyavi.android.kobitolauncher.R.string.page_indicator_calendar_cd)
+    // 右へ引いて、すぐ出る方を読み上げる
+    val description = if (calendarShown && (calendarFirst || !feedShown)) "$pages, $calendarHint" else if (feedShown) "$pages, $feedHint" else pages
     // 今のページは横に長い形（色だけに頼らない。AGENTS.md 2.2）。指に付いて動き、ページの間では前を先に伸ばしてから
     // 後ろを引き寄せる（尺取り虫のように。M3 Expressive。マスター指定 2026-12-19）。値は描く所で読み、再構成しない
     androidx.compose.foundation.layout.Row(
@@ -314,29 +320,39 @@ fun PageIndicator(
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
     val motion = MaterialTheme.motionScheme
-    androidx.compose.animation.AnimatedVisibility(
-        feedShown,
+    @Composable
+    fun Mark(shown: Boolean, width: androidx.compose.ui.unit.Dp, end: androidx.compose.ui.unit.Dp, draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) = androidx.compose.animation.AnimatedVisibility(
+        shown,
         enter = androidx.compose.animation.expandHorizontally(motion.defaultSpatialSpec(), clip = false) + androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
         exit = androidx.compose.animation.shrinkHorizontally(motion.defaultSpatialSpec(), clip = false) + androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
-        label = "feedMark",
-    ) {
+        label = "sideMark",
+    ) { Spacer(Modifier.padding(end = end).size(width, d).drawBehind(draw)) }
+    val beforeDots = step - (pill + d) / 2
+    val feedMark = @Composable {
         // 二本線（長い行と短い行。案 E。マスター選択 2026-12-23。モック kobitolauncher-feed-mark）。高さも濃さも点と同じにして、列を乱さない
-        Spacer(
-            Modifier
-                .padding(end = step - (pill + d) / 2)
-                .size(d * FEED_MARK_WIDTH, d)
-                .drawBehind {
-                    val line = size.height * FEED_MARK_LINE
-                    val corner = androidx.compose.ui.geometry.CornerRadius(line / 2f, line / 2f)
-                    val short = size.width * FEED_MARK_SHORT
-                    // 行の頭をそろえる（右から左へ書く言語では右）
-                    val left = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - short else 0f
-                    drawRoundRect(idle, size = androidx.compose.ui.geometry.Size(size.width, line), cornerRadius = corner)
-                    drawRoundRect(idle, topLeft = androidx.compose.ui.geometry.Offset(left, size.height - line), size = androidx.compose.ui.geometry.Size(short, line), cornerRadius = corner)
-                },
-        )
+        Mark(feedShown, d * FEED_MARK_WIDTH, if (calendarShown && calendarFirst) step - d else beforeDots) {
+            val line = size.height * FEED_MARK_LINE
+            val corner = androidx.compose.ui.geometry.CornerRadius(line / 2f, line / 2f)
+            val short = size.width * FEED_MARK_SHORT
+            // 行の頭をそろえる（右から左へ書く言語では右）
+            val left = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - short else 0f
+            drawRoundRect(idle, size = androidx.compose.ui.geometry.Size(size.width, line), cornerRadius = corner)
+            drawRoundRect(idle, topLeft = androidx.compose.ui.geometry.Offset(left, size.height - line), size = androidx.compose.ui.geometry.Size(short, line), cornerRadius = corner)
+        }
     }
-    if (count > 1 || feedShown) Spacer(
+    // カレンダーは角の丸い四角の枠（暦の 1 枚）。点と間違えないよう、塗らない
+    val calendarMark = @Composable {
+        Mark(calendarShown, d, if (feedShown && !calendarFirst) step - d else beforeDots) {
+            val line = size.height * FEED_MARK_LINE * CALENDAR_MARK_LINE
+            drawRoundRect(
+                idle, androidx.compose.ui.geometry.Offset(line / 2f, line / 2f), androidx.compose.ui.geometry.Size(size.width - line, size.height - line),
+                androidx.compose.ui.geometry.CornerRadius(size.height * 0.28f), style = androidx.compose.ui.graphics.drawscope.Stroke(line),
+            )
+        }
+    }
+    // 点に近い方が、先に出る面
+    if (calendarFirst) { feedMark(); calendarMark() } else { calendarMark(); feedMark() }
+    if (count > 1 || feedShown || calendarShown) Spacer(
         Modifier
             .size(width, d)
             .drawBehind {
@@ -372,6 +388,8 @@ private const val INDICATOR_IDLE_ALPHA = 0.35f
 /** フィードの印（二本線）の幅（点の大きさに対する倍率）・1 本の太さ（高さに対する割合）・短い行の長さ（幅に対する割合）。 */
 private const val FEED_MARK_WIDTH = 4f / 3f
 private const val FEED_MARK_LINE = 0.38f
+/** カレンダーの印の枠の太さ（フィードの印の線に対して）。 */
+private const val CALENDAR_MARK_LINE = 0.7f
 private const val FEED_MARK_SHORT = 0.625f
 private const val INDICATOR_PILL = 3f
 private const val INDICATOR_STEP = 2.6f

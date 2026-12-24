@@ -129,14 +129,17 @@ class FeedScreenTest {
         assertEquals(0f, a.originalFeed.progress, 0.001f)
     }
 
-    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.save"]) fun swipeSavesAndTabsFilter() = home(layout = FeedLayout.List) { s, a ->
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.save"]) fun longPressSavesAndTabsFilter() = home(layout = FeedLayout.List) { s, a ->
         s.openFeed(a)
         s.shot("f6_list")
         val savedOnly = "保存した記事だけを表示"
         assertNull("保存が無ければ、ボタンも無い", s.described(savedOnly))
         s.swipe(s.at(0.15f, 0.4f), s.at(0.6f, 0.4f)); s.pass(700)
+        assertEquals("右へ払っても保存しない", 0, app.feed.cache.value!!.articles.count { it.saved })
+        assertNull("右へ払っても記事は開かない", s.find("サイトで読む"))
+        s.touch(s.at(0.4f, 0.4f), 700); s.pass(700)
         assertEquals(1, app.feed.cache.value!!.articles.count { it.saved })
-        assertEquals("払っても面は閉じない", 1f, a.originalFeed.progress, 0.001f)
+        assertEquals("長押しでは記事もメニューも開かない", 1f, a.originalFeed.progress, 0.001f)
         assertTrue("設定ボタンの左", s.described(savedOnly)!!.boundsInRoot.right <= s.described("フィードの設定")!!.boundsInRoot.left)
         s.shot("f7_saved")
         fun cards() = (0 until 25).count { n -> s.reads("記事 $n ") }
@@ -148,7 +151,7 @@ class FeedScreenTest {
         assertTrue("もう一度押すと戻る", cards() > 1)
         // 絞ったまま最後の保存を外すと、ボタンは消えて前のタブへ
         s.touch(s.described(savedOnly)!!.boundsInRoot.center, 40); s.pass(800)
-        s.swipe(s.at(0.15f, 0.16f), s.at(0.6f, 0.16f)); s.pass(1200)
+        s.touch(s.at(0.4f, 0.17f), 700); s.pass(1200)
         assertNull(s.described(savedOnly))
         assertTrue(cards() > 1)
         // 途中まで引いて戻すと、開いたまま

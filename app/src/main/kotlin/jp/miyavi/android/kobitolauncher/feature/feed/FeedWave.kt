@@ -115,7 +115,7 @@ class FeedWave {
 }
 
 /** フィードの物が、自分の高さの動きで左から入る（[side] は引き出す向き）。位置は置く段で動かし、ガラスの下の絵とずらさない。 */
-internal fun Modifier.ridesIn(feed: OriginalFeed, side: Float): Modifier = composed {
+internal fun Modifier.ridesIn(feed: SidePanel, side: Float): Modifier = composed {
     val y = remember { FloatArray(1) }
     onPlaced { y[0] = it.positionInRoot().y + it.size.height / 2f }
         .absoluteOffset { IntOffset((feed.stage.feedShift(y[0]) * side).roundToInt(), 0) }
@@ -126,3 +126,7 @@ internal fun Modifier.ridesOut(move: GraphicsLayerScope.(left: Float, y: Float) 
     val at = remember { FloatArray(2) }
     onPlaced { val p = it.positionInRoot(); at[0] = p.x; at[1] = p.y + it.size.height / 2f }.graphicsLayer { move(at[0], at[1]) }
 }
+
+/** 重なって開く面 [over] が、引いた分だけこの面を [side] の向きへ押し出す。位置は置く段で動かし、ガラスの下の絵とずらさない。 */
+internal fun Modifier.yieldsTo(over: SidePanel?, side: Float): Modifier =
+    if (over == null) this else absoluteOffset { IntOffset((over.progress * over.stage.width * side).roundToInt(), 0) }.graphicsLayer { alpha = (1f - over.progress).coerceIn(0f, 1f) }

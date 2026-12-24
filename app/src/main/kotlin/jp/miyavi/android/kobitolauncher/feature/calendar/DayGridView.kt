@@ -1,0 +1,293 @@
+package jp.miyavi.android.kobitolauncher.feature.calendar
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
+import jp.miyavi.android.kobitolauncher.R
+import jp.miyavi.android.kobitolauncher.core.calendar.BlockPlacement
+import jp.miyavi.android.kobitolauncher.core.calendar.CalendarDay
+import jp.miyavi.android.kobitolauncher.core.calendar.CalendarLabels
+import jp.miyavi.android.kobitolauncher.core.calendar.DayBlock
+import jp.miyavi.android.kobitolauncher.core.calendar.DayViewBuilder
+import jp.miyavi.android.kobitolauncher.core.calendar.Response
+import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarDimens
+import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarInk
+import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.model.CalendarView
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * 日ビュー。時刻の目盛りに予定の帯を置き、今の線を引く（置き方は Zen カレンダーの [DayViewBuilder]）。
+ * 帯は始まりの時刻から下へ伸びて現れ、今の線は弦のようにしなって落ち着く。進行中の予定は浮き、題は線をよける。
+ */
+@Composable
+internal fun DayGridView(
+    day: CalendarDay, view: CalendarView, at: Instant, today: LocalDate, now: Animatable<Float, *>,
+    reveal: () -> Float, pulse: CalendarPulse, ink: CalendarInk, textScale: Float, corner: Dp, edge: Color, modifier: Modifier = Modifier,
+) {
+    val agenda = day.agenda
+    val zone = agenda.zone
+    val model = remember(day, view.startHour, view.endHour, at) { DayViewBuilder.build(agenda, view.startHour, view.endHour, at) }
+    val type = MaterialTheme.typography
+    val hour = type.labelMedium.sized(textScale).copy(shadow = ink.halo)
+    val title = type.titleSmall.sized(textScale)
+    val meta = type.labelMedium.sized(textScale).copy(fontWeight = FontWeight.Normal)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labelW = remember(hour, density) { with(density) { measurer.measure("00:00", hour.copy(fontWeight = FontWeight.Bold)).size.width.toDp() } } + Spacing.s
+    Column(modifier.fillMaxSize().padding(start = Spacing.s, end = Spacing.l)) {
+        if (model.beforeCount > 0) Text(stringResource(R.string.calendar_before, model.beforeCount), style = hour, color = ink.sub, modifier = Modifier.padding(start = labelW + Spacing.s).graphicsLayer { alpha = reveal() })
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val labelH = with(density) { hour.lineHeight.toDp() }
+            val hours = view.endHour - view.startHour
+            val hourH = (maxHeight - labelH) / hours
+            // 文字が詰まる高さなら、入るまで刻みを広げる
+            val step = listOf(1, 2, 3, 4, 6).firstOrNull { it >= GRID_STEP && hourH * it >= labelH * 1.8f } ?: 6
+            val left = labelW + Spacing.s
+            val gridW = maxWidth - left - CalendarDimens.blockInset
+            val top = labelH / 2
+            val live = today == agenda.date
+            val startMin = view.startHour * 60f
+            val inRange = live && model.nowFraction != null
+            fun yOf(minute: Float, unit: Float) = (minute - startMin) / 60f * unit
+            val hourPx = with(density) { hourH.toPx() }
+            val topPx = with(density) { top.toPx() }
+            fun lineY(): Float = topPx + yOf(now.value, hourPx)
+            // 罫線は左から引かれる
+            val grid = ink.text.copy(alpha = 0.16f)
+            Box(Modifier.fillMaxSize().drawBehind {
+                val r = reveal()
+                var h = view.startHour
+                while (h <= view.endHour) {
+                    val e = smooth(0.1f + 0.4f * (h - view.startHour) / hours, 0.55f + 0.4f * (h - view.startHour) / hours, r)
+                    val y = top.toPx() + (h - view.startHour) * hourPx
+                    if (e > 0f) drawLine(grid, Offset(left.toPx(), y), Offset(lerp(left.toPx(), size.width, e), y), 1.dp.toPx())
+                    h += step
+                }
+            })
+            for (h in view.startHour..view.endHour step step) Text(
+                "$h:00", style = hour, color = ink.sub, maxLines = 1,
+                modifier = Modifier.offset { IntOffset(Spacing.s.roundToPx(), ((h - view.startHour) * hourPx).roundToInt()) }.graphicsLayer {
+                    val near = if (inRange) smooth(0.8f, 1.3f, abs(lineY() - topPx - (h - view.startHour) * hourPx) / hour.lineHeight.toPx()) else 1f
+                    alpha = near * smooth(0.1f + 0.4f * (h - view.startHour) / hours, 0.55f + 0.4f * (h - view.startHour) / hours, reveal())
+                }.clearAndSetSemantics { },
+            )
+            val twoLines = with(density) { (title.lineHeight.toDp() + meta.lineHeight.toDp()) } + Spacing.s
+            val places = remember(model.blocks, twoLines, hourH) { DayViewBuilder.layout(model.blocks, twoLines / (hourH / 60)) }
+            val seen = remember(model.blocks, places) { DayViewBuilder.visibleMinutes(model.blocks, places) }
+            val leastH = with(density) { title.lineHeight.toDp() } + Spacing.xs
+            model.blocks.forEachIndexed { i, b ->
+                key(b.slice.instance.eventId, b.startMinute) {
+                    Block(
+                        b, places[i], seen[i], hourH, leastH, maxHeight - top, gridW, zone, at, live, now = { lineY() - topPx }, inRange, reveal, model.totalMinutes, ink, title, meta, corner, edge,
+                        CalendarLabels.owners(day.names, b.slice.instance.calendarIds, stringResource(R.string.calendar_owners_all)),
+                        Modifier.offset(left + CalendarDimens.blockInset + gridW * places[i].left, top + hourH * (b.startMinute / 60f)),
+                    )
+                }
+            }
+            if (inRange) NowLine(at, zone, { lineY() }, reveal, pulse, ink, hour, left)
+        }
+        if (model.afterCount > 0) Text(stringResource(R.string.calendar_after, model.afterCount), style = hour, color = ink.sub, modifier = Modifier.padding(start = labelW + Spacing.s).graphicsLayer { alpha = reveal() })
+    }
+}
+
+/** 時刻と罫線の刻み（時間）。 */
+private const val GRID_STEP = 2
+
+@Composable
+private fun Block(
+    b: DayBlock, place: BlockPlacement, visible: Int?, hourH: Dp, leastH: Dp, room: Dp, gridW: Dp, zone: ZoneId, at: Instant, live: Boolean, now: () -> Float, inRange: Boolean,
+    reveal: () -> Float, totalMinutes: Int, ink: CalendarInk, title: TextStyle, meta: TextStyle, corner: Dp, edge: Color, owner: String?, modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val res = LocalResources.current
+    val density = LocalDensity.current
+    val motion = MaterialTheme.motionScheme
+    val e = b.slice.instance
+    val tone = ink.tone(e.color)
+    val open = e.response == Response.NeedsAction
+    val minuteH = hourH / 60
+    val h = maxOf(minuteH * (b.endMinute - b.startMinute) - CalendarDimens.blockGap, leastH).coerceAtMost((room - minuteH * b.startMinute).coerceAtLeast(leastH))
+    val w = (gridW * (place.right - place.left) - if (place.right < 0.999f) CalendarDimens.blockGap else 0.dp).coerceAtLeast(0.dp)
+    val ongoing = live && inRange && b.slice.visibleStart <= at && at < b.slice.visibleEnd
+    val far = b.startMinute / totalMinutes.toFloat()
+    val shown by remember(far) { derivedStateOf { reveal() > 0.16f + 0.5f * far } }
+    // 始まりの時刻から下へ伸びる
+    val grow by animateFloatAsState(if (shown) 1f else 0f, motion.defaultSpatialSpec(), label = "dayBlock")
+    val lift by animateFloatAsState(if (ongoing) 1f else 0f, motion.defaultSpatialSpec(), label = "dayBlockLift")
+    val shape = RoundedCornerShape(corner)
+    val stack = e.others.take(2)
+    val stackPad = CalendarDimens.mergeStep * stack.size
+    val name = res.eventTitle(e.title)
+    val range = stringResource(R.string.calendar_range, clock(b.slice.visibleStart, zone), clock(b.slice.visibleEnd, zone))
+    val left = if (ongoing) stringResource(R.string.calendar_left, res.span(minutesUp(at, b.slice.visibleEnd))) else null
+    Box(
+        modifier.zIndex(if (ongoing) 1f else 0f).size(w, h).graphicsLayer {
+            transformOrigin = TransformOrigin(0.5f, 0f)
+            scaleY = grow.coerceAtLeast(0f) * (1f + LIFT * lift)
+            scaleX = 1f + LIFT * lift
+            alpha = (grow * 1.6f).coerceIn(0f, 1f)
+        }.then(if (lift > 0.02f && !open) Modifier.shadow(6.dp * lift.coerceIn(0f, 1f), shape) else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = "$name、${left ?: range}"; onClick { CalendarApp.event(context, e.eventId, e.begin, e.end); true } },
+    ) {
+        // まとめた予定は、ほかのカレンダーの色の面を右下へずらして重ねる
+        for (k in stack.indices.reversed()) {
+            val shift = CalendarDimens.mergeStep * (k + 1)
+            Box(Modifier.fillMaxSize().padding(start = shift, top = shift, end = stackPad - shift, bottom = stackPad - shift).background(Color(ink.tone(stack[k].color).container), shape))
+        }
+        val line = with(density) { title.lineHeight.toDp() }
+        val metaLine = with(density) { meta.lineHeight.toDp() }
+        val inner = (visible?.let { minuteH * it - CalendarDimens.blockGap } ?: h).coerceIn(leastH.coerceAtMost(h), h) - stackPad
+        val showMeta = inner >= line + metaLine + Spacing.xs && w > MIN_META
+        // 今の線が題や時刻に重なる間は、文字がよける
+        val lineAt = if (ongoing) (minuteH.value * (minuteOf(at, b.slice.visibleStart.atZone(zone).toLocalDate(), zone) - minuteOf(b.slice.visibleStart, b.slice.visibleStart.atZone(zone).toLocalDate(), zone))).dp else null
+        val need = line + if (showMeta) metaLine else 0.dp
+        val under = lineAt != null && lineAt < line + Spacing.xs && inner - lineAt >= need + Spacing.xs
+        val split = lineAt != null && !under && showMeta && lineAt >= line - Spacing.xxs && lineAt < need + Spacing.xs && inner - lineAt >= metaLine + Spacing.xxs
+        val slide by animateFloatAsState(if (under) lineAt!!.value + 3f else 0f, motion.defaultSpatialSpec(), label = "dayTitleDodge")
+        val slideMeta by animateFloatAsState(if (split) lineAt!!.value + 2f - line.value else 0f, motion.defaultSpatialSpec(), label = "dayMetaDodge")
+        val face = if (open) Modifier.background(edge.copy(alpha = 0.6f), shape).border(2.dp, Color(tone.accent), shape)
+        else Modifier.background(Brush.verticalGradient(listOf(Color(tone.container), Color(tone.containerDeep))), shape)
+        val text = if (open) ink.text else Color(tone.onContainer)
+        Box(
+            Modifier.fillMaxSize().padding(end = stackPad, bottom = stackPad)
+                .then(if (place.overlay || stack.isNotEmpty()) Modifier.border(1.dp, edge, shape).padding(1.dp) else Modifier)
+                .then(face).clip(shape)
+                .drawWithContent {
+                    // 進行中の予定は、線のすぐ上に光が残る
+                    if (lift > 0.02f && !open) {
+                        val y = now() - b.startMinute / 60f * hourH.toPx()
+                        val glow = Color(tone.accent)
+                        drawRect(Brush.verticalGradient(listOf(glow.copy(alpha = 0f), glow), y - GLOW.toPx(), y), Offset(0f, y - GLOW.toPx()), Size(size.width, GLOW.toPx()), alpha = 0.5f * lift.coerceIn(0f, 1f) * smooth(0.7f, 1f, reveal()))
+                        drawRoundRect(glow, cornerRadius = CornerRadius(corner.toPx()), alpha = lift.coerceIn(0f, 1f), style = Stroke(3.dp.toPx()))
+                    }
+                    drawContent()
+                }
+                .clickable { CalendarApp.event(context, e.eventId, e.begin, e.end) }.clearAndSetSemantics { },
+        ) {
+            Column(Modifier.size(w, inner.coerceAtLeast(1.dp)).padding(horizontal = if (w < MIN_META) Spacing.xs else CalendarDimens.blockPad, vertical = Spacing.xxs)) {
+                Text(
+                    name, color = text, style = title.copy(fontWeight = FontWeight.SemiBold), overflow = TextOverflow.Ellipsis,
+                    maxLines = ((inner - (if (showMeta) metaLine else 0.dp) - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4),
+                    autoSize = TextAutoSize.StepBased(minFontSize = title.fontSize * FIT_LEAST, maxFontSize = title.fontSize, stepSize = 0.5.sp),
+                    modifier = Modifier.weight(1f, fill = false).graphicsLayer { translationY = slide.dp.toPx() },
+                )
+                if (showMeta) Text(left ?: range, color = text.copy(alpha = if (ongoing) 1f else 0.85f), style = if (ongoing) meta.copy(fontWeight = FontWeight.Bold) else meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { translationY = (slide + slideMeta).dp.toPx() })
+            }
+            if (owner != null && inner >= line + metaLine * 2 + Spacing.s) Text(owner, color = Color(tone.label), style = meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopEnd).offset(y = inner - metaLine - Spacing.xs).padding(horizontal = CalendarDimens.blockPad))
+        }
+    }
+}
+
+private const val LIFT = 0.015f
+private const val FIT_LEAST = 0.72f
+private val GLOW = 46.dp
+/** これより細い帯は、時刻をやめて題だけにする。 */
+private val MIN_META = 84.dp
+
+/** 今の線。引いた分だけ左から伸び、開ききった・予定が始まった時に 1 回しなる。 */
+@Composable
+private fun NowLine(at: Instant, zone: ZoneId, y: () -> Float, reveal: () -> Float, pulse: CalendarPulse, ink: CalendarInk, style: TextStyle, left: Dp) {
+    val path = remember { Path() }
+    val petal = remember { Path() }
+    Box(Modifier.zIndex(2f).fillMaxSize().drawBehind {
+        val e = smooth(0.3f, 1f, reveal())
+        if (e <= 0f) return@drawBehind
+        val x0 = left.toPx()
+        val x1 = size.width
+        val xe = lerp(x0, x1, e)
+        val y0 = y()
+        val a = pulse.bend.value.dp.toPx()
+        val c = pulse.ripple.value.dp.toPx()
+        fun bent(u: Float) = y0 + a * sin(PI.toFloat() * u) + c * sin(2f * PI.toFloat() * u)
+        path.rewind()
+        for (i in 0..LINE_STEPS) {
+            val u = i / LINE_STEPS.toFloat()
+            if (i == 0) path.moveTo(x0, bent(0f)) else path.lineTo(lerp(x0, xe, u), bent(u))
+        }
+        val w = CalendarDimens.nowLine.toPx()
+        // 予定の上を渡るので、下に柔らかい影を敷いて読めるようにする
+        translateDown(1.5.dp.toPx()) { drawPath(path, Color.Black, alpha = 0.22f * e, style = Stroke(w * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
+        drawPath(path, Brush.horizontalGradient(listOf(ink.now, ink.nowLift), x0, x1), alpha = e, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val l = pulse.light.value
+        if (l < 1f) halo(Offset(lerp(x0, x1, l), bent(l)), 34.dp.toPx(), Color.White, sin(PI.toFloat() * l.coerceIn(0f, 1f)) * 0.8f)
+        val g = pulse.glow.value
+        halo(Offset(x0, y0), (18f + 16f * g.coerceIn(0f, 1.5f)).dp.toPx(), ink.now, (0.3f + 0.5f * g.coerceIn(0f, 1f)) * e)
+        cookie(petal, Offset(x0, y0), 8.5.dp.toPx() * e * (1f + 0.2f * g), pulse.spin.value, ink.now)
+    }) {
+        Text(
+            clock(at, zone), style = style.copy(fontWeight = FontWeight.Bold, shadow = null), color = if (ink.night) Color.Black.copy(alpha = 0.85f) else Color.White, maxLines = 1,
+            modifier = Modifier.offset { IntOffset(0, (y() - (style.lineHeight.toPx() + 4.dp.toPx()) / 2f).roundToInt()) }.graphicsLayer { alpha = smooth(0.3f, 0.8f, reveal()) }
+                .background(ink.now, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+private inline fun androidx.compose.ui.graphics.drawscope.DrawScope.translateDown(by: Float, block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
+    drawContext.transform.translate(0f, by)
+    block()
+    drawContext.transform.translate(0f, -by)
+}
+
+private const val LINE_STEPS = 40

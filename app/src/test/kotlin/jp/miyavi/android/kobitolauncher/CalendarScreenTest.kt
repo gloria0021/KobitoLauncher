@@ -1,0 +1,231 @@
+package jp.miyavi.android.kobitolauncher
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.ui.geometry.Offset
+import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
+import jp.miyavi.android.kobitolauncher.core.feed.FeedCache
+import jp.miyavi.android.kobitolauncher.core.feed.FeedPicture
+import jp.miyavi.android.kobitolauncher.core.model.AppItem
+import jp.miyavi.android.kobitolauncher.core.model.AppKey
+import jp.miyavi.android.kobitolauncher.core.model.CalendarPick
+import jp.miyavi.android.kobitolauncher.core.model.CalendarView
+import jp.miyavi.android.kobitolauncher.core.model.CalendarViewMode
+import jp.miyavi.android.kobitolauncher.core.model.Cell
+import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
+import jp.miyavi.android.kobitolauncher.core.model.FeedSite
+import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
+import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
+import jp.miyavi.android.kobitolauncher.core.model.Page
+import jp.miyavi.android.kobitolauncher.core.store.LauncherJson
+import jp.miyavi.android.kobitolauncher.feature.settings.SettingsActivity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.TimeZone
+
+/** ホームの隣のカレンダーを、ホームから指で触って確かめる。予定は架空。 */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CalendarScreenTest {
+    private val app get() = RuntimeEnvironment.getApplication() as LauncherApplication
+    private val fake = FakeCalendars().fill()
+    private var controller: org.robolectric.android.controller.ActivityController<LauncherActivity>? = null
+    private var time = FakeCalendars.at(13, 12)
+    private val views = listOf(
+        CalendarView("own", pick = CalendarPick.Primary, startHour = 7, endHour = 22),
+        CalendarView("work", "仕事", CalendarViewMode.Day, CalendarPick.Chosen, setOf("k-school")),
+    )
+
+    private fun home(feed: Boolean = true, before: Boolean = true, glass: Boolean = false, then: (ScreenDriver, LauncherActivity) -> Unit) {
+        TimeZone.setDefault(TimeZone.getTimeZone(FakeCalendars.ZONE))
+        ScreenDriver.paced()
+        app.calendarReader = { fake }
+        app.calendarClock = { time }
+        val icons = List(12) { i -> AppItem(10L + i, AppKey("a$i", "a"), Cell(i % 4, 1 + i / 4)) }
+        val site = FeedSite("https://a.example/feed", "あさの技術")
+        runBlocking {
+            app.store.replaceAll(HomeLayout(pages = listOf(Page(1, icons)), nextId = 40), emptySet(), LauncherSettings.FRESH_INSTALL.copy(
+                calendarEnabled = true, calendarBeforeFeed = before, calendarViews = views, feedEnabled = feed, feedSites = listOf(site), feedLayout = FeedLayout.List, translucency = glass,
+            ))
+            app.store.setFeedConsent(true)
+        }
+        val now = System.currentTimeMillis()
+        app.filesDir.resolve("feed.json").writeText(LauncherJson.encodeToString(FeedCache.serializer(), FeedCache(List(8) { FeedArticle("https://x.example/$it", site.url, site.name, "記事 $it 折りたたむ太陽電池", "朝の光", "https://x.example/$it", now - it * 60_000L, picture = FeedPicture(null)) }, refreshedAt = now)))
+        if (glass) {
+            val b = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888)
+            Canvas(b).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 0f, 1200f, intArrayOf(0xFF6F7058.toInt(), 0xFF8E8A5E.toInt(), 0xFF2A2C14.toInt(), 0xFF4A4A20.toInt()), floatArrayOf(0f, 0.14f, 0.24f, 1f), Shader.TileMode.CLAMP) })
+            val dir = app.filesDir.resolve("wallpaper").apply { mkdirs() }
+            dir.resolve("home.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            dir.resolve("system-id").writeText(android.app.WallpaperManager.getInstance(app).getWallpaperId(android.app.WallpaperManager.FLAG_SYSTEM).toString())
+        }
+        val c = Robolectric.buildActivity(LauncherActivity::class.java).setup()
+        controller = c
+        val s = ScreenDriver(c.get())
+        s.pass(2500)
+        then(s, c.get())
+        c.pause().stop().destroy()
+    }
+
+    private fun ScreenDriver.at(x: Float, y: Float) = Offset(decor.width * x, decor.height * y)
+    private fun ScreenDriver.right() { swipe(at(0.15f, 0.62f), at(0.85f, 0.62f)); pass(900) }
+    private fun ScreenDriver.left() { swipe(at(0.85f, 0.62f), at(0.15f, 0.62f)); pass(900) }
+    private fun LauncherActivity.open() = calendarPane.progress.let { it > 0.99f } to originalFeed.progress.let { it > 0.99f }
+
+    private companion object { const val SCREEN = "ja-w411dp-h914dp-420dpi" }
+
+    /** ホーム → カレンダー → フィード。戻りは逆。上下でビューが替わる。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.walk"]) fun walksThroughAndSwitchesViews() = home { s, a ->
+        s.shot("c1_home")
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.15f, 0.62f), s.at(0.72f, 0.62f), atOnce = true) { s.pass(400); s.shot("c2_half") }
+        s.pass(900)
+        assertEquals(true to false, a.open())
+        s.shot("c3_timeline")
+        assertNotNull(s.find("友人とランチ"))
+        assertNotNull(s.find("12:30〜14:00 / 進行中 あと 48分"))
+        assertNotNull(s.find("16:00〜16:30 / 30分") ?: s.find("16:00〜16:30 / あと 2時間48分"))
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.5f, 0.75f), s.at(0.5f, 0.25f), atOnce = true) { s.pass(300); s.shot("c4_between") }
+        s.pass(1200)
+        s.shot("c5_day")
+        assertTrue(s.reads("体験レッスン、あと 1時間18分"))
+        // ばねで動いている途中の今の線
+        time = FakeCalendars.at(14, 2); s.pass(200)
+        s.right()
+        assertEquals("奥のフィードへ", true to true, a.open())
+        s.shot("c6_feed")
+        s.left()
+        assertEquals(true to false, a.open())
+        s.left()
+        assertEquals(false to false, a.open())
+    }
+
+    /** フィードの奥に置くと、記事の上を右へ引いてもカレンダーへ行ける（長押しで保存に変えたので、ぶつからない）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.after"]) fun pastTheFeed() = home(before = false) { s, a ->
+        s.right()
+        assertEquals(false to true, a.open())
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.15f, 0.4f), s.at(0.72f, 0.4f), atOnce = true) { s.pass(300); s.shot("c7_over_feed") }
+        s.pass(900)
+        assertEquals("記事の上からでも", true to true, a.open())
+        assertEquals("保存はしない", 0, app.feed.cache.value!!.articles.count { it.saved })
+        s.left()
+        assertEquals(false to true, a.open())
+        s.left()
+        assertEquals(false to false, a.open())
+        // 両方開いているときのホームボタンは、ホームまで戻る
+        s.right(); s.right()
+        assertEquals(true to true, a.open())
+        controller!!.newIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)); s.pass(1200)
+        assertEquals(false to false, a.open())
+    }
+
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.cal.glass"]) fun looksOverWallpaper() = home(feed = false, glass = true) { s, a ->
+        s.right()
+        s.shot("c8_glass_timeline")
+        // 前後の日へ
+        s.touch(s.described("次の日")!!.boundsInRoot.center, 40); s.pass(1500)
+        assertNotNull(s.find("明日")); assertNotNull(s.find("買い物")); assertNull(s.find("友人とランチ"))
+        s.shot("c9_tomorrow")
+        s.tap("明日"); s.pass(1500)
+        assertNotNull("見出しを押すと今日へ", s.find("友人とランチ"))
+        s.tap("仕事"); s.pass(1500)
+        s.shot("c10_glass_day")
+        // 奥に何も無いので、右へ引いても動かない
+        s.right()
+        assertEquals(true to false, a.open())
+        s.left()
+        assertEquals(false to false, a.open())
+        s.touch(Offset(s.decor.width / 2f, s.decor.height * 0.02f), 20)
+        // 次に開くと、今日の予定から。変わっていなければ読み直さない
+        val reads = fake.reads
+        s.right()
+        assertEquals(reads, fake.reads)
+        fake.add("急な打ち合わせ", 15.0, 15.5, 2); fake.changed.tryEmit(Unit); s.pass(900)
+        assertTrue("変わった知らせで読み直す", s.reads("急な打ち合わせ"))
+    }
+
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.edges"]) fun morningNightAndCrowded() {
+        time = FakeCalendars.at(6, 40)
+        home(feed = false) { s, _ ->
+            s.right()
+            assertNotNull(s.find("おはようございます"))
+            s.shot("c11_morning")
+        }
+    }
+
+    @Test @Config(qualifiers = SCREEN, fontScale = 1.5f, instrumentedPackages = ["kobito.cal.crowd"]) fun crowdedDayWithLargeText() {
+        time = FakeCalendars.at(22, 30)
+        repeat(9) { fake.add("用事 $it", 8.0 + it * 1.2, 8.5 + it * 1.2, 1, 0xFF7CB342) }
+        home(feed = false) { s, _ ->
+            s.right()
+            assertNotNull(s.find("おつかれさまでした"))
+            s.shot("c12_crowded")
+        }
+    }
+
+    /** 許可が無ければ、オンのままでも出さない・読まない。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.denied"]) fun staysAwayWithoutPermission() {
+        fake.allowed = false
+        home { s, a ->
+            s.right()
+            assertEquals(false to true, a.open())
+            assertEquals(0, fake.reads)
+        }
+    }
+
+    /** 設定のページ: 許可するまで何も変えられない。 */
+    @Test @Config(qualifiers = "ja-w411dp-h1500dp-420dpi", instrumentedPackages = ["kobito.cal.settings"]) fun settingsLockedUntilAllowed() {
+        ScreenDriver.paced()
+        fake.allowed = false
+        app.calendarReader = { fake }
+        runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings.FRESH_INSTALL) }
+        val c = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        val s = ScreenDriver(c.get())
+        fun settings() = runBlocking { app.store.settings.first() }
+        fun flip(label: String) = s.touch(Offset(s.decor.width * 0.9f, s.find(label)!!.boundsInRoot.bottom + 10f), 40)
+        s.pass(900)
+        s.tap("カレンダー"); s.pass(900)
+        s.shot("s1_locked")
+        flip("カレンダーを表示"); flip("フィードの手前に表示"); s.tap("ビューを追加"); s.tap("カレンダーの色"); s.pass(400)
+        assertEquals("許可するまで何も変えられない", LauncherSettings.FRESH_INSTALL, settings())
+        assertNotNull("許可するまで進めない", s.find("カレンダーへのアクセス"))
+        s.tap("許可する"); s.pass(300)
+        assertEquals(android.Manifest.permission.READ_CALENDAR, shadowOf(c.get()).lastRequestedPermission.requestedPermissions.single())
+        fake.allowed = true
+        app.calendar.check(); s.pass(900)
+        assertFalse("許可しただけではオンにしない", settings().calendarEnabled)
+        flip("カレンダーを表示"); s.pass(300)
+        assertTrue(settings().calendarEnabled)
+        flip("フィードの手前に表示"); s.pass(300)
+        assertFalse(settings().calendarBeforeFeed)
+        s.tap("自分"); s.pass(900)
+        s.shot("s2_view")
+        s.tap("日ビュー"); s.pass(400)
+        assertEquals(CalendarViewMode.Day, settings().calendarViews.first().mode)
+        s.tap("教室"); s.pass(400)
+        settings().calendarViews.first().let { v -> assertEquals(CalendarPick.Chosen, v.pick); assertEquals(setOf("k-me", "k-school"), v.calendars) }
+        s.tap("自分"); s.pass(900)
+        s.tap("ビューを追加"); s.pass(900)
+        assertEquals(3, settings().calendarViews.size)
+        s.tap("ビュー 3"); s.pass(900)
+        s.tap("カレンダーの色"); s.pass(900)
+        s.tap("教室"); s.pass(900)
+        s.shot("s3_colors")
+        c.pause().stop().destroy()
+    }
+}

@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-KobitoLauncher is a home screen app inspired by Pixel Launcher, designed for elegance with Material 3 Expressive and rich use of translucency. It also supports notification dots, gestures, a feed, hidden apps and backup.
+KobitoLauncher is a home screen app inspired by Pixel Launcher, designed for elegance with Material 3 Expressive and rich use of translucency. It also supports notification dots, gestures, a calendar, a feed, hidden apps and backup.
 
 https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
@@ -30,6 +30,10 @@ Stack widgets of the same size by dropping one onto another. Swipe up or down to
   <img src="docs/media/widget-stack.jpg" width="220" alt="Scrolling through a widget stack, with its widgets shown as cards">
   <img src="docs/media/widget-stack-edit.jpg" width="220" alt="Editing a widget stack, with buttons to remove a widget or move it to the home screen">
 </p>
+
+### Calendar
+
+Swipe right from the home screen to see your day as a timeline or a day view. Swipe up or down to switch between views, each with its own calendars. It reads the calendars already on your device and never changes them.
 
 ### Feed
 
@@ -64,6 +68,7 @@ Only the features you use need permissions. The app never reads notification con
 | Notification access | Notification dots |
 | Accessibility | Gestures |
 | Notifications | Bubbles |
+| Calendar (read only) | Calendar |
 | Internet | Feed (only after you allow the connection in settings) |
 
 ## License

@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と透過効果をふんだんに使い、エレガントさを意識したホームアプリです。通知ドット・ジェスチャー・フィード・非表示のアプリ・バックアップにも対応しています。
+KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と透過効果をふんだんに使い、エレガントさを意識したホームアプリです。通知ドット・ジェスチャー・カレンダー・フィード・非表示のアプリ・バックアップにも対応しています。
 
 https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
@@ -30,6 +30,10 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
   <img src="docs/media/widget-stack.jpg" width="220" alt="スクロール中のウィジェットのスタック。中のウィジェットがカードになって並ぶ">
   <img src="docs/media/widget-stack-edit.jpg" width="220" alt="スタックの編集。ウィジェットを消すボタンとホームへ戻すボタン">
 </p>
+
+### カレンダー
+
+ホームで右へスワイプすると、今日の予定をタイムラインや日ビューで見られます。上下のスワイプでビューを切り替えられ、出すカレンダーはビューごとに選べます。端末に入っている予定を読むだけで、書き換えません。
 
 ### フィード
 RSSフィードを表示できます。記事保存もOK。
@@ -76,6 +80,7 @@ https://github.com/user-attachments/assets/31f2e182-20fc-4fe2-875c-0f94394eef45
 | 通知へのアクセス | 通知ドット |
 | ユーザー補助 | ジェスチャー |
 | 通知 | バブル |
+| カレンダー（読み取りだけ） | カレンダー |
 | インターネット | フィード（設定で接続を許可したときだけ） |
 
 ## ライセンス

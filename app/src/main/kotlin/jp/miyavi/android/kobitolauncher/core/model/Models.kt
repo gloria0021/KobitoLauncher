@@ -203,6 +203,26 @@ enum class FeedLayout { Magazine, List }
 @Serializable
 enum class FeedEntrance { Rows, Bloom, Edge }
 
+/** カレンダーのビューの見せ方。タイムラインは 1 本の線、日ビューは時刻の目盛り。 */
+@Serializable
+enum class CalendarViewMode { Timeline, Day }
+
+/** ビューに出すカレンダーの選び方。初めは自分のものか全部で、設定で 1 つでも触ると [Chosen]。 */
+@Serializable
+enum class CalendarPick { Primary, All, Chosen }
+
+/** カレンダーのビュー 1 つ（上下のスワイプで切り替える）。[calendars] は CalendarInfo.key。[name] が空なら、選び方の名前を出す。 */
+@Serializable
+data class CalendarView(
+    val id: String,
+    val name: String = "",
+    val mode: CalendarViewMode = CalendarViewMode.Timeline,
+    val pick: CalendarPick = CalendarPick.All,
+    val calendars: Set<String> = emptySet(),
+    val startHour: Int = 8,
+    val endHour: Int = 21,
+)
+
 /** 登録したサイト。[url] はフィードの場所（これで見分ける）、[home] はサイトの場所。 */
 @Serializable
 data class FeedSite(val url: String, val name: String, val home: String? = null)
@@ -306,10 +326,25 @@ data class LauncherSettings(
     val feedMutedWords: List<String> = emptyList(),
     /** 端末の言語でない記事を、端末の中の AI で訳す（対応機種だけ。既定オフ。マスター指定 2026-12-24）。 */
     val feedTranslate: Boolean = false,
+    /** ホームの隣にカレンダーを出すか（既定オフ。端末の許可が無ければ、オンでも出ない）。 */
+    val calendarEnabled: Boolean = false,
+    /** フィードの手前（ホームのすぐ隣）に出すか。オフならフィードの奥（マスター指定 2026-12-24。既定オン）。 */
+    val calendarBeforeFeed: Boolean = true,
+    val calendarViews: List<CalendarView> = DEFAULT_CALENDAR_VIEWS,
+    /** 予定の文字の大きさ（80〜130%）と、日ビューの予定の角丸（0〜12dp）。 */
+    val calendarTextScale: Int = 100,
+    val calendarCorner: Int = 6,
+    /** 変えたカレンダーの色（鍵は CalendarInfo.key、値は ARGB）。 */
+    val calendarColors: Map<String, Int> = emptyMap(),
     val gestureNotifications: Boolean = false,
     val gestureDoubleTapLock: Boolean = false,
 ) {
     companion object {
+        /** 初めのビュー。[FRESH_INSTALL] が使うので、それより先に作る。 */
+        val DEFAULT_CALENDAR_VIEWS = listOf(
+            CalendarView("own", mode = CalendarViewMode.Timeline, pick = CalendarPick.Primary),
+            CalendarView("all", mode = CalendarViewMode.Day, pick = CalendarPick.All),
+        )
         /** Neo Feed を使えるようにするか。オフの間は、前に選んでいた人もオリジナルに読み替える。試験だけがオンにする。 */
         @kotlin.jvm.Volatile var neoFeedOffered = false
         /**
@@ -337,6 +372,9 @@ data class LauncherSettings(
         val WALLPAPER_DIM = 0..60
         val WALLPAPER_BLUR = 0..10
         const val FEED_SITES_MAX = 100
+        const val CALENDAR_VIEWS_MAX = 6
+        const val CALENDAR_NAME_MAX = 20
+        val CALENDAR_CORNER = 0..12
         const val FEED_NAME_MAX = 60
         /** アプリの名前の上書きの長さの上限。 */
         const val APP_LABEL_MAX = 40
@@ -378,8 +416,16 @@ data class LauncherSettings(
         appLabels = appLabels.mapValues { it.value.trim().take(APP_LABEL_MAX) }.filterValues { it.isNotEmpty() },
         drawerPins = drawerPins.distinct(),
         feedSites = feedSites.filter { it.url.startsWith("https://") }.distinctBy { it.url }.take(FEED_SITES_MAX).map { it.copy(name = it.name.trim().take(FEED_NAME_MAX).ifEmpty { it.url }) },
+        calendarViews = calendarViews.distinctBy { it.id }.take(CALENDAR_VIEWS_MAX).map { it.sanitized() }.ifEmpty { DEFAULT_CALENDAR_VIEWS },
+        calendarTextScale = calendarTextScale.coerceIn(LABEL_SCALE),
+        calendarCorner = calendarCorner.coerceIn(CALENDAR_CORNER),
         feedMutedWords = feedMutedWords.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
     )
+}
+
+private fun CalendarView.sanitized(): CalendarView {
+    val from = startHour.coerceIn(0, 23)
+    return copy(name = name.trim().take(LauncherSettings.CALENDAR_NAME_MAX), startHour = from, endHour = endHour.coerceIn(from + 1, 24))
 }
 
 private fun ItemAppearance.sanitized() = copy(

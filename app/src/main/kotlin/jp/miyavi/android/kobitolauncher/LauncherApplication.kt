@@ -48,6 +48,14 @@ class LauncherApplication : Application() {
     /** 記事の翻訳。設定のフィードのページを開くか、オンにするまで作らない（AICore にもつながない）。 */
     val translator by feedTranslator
 
+    /** 端末のカレンダーの読み方。試験で差し替える。 */
+    internal var calendarReader: () -> jp.miyavi.android.kobitolauncher.core.calendar.CalendarReader = { jp.miyavi.android.kobitolauncher.core.calendar.DeviceCalendars(this) }
+    /** 端末のカレンダー（specs/003-calendar-pane）。読むだけで、手元には残さない。 */
+    val calendar by lazy { jp.miyavi.android.kobitolauncher.core.calendar.CalendarRepository(calendarReader()) }
+
+    /** 今の時刻。試験で止める。 */
+    internal var calendarClock: () -> java.time.Instant = { java.time.Instant.now() }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && feedTranslator.isInitialized()) translator.rest()

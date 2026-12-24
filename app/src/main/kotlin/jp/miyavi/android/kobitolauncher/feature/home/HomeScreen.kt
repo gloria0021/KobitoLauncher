@@ -163,7 +163,9 @@ import jp.miyavi.android.kobitolauncher.core.model.ShortcutItem
 import jp.miyavi.android.kobitolauncher.core.model.Span
 import jp.miyavi.android.kobitolauncher.core.model.SurfaceKind
 import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
+import jp.miyavi.android.kobitolauncher.feature.feed.pullPanel
 import jp.miyavi.android.kobitolauncher.feature.feed.ridesOut
+import jp.miyavi.android.kobitolauncher.feature.feed.yieldsTo
 import jp.miyavi.android.kobitolauncher.feature.drawer.AppDrawerSheet
 import jp.miyavi.android.kobitolauncher.feature.drawer.DrawerController
 import jp.miyavi.android.kobitolauncher.feature.folders.FolderSheet
@@ -221,6 +223,8 @@ interface LauncherActions : jp.miyavi.android.kobitolauncher.feature.feed.FeedAc
     val feed: jp.miyavi.android.kobitolauncher.core.feed.NeoFeed
     /** ランチャーが自分で作るフィード（specs/002-original-feed）。 */
     val originalFeed: jp.miyavi.android.kobitolauncher.feature.feed.OriginalFeed
+    /** ホームの隣のカレンダー（specs/003-calendar-pane）。 */
+    val calendarPane: jp.miyavi.android.kobitolauncher.feature.feed.SidePanel
 }
 
 /** 長押しのメニューの中身。 */
@@ -285,16 +289,36 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     // オリジナルのフィードを引き出す間、ホームの物が 1 つずつ場所を譲る（フィード演出。マスター選択 2026-12-24）
     original.stage.entrance = settings.feedEntrance
     original.stage.dp = androidx.compose.ui.platform.LocalDensity.current.density
-    val moveHomeItem: androidx.compose.ui.graphics.GraphicsLayerScope.(Float, Float) -> Unit = remember(original, feedDirection) {
-        { left, y -> if (feedRef.value === original) original.stage.moveHomeItem(this, left, y, feedDirection) }
+    // カレンダーも同じ土台で引き出す。出方は段ごとの入れ替わりだけ（フィード演出の設定は、フィードのもの）
+    val calendarPane = actions.calendarPane
+    calendarPane.bind(scope, { hapticsRef.value }, { removed })
+    calendarPane.stage.dp = original.stage.dp
+    val calendarFirst = rememberUpdatedState(settings.calendarBeforeFeed)
+    /** ホームで右へ引くと出る面と、その奥の面（使えるものだけ）。 */
+    fun firstSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
+        jp.miyavi.android.kobitolauncher.feature.feed.SideOrder.first(calendarPane.takeIf { it.ready }, feedRef.value.takeIf { it.ready }, calendarFirst.value)
+    fun secondSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
+        jp.miyavi.android.kobitolauncher.feature.feed.SideOrder.second(calendarPane.takeIf { it.ready }, feedRef.value.takeIf { it.ready }, calendarFirst.value)
+    /** ホームを押しのけている面。奥の面が重なって開いても、ホームは手前の面に合わせて隠れたまま。 */
+    fun leadSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface = firstSide() ?: feedRef.value
+    val moveHomeItem: androidx.compose.ui.graphics.GraphicsLayerScope.(Float, Float) -> Unit = remember(original, calendarPane, feedDirection) {
+        { left, y -> (leadSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.stage?.moveHomeItem(this, left, y, feedDirection) }
     }
     // 引き出した割合で、後ろの壁紙をぼかす。オリジナルは、透過効果を切っていればベタ塗りなので要らない
-    fun feedDepth(): Float = if (feedRef.value === original && !settings.translucency) 0f else feedRef.value.progress
+    fun feedDepth(): Float = if (!settings.translucency) (if (feedRef.value === original) 0f else feedRef.value.progress) else maxOf(feedRef.value.progress, calendarPane.progress)
     // オリジナルは、接続を許可するまで出さない（マスター指定 2026-12-24）。読み終わるまで（null）は、場所だけ取っておく
     val feedConsent by androidx.compose.runtime.produceState<Boolean?>(null) { context.launcherApp.store.feedConsent.collect { value = it } }
     LaunchedEffect(usesOriginal, settings.feedEnabled, feedConsent) {
         original.enabled = usesOriginal && settings.feedEnabled && feedConsent == true
         if (!original.enabled) original.close(animate = false)
+    }
+    // カレンダーは、端末の許可があって、設定でオンのときだけ。許可は端末の設定で変わるので、戻るたびに見直す
+    val calendarGranted by context.launcherApp.calendar.granted.collectAsStateWithLifecycle()
+    val homeOwner = LocalLifecycleOwner.current
+    LaunchedEffect(homeOwner) { homeOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) { context.launcherApp.calendar.check() } }
+    LaunchedEffect(settings.calendarEnabled, calendarGranted) {
+        calendarPane.enabled = settings.calendarEnabled && calendarGranted
+        if (!calendarPane.enabled) calendarPane.close(animate = false)
     }
     val resources = androidx.compose.ui.platform.LocalResources.current
     // 依頼ごとに分ける（結果を待つ間に別のアプリを頼むと、前の依頼の終わりで次の依頼が消えていた。コードレビュー 2026-12-18）
@@ -463,7 +487,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     LaunchedEffect(homePressed) {
         homePressed.collect {
             when {
-                feedRef.value.close(animate = !removed) -> Unit
+                // 重なって開いていれば、両方いっぺんに閉じる
+                listOf(feedRef.value, calendarPane).count { it.close(animate = !removed) } > 0 -> Unit
                 menu != null -> dismissMenu()
                 folder != null -> folder = folder?.copy(open = false)
                 resizing != null -> resizing = null
@@ -518,10 +543,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     // 記事を開いている間と、透過効果を切っている間は、後ろの明るさでステータスバーの印の明暗を決める（壁紙の上ではいつも白）
     val feedSurface = MaterialTheme.colorScheme.surface
     val feedPlain = !settings.translucency
-    LaunchedEffect(original, feedSurface, feedPlain) {
+    LaunchedEffect(original, calendarPane, feedSurface, feedPlain) {
         val window = (context as? android.app.Activity)?.window ?: return@LaunchedEffect
         val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
-        snapshotFlow { if (original.progress > 0.5f) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null }.distinctUntilChanged().collect { back ->
+        snapshotFlow { if (maxOf(original.progress, calendarPane.progress) > 0.5f) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null }.distinctUntilChanged().collect { back ->
             bars.isAppearanceLightStatusBars = back != null && back.first.luminance() > LIGHT_BACK
             bars.isAppearanceLightNavigationBars = back != null && back.second.luminance() > LIGHT_BACK
         }
@@ -727,35 +752,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val feedSide = feedDirection
     val feedSideRef = rememberUpdatedState(feedSide)
 
-    /** 1 ページ目で止まっていて、[dx] がフィードを引き出す向きか。 */
-    fun pullsFeed(dx: Float): Boolean =
-        feedRef.value.ready && dx * feedSideRef.value > 0f && pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f
-
-    /** フィードを指に付けて引き出す。離した後にどちらへ止まるかは、速さと位置から Neo Feed が決める。 */
-    suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.pullFeed(id: androidx.compose.ui.input.pointer.PointerId, first: Float, y: Float) {
-        val feed = feedRef.value
-        // 触った高さの段が先に動く
-        if (feed === original) original.grabAt(y)
-        val tracker = VelocityTracker()
-        val width = size.width.toFloat().coerceAtLeast(1f)
-        var x = first * feedSideRef.value
-        feed.startScroll()
-        try {
-            feed.scrollTo(x / width)
-            while (true) {
-                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
-                change.consume()
-                // 離した時刻も入れる（止めてから離したら、払ったことにしない）
-                tracker.addPosition(change.uptimeMillis, change.position)
-                if (!change.pressed) break
-                x += change.positionChangeIgnoreConsumed().x * feedSideRef.value
-                if (feed === original) original.trace(change.position.y)
-                feed.scrollTo(x / width)
-            }
-        } finally {
-            feed.endScroll(tracker.calculateVelocity().x * feedSideRef.value / width)
-        }
-    }
+    /** 1 ページ目で止まっていて、[dx] が隣の面（カレンダー・フィード）を引き出す向きなら、その面。 */
+    fun pulls(dx: Float): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
+        if (dx * feedSideRef.value > 0f && pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f) firstSide() else null
 
     fun swipeTargetAt(p: Offset): Triple<AppEntry, Rect, Long>? {
         val st = stateRef.value
@@ -818,6 +817,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     drawer.heightPx = it.height.toFloat().coerceAtLeast(1f)
                     original.stage.width = it.width.toFloat().coerceAtLeast(1f)
                     original.stage.height = drawer.heightPx
+                    calendarPane.stage.width = original.stage.width
+                    calendarPane.stage.height = drawer.heightPx
                 }
                 // ドラッグ中の指: 子より先に見て、ページをまたいでも追い続ける
                 .pointerInput(drag) {
@@ -845,10 +846,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null) return@awaitEachGesture
-                        val shown = feedRef.value.progress
-                        if (shown > 0f) {
-                            // 開く・閉じる途中のフィードは、どこを触ってもその場でつかめる（FR-030）
-                            if (feedRef.value === original && shown < 1f) { down.consume(); pullFeed(down.id, 0f, down.position.y) }
+                        if (feedRef.value.progress > 0f || calendarPane.progress > 0f) {
+                            // 開く・閉じる途中の面は、どこを触ってもその場でつかめる（FR-030）。両方が動いていれば、手前に見えている奥の面から
+                            val moving = listOfNotNull(secondSide(), firstSide()).firstOrNull { it is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel && it.progress > 0f && it.progress < 1f }
+                            if (moving != null) { down.consume(); pullPanel(moving, down.id, 0f, down.position.y, feedSideRef.value) }
                             return@awaitEachGesture
                         }
                         val tracker = VelocityTracker()
@@ -866,9 +867,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             if (drag.isActive || change.isConsumed) return@awaitEachGesture
                             total += change.positionChangeIgnoreConsumed()
                             if (kotlin.math.abs(total.x) > slop && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) {
-                                if (pullsFeed(total.x)) {
+                                val side = pulls(total.x)
+                                if (side != null) {
                                     change.consume()
-                                    pullFeed(down.id, total.x - slop * kotlin.math.sign(total.x), down.position.y)
+                                    pullPanel(side, down.id, total.x - slop * kotlin.math.sign(total.x), down.position.y, feedSideRef.value)
                                     return@awaitEachGesture
                                 }
                                 // ページの中はページ送りに任せる。ドック・検索欄など、ページの外からの横のスワイプは、こちらでページを送る
@@ -953,9 +955,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         scaleX = scale
                         scaleY = scale
                         // 左からフィードが出るぶん、ホームは場所を譲って薄くなる。Neo Feed では 1 枚のまま右へ押し出される（ページ送りと同じ向き）
-                        if (feedRef.value === original) original.stage.moveHome(this, feedSide)
+                        val lead = leadSide()
+                        if (lead is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel) lead.stage.moveHome(this, feedSide)
                         else {
-                            val f = feedRef.value.progress
+                            val f = lead.progress
                             translationX = size.width * f * feedSide
                             alpha *= 1f - f
                         }
@@ -1080,8 +1083,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     pager,
                     Modifier.align(Alignment.CenterHorizontally).ridesOut(moveHomeItem).padding(vertical = Spacing.s).glassBand(dotsBand),
                     color = jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperInk(dotsBand),
-                    feedEnabled = settings.feedEnabled && (!usesOriginal || feedConsent != false),
+                    feedEnabled = settings.feedEnabled && (!usesOriginal || feedConsent != false) || settings.calendarEnabled && calendarGranted,
                     feedShown = feed.ready,
+                    calendarShown = calendarPane.ready,
+                    calendarFirst = settings.calendarBeforeFeed,
                 )
                 Box(Modifier.fillMaxWidth().ridesOut(moveHomeItem)) { Dock(
                     state = state,
@@ -1111,12 +1116,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
             val feedVisible by remember { derivedStateOf { feedRef.value.progress > 0f } }
-            if ((drawerVisible || feedVisible) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
+            val calendarVisible by remember { derivedStateOf { calendarPane.progress > 0f } }
+            if ((drawerVisible || feedVisible || calendarVisible) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedDepth()) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
+            val feedPane: @Composable () -> Unit = {
             // オリジナルのフィード。ホームが落ち着いたら左の外に先に組んでおく（引き出した瞬間から記事が見える。FR-012・050）
             if (original.enabled && (feedVisible || prepared)) Box(
-                if (feedVisible) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false },
+                (if (feedVisible) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }).yieldsTo(calendarPane.takeIf { !settings.calendarBeforeFeed }, feedSide),
             ) {
                 // 端末の「戻る」で閉じる（記事を開いていれば、先に記事が閉じる）
                 // 行き先は引いている間ずっと変わるので、開く・閉じるが替わったときだけ組み直す
@@ -1144,8 +1151,39 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             if (snackbar.showSnackbar(text, if (undo != null) resources.getString(R.string.undo) else null, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo?.invoke()
                         }
                     },
+                    outer = { (secondSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.takeIf { it === calendarPane } },
                 )
                 }
+            }
+            }
+            // カレンダー。フィードと同じく、ホームが落ち着いたら先に組んでおく
+            val calendarContent: @Composable () -> Unit = {
+                if (calendarPane.enabled && (calendarVisible || prepared)) Box(
+                    (if (calendarVisible) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }).yieldsTo(original.takeIf { settings.calendarBeforeFeed }, feedSide),
+                ) {
+                    val backCloses by remember { derivedStateOf { calendarPane.isOpenOrOpening } }
+                    PredictiveBackHandler(enabled = backCloses) { events ->
+                        try {
+                            events.collect { e -> calendarPane.peek(1f - e.progress * 0.15f) }
+                            calendarPane.close(animate = !removed)
+                        } catch (e: CancellationException) {
+                            calendarPane.openFully()
+                            throw e
+                        }
+                    }
+                    if (calendarVisible || calendarPane.enabled) jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original) {
+                        jp.miyavi.android.kobitolauncher.feature.calendar.CalendarPanel(calendarPane, settings, { secondSide()?.takeIf { it !== calendarPane } }, feedSide)
+                    }
+                }
+            }
+            // 重なって入れ替わる間も、ベタ塗りの背景は途切れさせない（中身だけが横へ動く）
+            if (feedPlain && calendarVisible && feedVisible) {
+                val ground = jp.miyavi.android.kobitolauncher.feature.feed.feedGround()
+                Box(Modifier.fillMaxSize().drawBehind { if (leadSide().progress >= 1f) drawRect(ground) })
+            }
+            // 奥の面ほど上に重ねる（「戻る」も、上に開いている方が先に受ける）
+            key(settings.calendarBeforeFeed) {
+                if (settings.calendarBeforeFeed) { calendarContent(); feedPane() } else { feedPane(); calendarContent() }
             }
 
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
