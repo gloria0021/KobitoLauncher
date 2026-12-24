@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -25,6 +24,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -39,10 +39,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -70,7 +68,7 @@ import kotlin.math.roundToInt
 
 /**
  * 小のフォルダを長押しして、中のアプリをなぞって選ぶ（specs/004-smart-folder。マスター指定 2026-12-24）。
- * 長押しで [SlideRow] が広がり、指を離すと選んだアプリが開く。列から大きく引き出すと、フォルダとして持ち上がる。
+ * 長押しで [SlideRow] が広がり、指を離すと選んだアプリが開く。上か下へ大きく引き出すと、フォルダとして持ち上がる。
  * 指は、長押しから離すまでホームの一番外（子より先）で受けて、[move]・[release] へ渡してもらう。
  */
 @Stable
@@ -80,7 +78,7 @@ class FolderSlide(
     private val animationsRemoved: () -> Boolean,
     private val folderOf: (Long) -> FolderItem?,
     private val canLift: () -> Boolean,
-    /** 選んだアプリを開く。[Rect] は列の中のアイコン。アイコンが飛んでいくなら true（列はその後ろで消える）。 */
+    /** 選んだアプリを開く。[Rect] は面の中のアイコン。アイコンが飛んでいくなら true（面はその後ろで消える）。 */
     private val onLaunch: (LeafItem, Rect) -> Boolean,
     /** フォルダとして持ち上げる（[Offset] は指）。 */
     private val onLift: (Session, Offset) -> Unit,
@@ -96,7 +94,7 @@ class FolderSlide(
 
     var session by mutableStateOf<Session?>(null); private set
     var phase by mutableStateOf(Phase.Fold); private set
-    /** 開いたアプリ（アイコンが飛んでいる間、列には出さない）。 */
+    /** 開いたアプリ（アイコンが飛んでいる間、面には出さない）。 */
     var launched by mutableStateOf<Long?>(null); private set
 
     private var press = Offset.Zero
@@ -125,7 +123,7 @@ class FolderSlide(
         wake()
     }
 
-    /** 開いたままの列を触った。列の外なら閉じる。 */
+    /** 開いたままの面を触った。面の外なら閉じる。 */
     fun touch(at: Offset) {
         val s = session ?: return
         stay?.cancel()
@@ -167,7 +165,7 @@ class FolderSlide(
         }
     }
 
-    /** 列の中のアプリを開く。 */
+    /** 面の中のアプリを開く。 */
     fun launch(leaf: LeafItem) {
         val s = session ?: return
         val cell = s.row.cells.firstOrNull { it.id == leaf.id } ?: return
@@ -250,7 +248,7 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
     // 後ろの壁紙は、広がる割合で OS がぼかす
     ReportWindowDepth { slide.depth }
     Box(Modifier.fillMaxSize().semantics { paneTitle = name }) {
-        // 元のフォルダ。板の形が変わり始めたら、肩が消えて列に引き継ぐ
+        // 元のフォルダ。板の形が変わり始めたら、肩が消えて面に引き継ぐ
         Box(
             Modifier
                 .offset { IntOffset(s.bounds.left.roundToInt(), s.bounds.top.roundToInt()) }
@@ -281,7 +279,6 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
             if (row.clips) clipPath(outline) { this@drawWithContent.drawContent() } else drawContent()
         }) {
             val range by remember(row) { derivedStateOf { row.visible() } }
-            val measurer = rememberTextMeasurer()
             val style = labelStyle(state.settings.home, shadow = false)
             val strong = remember(style) { style.copy(fontWeight = FontWeight.Bold, fontSize = style.fontSize * PICK_TEXT, lineHeight = style.lineHeight * PICK_TEXT) }
             val leaves = remember(folder.contents) { folder.contents.associateBy { it.id } }
@@ -289,23 +286,21 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
             for (i in range) {
                 val cell = row.cells.getOrNull(i) ?: continue
                 val leaf = leaves[cell.id] ?: continue
-                key(cell.id) { SlideCell(slide, row, cell, leaf, state, spec, style, strong, measurer, cellWidth, i >= jp.miyavi.android.kobitolauncher.core.designsystem.FolderSlots.SHOWN) }
+                key(cell.id) { SlideCell(slide, row, cell, leaf, state, spec, style, strong, cellWidth, i >= jp.miyavi.android.kobitolauncher.core.designsystem.FolderSlots.SHOWN) }
             }
         }
     }
 }
 
-/** 列の 1 つ: アイコンと、その下の名前（ホームと同じ並べ方）。選ぶと、名前は太く大きいほうへ替わる。 */
+/** 面の 1 つ: アイコンと、その下の名前（ホームと同じ並べ方）。選ぶと、名前は太く大きいほうへ替わる。 */
 @Composable
 private fun SlideCell(
     slide: FolderSlide, row: SlideRow, cell: SlideRow.Cell, leaf: LeafItem, state: HomeUiState, spec: IconSpec,
-    style: TextStyle, strong: TextStyle, measurer: TextMeasurer, width: Dp, late: Boolean,
+    style: TextStyle, strong: TextStyle, width: Dp, late: Boolean,
 ) {
     val density = LocalDensity.current
     val visual = rememberLeafVisual(leaf, state, spec)
     val iconSize = with(density) { row.iconSize.toDp() }
-    val needed = remember(visual.label, strong) { measurer.measure(visual.label, strong, maxLines = 1).size.width.toFloat() }
-    SideEffect { if (cell.nameWidth != needed) { cell.nameWidth = needed; slide.wake() } }
     val shape = state.settings.iconShape
     val badgeStyle = state.settings.badgeStyle
     val described = if (visual.badge > 0 && badgeStyle != BadgeStyle.None) pluralStringResource(R.plurals.badge_cd, visual.badge, visual.label, visual.badge) else visual.label
@@ -317,8 +312,13 @@ private fun SlideCell(
                 translationX = cell.x - size.width / 2f
                 translationY = cell.y - size.height / 2f
                 scaleX = k; scaleY = k
+            }
+            // 動かす層とは分ける。1 つずつ別の絵に描いてから薄くすることもしない（数が多いと重い）
+            .graphicsLayer {
+                row.watch()
                 val shown = if (late) (cell.flown * 2.5f).coerceIn(0f, 1f) else 1f
-                alpha = if (slide.launched == cell.id) 0f else shown * if (visual.disabled) DISABLED_ALPHA else 1f
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = if (slide.launched == cell.id) 0f else shown * (if (visual.disabled) DISABLED_ALPHA else 1f) * row.hush(cell, HUSH_ICON)
             }
             .semantics { contentDescription = described; onClick { slide.launch(leaf); true } },
     ) {
@@ -342,14 +342,21 @@ private fun SlideName(text: String, style: TextStyle, color: Color, modifier: Mo
         modifier = Modifier
             .graphicsLayer {
                 row.watch()
-                translationX = cell.nameX - size.width / 2f
+                translationX = row.keep(cell.nameX, size.width) - size.width / 2f
                 translationY = cell.nameY - size.height / 2f
-                alpha = alphaOf((row.progress * 1.6f - 0.6f).coerceIn(0f, 1f) * (cell.flown * 1.5f - 0.5f).coerceIn(0f, 1f))
+            }
+            .graphicsLayer {
+                row.watch()
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = alphaOf((row.progress * 4f - 3f).coerceIn(0f, 1f) * (cell.flown * 1.5f - 0.5f).coerceIn(0f, 1f)) * row.hush(cell, HUSH_NAME)
             }
             .then(modifier)
             .clearAndSetSemantics { },
     )
 }
+
+/** 何かを選んでいる間、ほかのものを [amount] だけ引く。 */
+private fun SlideRow.hush(cell: SlideRow.Cell, amount: Float) = 1f - amount * focus * (1f - cell.picked.coerceIn(0f, 1f))
 
 private fun smooth(from: Float, to: Float, v: Float): Float {
     val t = ((v - from) / (to - from)).coerceIn(0f, 1f)
@@ -360,3 +367,6 @@ private fun smooth(from: Float, to: Float, v: Float): Float {
 private const val PICK_TEXT = 1.16f
 private val NAME_GAP = androidx.compose.ui.unit.Dp(6f)
 private const val DISABLED_ALPHA = 0.45f
+/** 何かを選んでいる間に、ほかのアイコンと名前が引く量。 */
+private const val HUSH_ICON = 0.18f
+private const val HUSH_NAME = 0.35f

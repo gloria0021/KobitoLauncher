@@ -42,10 +42,10 @@ class FolderSlideScreenTest {
     private fun leaf(name: String) = AppItem(ids++, AppKey(FakeApps.packageOf(name), FakeApps.CLASS), Cell(0, 0))
     private fun folder(id: Long, name: String, apps: List<String>, cell: Cell, large: Boolean = false) = FolderItem(id, name, apps.map(::leaf), cell, large = large)
 
-    private fun home(glass: Boolean = false, locked: Boolean = false, shape: IconShape = IconShape.Circle, then: ScreenDriver.() -> Unit) {
+    private fun home(glass: Boolean = false, locked: Boolean = false, shape: IconShape = IconShape.Circle, many12: Cell = Cell(2, 4), then: ScreenDriver.() -> Unit) {
         ScreenDriver.paced()
         FakeApps.install(app, money + many + "メール")
-        val items = listOf(folder(1, "おかね", money, Cell(0, 2)), leaf("メール").copy(cell = Cell(1, 2)), folder(3, "ぜんぶ", many, Cell(2, 4)), folder(4, "大きい", money, Cell(2, 0), large = true))
+        val items = listOf(folder(1, "おかね", money, Cell(0, 2)), leaf("メール").copy(cell = Cell(1, 2)), folder(3, "ぜんぶ", many, many12), folder(4, "大きい", money, Cell(2, 0), large = true))
         val dock = listOf(null, null, null, folder(5, "ドック", many.take(5), Cell(3, 0)))
         if (glass) {
             val dir = app.filesDir.resolve("wallpaper").apply { mkdirs() }
@@ -175,5 +175,16 @@ class FolderSlideScreenTest {
         hold(at); slide(at, Offset(decor.width * 0.5f, at.y)); pass(500); shot("q1_square")
         slide(Offset(decor.width * 0.5f, at.y), Offset(4f, at.y)); pass(500); shot("q2_square_first")
         slide(Offset(4f, at.y), Offset(4f, at.y + 190f)); lift(down, Offset(4f, at.y + 190f)); pass(900)
+    }
+
+    /** 上に場所が無い一番上の段でも、選んだものが画面の中に見えて、全部に届く。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.top"]) fun worksInTheTopRow() = home(many12 = Cell(0, 0)) {
+        val at = described("ぜんぶ")!!.boundsInRoot.center
+        hold(at); shot("u1_top")
+        slide(at, Offset(decor.width * 0.5f, at.y)); pass(500); shot("u2_top_pick")
+        slide(Offset(decor.width * 0.5f, at.y), Offset(decor.width - 4f, at.y)); pass(600); shot("u3_top_last")
+        assertEquals("アプリ 12", biggest("ぜんぶ", many))
+        assertTrue(icon("ぜんぶ", "アプリ 12")!!.boundsInRoot.let { it.top > 0f && it.bottom < decor.height })
+        slide(Offset(decor.width - 4f, at.y), Offset(decor.width - 4f, at.y + 190f)); lift(down, Offset(decor.width - 4f, at.y + 190f)); pass(900)
     }
 }

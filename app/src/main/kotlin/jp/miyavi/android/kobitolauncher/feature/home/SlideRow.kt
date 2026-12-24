@@ -15,8 +15,10 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -50,39 +52,35 @@ internal class SpringValue(var x: Float) {
 }
 
 /**
- * 小のフォルダの長押しで広がる列の、形と動き（specs/004-smart-folder。モック kobitolauncher-smart-folder）。
- * フォルダの前の板が列の面へ伸び、板の小さなアイコンがそのまま列の場所へ飛ぶ。指の割合で選び、選んだ所だけ広がって板ごと持ち上がる。
+ * 小のフォルダの長押しで広がる面の、形と動き（specs/004-smart-folder。モック kobitolauncher-folder-reach の A・小幅（中））。
+ * フォルダの前の板が面へ伸び、板の小さなアイコンがそのまま格子の場所へ飛ぶ。指を小さく横へ動かすと、並びの順に 1 つずつ進む。
  *
  * 画面の座標（px）で持つ。右から左へ書く言語では、中では左右を裏返して計算し、出すときに戻す（[flip]）。
  * 値はフレームごとに [step] で進め、描く所で [watch] を呼んで読む（再構成しない）。
  */
 class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) {
     /**
-     * [face] はフォルダの絵（アイコンの大きさの正方形）、[top] は列が越えてはいけない上の端、[icon] は列のアイコンの大きさ、
+     * [face] はフォルダの絵（アイコンの大きさの正方形）、[top] は面が越えてはいけない上の端、[icon] は面のアイコンの大きさ、
      * [label] は名前の行の高さ、[dp] は 1dp の px、[round] はアイコンの形の角の丸み（大きさに対する割合。0.5 で丸）。
      */
     class Metrics(val width: Float, val top: Float, val face: Rect, val icon: Float, val label: Float, val dp: Float, val rtl: Boolean, val round: Float = 0.5f)
     class Laws(val fast: SpringLaw, val normal: SpringLaw)
 
-    /** 列の 1 つ。[x]〜[size] は、今描くアイコンの真ん中と大きさ。 */
+    /** 面の 1 つ。[x]〜[size] は、今描くアイコンの真ん中と大きさ。 */
     class Cell internal constructor(val id: Long) {
         internal val fly = SpringValue(0f)
         internal val pick = SpringValue(0f)
-        internal val wide = SpringValue(0f)
         internal var delay = 0f
-        internal var left = 0f
-        /** 列に並んだときのアイコンの真ん中の高さと、板のふくらみまでの半分の幅。 */
-        internal var at = 0f
+        /** 面に並んだときのアイコンの真ん中（裏返した座標）と、板のふくらみまでの半分の幅。 */
+        internal var at = Offset.Zero
         internal var wrap = 0f
-        /** 選んだときに要る名前の幅（px）。 */
-        var nameWidth = 0f
         var x = 0f; internal set
         var y = 0f; internal set
         var size = 0f; internal set
-        /** 名前の真ん中（列に並んだときの場所）。 */
+        /** 名前の真ん中。 */
         var nameX = 0f; internal set
         var nameY = 0f; internal set
-        /** 選んでいる度合い（0〜1。弾みで少し越える）と、フォルダから列へ飛んだ割合。 */
+        /** 選んでいる度合い（0〜1。弾みで少し越える）と、フォルダから面へ飛んだ割合。 */
         val picked: Float get() = pick.x
         val flown: Float get() = fly.x
     }
@@ -94,46 +92,85 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     private var tick by mutableIntStateOf(0)
 
     private val dp get() = m.dp
-    val height = PAD_TOP * dp + m.icon + GAP * dp + m.label + PAD_BOTTOM * dp
-    private val cellMin = max(CELL_MIN * dp, m.icon + 11f * dp)
+    private val cellHeight = PAD_TOP * dp + m.icon + GAP * dp + m.label + PAD_BOTTOM * dp
     private val face = flip(m.face)
 
-    /** 開ききったときの列。 */
+    /** 横に並べる数・段の数・一度に見える段の数。 */
+    var columns = 1; private set
+    private var lines = 1
+    private var seen = 1
+    /** 1 つの幅。 */
+    var cellWidth = 0f; private set
+    /** 開ききったときの面。 */
     var row = place(); private set
+    val height: Float get() = row.height
     /** 選んでいる番号（無ければ -1）。 */
     var selected = -1; private set
-    /** 列から外れている（離しても開かない）度合い。0 なら外れていない。 */
+    /** 面から外れている（離しても開かない）度合い。0 なら外れていない。 */
     var away = 0f; private set
     val out: Boolean get() = away > 0f || outside
     private var outside = false
-    /** 指の位置（裏返した座標）と、列の中の割合。 */
+    /** 指の位置（裏返した座標）と、[origin] 番を選ぶ指の位置。 */
     private var finger = face.center.x
-    private var along = 0f
-    private var shown = 0f
-    /** 触り直した所（指の割合と、そのときの列の割合）。長押しから続けてなぞる間は無い。 */
-    private var hold: Pair<Float, Float>? = null
+    private var anchor = finger
+    private var origin = 0
+    /** 見えていない段があるときの、送った長さと行き先。 */
+    private var scroll = 0f
+    private var scrollTo = 0f
     /** 運んでいる間の、フォルダの絵の真ん中と大きさ（元の絵に対する倍率）。 */
     private var carryTo = face.center
     private var carryScale = 1f
 
-    /** 列のアイコンの大きさ（px）。 */
+    /** 面のアイコンの大きさ（px）。 */
     val iconSize: Float get() = m.icon
     /** 今の開き具合（0〜1。弾みで少し越える）。 */
     val progress: Float get() = open.x
     /** 後ろのホームが奥へ引く度合い。 */
     val depth: Float get() = open.x.coerceIn(0f, 1f)
+    /** 何かを選んでいる度合い。選んでいないものは、この分だけ引く。 */
+    var focus = 0f; private set
+
+    /** 1 つ進むのに動かす指の長さ（マスター選択 2026-12-24「小幅（中）」。面の幅をそのままなぞる長さと、いちばん短い長さの間）。 */
+    val stride: Float
+        get() {
+            val n = cells.size.coerceAtLeast(2)
+            val wide = min(n * REACH_CELL + REACH_SIDE, REACH_WIDE) / n
+            val tight = min(TIGHT_CELL, TIGHT_WIDE / (n - 1))
+            // とても多いときも細かくしすぎない。ただし、画面の端から端までには収める
+            return max(lerp(wide, tight, REACH) * dp, min(STRIDE_MIN * dp, m.width * 0.9f / n))
+        }
 
     fun watch() { tick }
 
     private fun flip(x: Float) = if (m.rtl) m.width - x else x
     private fun flip(r: Rect) = if (m.rtl) Rect(m.width - r.right, r.top, m.width - r.left, r.bottom) else r
+    private fun line(i: Int) = i / columns
 
     private fun place(): Rect {
-        val w = min(cells.size * CELL_WIDE * dp + SIDE * 2 * dp, m.width - EDGE * 2 * dp)
+        val n = cells.size.coerceAtLeast(1)
+        columns = when { n <= 4 -> min(n, 2); n <= 6 -> 3; else -> 4 }
+        lines = (n + columns - 1) / columns
+        cellWidth = min((if (columns == 4) CELL_NARROW else CELL_WIDE) * dp, (m.width - (EDGE + SIDE) * 2 * dp) / columns)
+        val w = columns * cellWidth + SIDE * 2 * dp
+        // 指の上に、見えるだけの段を出す。入りきらない段は、選んだ所へ送る
+        val room = face.center.y - (FINGER + DRIP) * dp - m.top - HUMP * dp - SIDE * 2 * dp
+        seen = if (lines <= LINES_MAX && lines * cellHeight <= room) lines
+        else ((room - PEEK * dp) / cellHeight).toInt().coerceIn(min(LINES_MIN, lines), min(LINES_MAX, lines))
+        val h = seen * cellHeight + SIDE * 2 * dp + if (seen < lines) PEEK * dp else 0f
         val left = (face.center.x - w / 2f).coerceIn(EDGE * dp, max(EDGE * dp, m.width - EDGE * dp - w))
-        // 指の上に浮かせる。上に場所が無ければ、画面の中に収まる所まで下げる
-        val top = max(m.top + HUMP * dp, face.center.y - (FINGER + DRIP) * dp - height)
-        return Rect(left, top, left + w, top + height)
+        // 上に場所が無ければ、画面の中に収まる所まで下げる
+        val top = max(m.top + HUMP * dp, face.center.y - (FINGER + DRIP) * dp - h)
+        return Rect(left, top, left + w, top + h)
+    }
+
+    /** [i] 番の段が、前後の段の端と一緒に見えるように送る。 */
+    private fun reveal(i: Int) {
+        if (seen >= lines) { scrollTo = 0f; return }
+        val l = line(i)
+        val view = seen * cellHeight + PEEK * dp
+        val low = (l + 1) * cellHeight + (if (l < lines - 1) PEEK * dp else 0f) - view
+        val high = l * cellHeight - if (l > 0) SIDE * dp else 0f
+        scrollTo = scrollTo.coerceIn(min(low, high), high).coerceIn(0f, lines * cellHeight - view)
     }
 
     /** 中のアプリが変わった（アンインストール・非表示）。残ったものは今の場所から詰まる。 */
@@ -144,61 +181,67 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         cells = ids.map { old[it] ?: Cell(it).apply { fly.to = open.to } }
         row = place()
         choose(ids.indexOf(was))
+        // 今の指の所から続ける
+        origin = (if (selected >= 0) selected else origin).coerceIn(0, max(0, cells.lastIndex)); anchor = finger
+        reveal(origin)
         tick++
     }
 
     /** 長押しされた。[at] の近くのアイコンから順に飛び出す。 */
     fun spread(at: Offset) {
-        finger = flip(at.x); hold = null; outside = false; away = 0f
-        along = fraction(); if (open.x <= 0.01f) shown = along
+        finger = flip(at.x); anchor = finger; outside = false; away = 0f
+        // 指の場所に見合う番号から始める。どちらの端へも、画面の中で届くようにする
+        val last = max(0, cells.lastIndex)
+        val left = ((finger - REST * dp) / stride).toInt(); val right = last - ((m.width - REST * dp - finger) / stride).toInt()
+        origin = (finger / m.width * last).roundToInt().coerceIn(right.coerceIn(0, last), max(right, left).coerceIn(0, last))
+        reveal(origin); if (open.x <= 0.01f) scroll = scrollTo
         open.to = 1f; near.to = 1f; carry.to = 0f
         cells.forEachIndexed { i, c ->
-            val far = abs(row.left + row.width * (i + 0.5f) / cells.size - finger) / m.width
+            val home = home(i, row)
+            val far = hypot(home.x - finger, home.y - at.y) / m.width
             c.delay = if (c.fly.x > 0.05f) 0f else far * STAGGER + if (i >= FolderSlots.SHOWN) LATE else 0f
             c.fly.to = 1f
         }
         layout()
     }
 
-    /** 開いたままの列を触り直した。指の下のアプリを選ぶ。列の外なら false。 */
+    /** 開いたままの面を触り直した。指の下のアプリを選び、そこから続ける。面の外なら false。 */
     fun touch(at: Offset): Boolean {
         val x = flip(at.x)
-        if (x < row.left || x > row.right || at.y < row.top - (HUMP + 4f) * dp || at.y > row.bottom + DRIP * dp) return false
-        val i = cells.indices.minByOrNull { abs(cells[it].left + cells[it].wide.x / 2f - x) } ?: return false
-        finger = x; near.to = 1f; outside = false; away = 0f
-        hold = ((x - row.left) / row.width).coerceIn(0.02f, 0.98f) to (i + 0.5f) / cells.size
-        along = fraction()
+        if (x < row.left || x > row.right || at.y < row.top - HUMP * dp || at.y > row.bottom + DRIP * dp) return false
+        val i = cells.indices.minByOrNull { hypot(cells[it].at.x - x, cells[it].at.y + (GAP * dp + m.label) / 2f - at.y) } ?: return false
+        finger = x; anchor = x; origin = i; near.to = 1f; outside = false; away = 0f
         choose(i)
         return true
     }
 
-    /** 指が動いた。[away] と [out] で、列から外れたかが分かる。[press] は指を置いた高さ。 */
+    /** 指が動いた。[away] と [out] で、外れたかが分かる。[press] は指を置いた高さ。横へは、どれだけ動かしても外れない。 */
     fun move(at: Offset, press: Float) {
         finger = flip(at.x)
-        val up = row.top - OUT_UP * dp - at.y
-        val down = at.y - max(press, row.bottom) - OUT_DOWN * dp
-        val beyond = if (up > 0f) up / (LIFT_UP * dp) else down / (LIFT_DOWN * dp)
+        val beyond = (abs(at.y - press) - OUT * dp) / (LIFT * dp)
         outside = beyond > 0f
         away = beyond.coerceIn(0f, 1f)
         val to = if (outside) 1f - SHRINK * away else 1f
         open.to = to
         cells.forEach { it.delay = 0f; it.fly.to = to }
-        along = fraction()
-        choose(if (outside) -1 else (along * cells.size).toInt().coerceIn(0, cells.size - 1))
-    }
-
-    private fun fraction(): Float {
-        val f = ((finger - row.left) / row.width).coerceIn(0f, 1f)
-        val (f0, v0) = hold ?: return f
-        return (if (f < f0) v0 * f / f0 else v0 + (1f - v0) * (f - f0) / (1f - f0)).coerceIn(0f, 1f)
+        // 端を越えて動かした分は捨てる（戻し始めたら、すぐ隣へ替わる）
+        val s = stride; val slack = SLACK * dp
+        val low = -origin * s - slack; val high = (cells.lastIndex - origin) * s + slack
+        if (finger - anchor < low) anchor = finger - low
+        if (finger - anchor > high) anchor = finger - high
+        val at0 = origin + (finger - anchor) / s
+        // 境目で震えないように、今のものを少し長く持つ
+        val i = if (selected >= 0 && abs(at0 - selected) < 0.5f + STICK * dp / s) selected else at0.roundToInt()
+        choose(if (outside) -1 else i.coerceIn(0, cells.lastIndex))
     }
 
     private fun choose(i: Int) {
         if (i == selected) return
         selected = i
+        if (i >= 0) reveal(i)
     }
 
-    /** 指を離して、列だけが残る。 */
+    /** 指を離して、面だけが残る。 */
     fun stay() { near.to = 0f }
 
     /** フォルダへ戻る。 */
@@ -214,8 +257,8 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
 
     /** 動きを付けずに、行き先の形にする。 */
     fun snap() {
-        open.snap(); near.snap(); carry.snap(); shown = along
-        cells.forEachIndexed { i, c -> c.delay = 0f; c.fly.snap(); c.pick.snap(if (i == selected) 1f else 0f); c.wide.snap(0f) }
+        open.snap(); near.snap(); carry.snap(); scroll = scrollTo
+        cells.forEachIndexed { i, c -> c.delay = 0f; c.fly.snap(); c.pick.snap(if (i == selected) 1f else 0f) }
         layout()
     }
 
@@ -224,13 +267,12 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         var live = open.step(dt, laws.normal)
         live = near.step(dt, laws.normal) or live
         live = carry.step(dt, laws.fast) or live
-        shown += (along - shown) * (1f - exp(-dt * FOLLOW))
-        if (abs(along - shown) < 0.0005f) shown = along else live = true
+        scroll += (scrollTo - scroll) * (1f - exp(-dt * FOLLOW))
+        if (abs(scrollTo - scroll) < 0.3f) scroll = scrollTo else live = true
         cells.forEachIndexed { i, c ->
             if (c.delay > 0f) { c.delay -= dt; live = true } else live = c.fly.step(dt, laws.normal) or live
             c.pick.to = if (i == selected) 1f else 0f
             live = c.pick.step(dt, laws.fast) or live
-            live = c.wide.step(dt, laws.normal, still = 0.05f) or live
         }
         layout()
         return live
@@ -238,10 +280,14 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
 
     /** フォルダへ戻りきった（ばねが止まるのは待たない。残りの勢いは、フォルダの弾みに渡す）。 */
     val folded: Boolean get() = open.to == 0f && open.x < LANDED && cells.all { it.fly.x < LANDED } && (carry.to == 0f || abs(carry.x - 1f) < LANDED)
-    /** 選んでいないときの、1 つの幅。 */
-    val cellWidth: Float get() = max(cellMin, (row.width - SIDE * 2 * dp - GAP_CELL * dp * (cells.size - 1) - PICK_EXTRA * dp) / cells.size.coerceAtLeast(1))
     /** 選んだものの名前の幅の上限。 */
-    val nameMax: Float get() = (PICK_MAX - NAME_ROOM / 2f) * dp
+    val nameMax: Float get() = NAME_MAX * dp
+
+    /** 幅 [width] の名前の真ん中を、面からはみ出さない所へ寄せる（画面の座標）。 */
+    fun keep(x: Float, width: Float): Float {
+        val r = flip(row); val half = width / 2f + SIDE * dp
+        return if (half * 2f >= r.width) r.center.x else x.coerceIn(r.left + half, r.right - half)
+    }
 
     /** フォルダの絵の、今の真ん中と倍率（画面の座標）。 */
     fun folder(): Pair<Offset, Float> = Offset(flip(baseX), baseY) to baseScale
@@ -253,18 +299,17 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     private var plate = Rect.Zero
     private var corner = 0f
 
+    /** 面が [r] のときの、[i] 番のアイコンの真ん中（何も選んでいないとき）。 */
+    private fun home(i: Int, r: Rect) = Offset(
+        r.center.x + (i % columns - (columns - 1) / 2f) * cellWidth,
+        r.center.y - row.height / 2f + SIDE * dp + line(i) * cellHeight - scroll + PAD_TOP * dp + m.icon / 2f,
+    )
+
     private fun layout() {
-        val inner = row.width - SIDE * 2 * dp
         val n = cells.size
-        val spare = inner - GAP_CELL * dp * (n - 1) - if (selected >= 0) PICK_EXTRA * dp else 0f
-        val base = max(cellMin, spare / n.coerceAtLeast(1))
-        cells.forEachIndexed { i, c ->
-            c.wide.to = if (i == selected) (c.nameWidth + NAME_ROOM * dp).coerceIn(base + PICK_EXTRA * dp, PICK_MAX * dp) else base
-            if (c.wide.x == 0f) c.wide.snap()
-        }
         val c = carry.x
         baseX = lerp(face.center.x, carryTo.x, c); baseY = lerp(face.center.y, carryTo.y, c); baseScale = lerp(1f, carryScale, c)
-        // 前の板（FolderCover と同じ割合）から、列の面へ
+        // 前の板（FolderCover と同じ割合）から、面へ
         val side = face.width * baseScale
         val flapH = side * SmallFolderRatio.HEIGHT * (1f - SmallFolderRatio.FLAP_TOP)
         val flapTop = baseY - side * SmallFolderRatio.HEIGHT / 2f + side * SmallFolderRatio.HEIGHT * SmallFolderRatio.FLAP_TOP
@@ -275,28 +320,34 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         )
         corner = lerp(side * SmallFolderRatio.FLAP_CORNER, CORNER * dp, p.coerceIn(0f, 1f))
 
-        var total = GAP_CELL * dp * (n - 1)
-        cells.forEach { total += it.wide.x }
-        var x = plate.left + SIDE * dp + if (total > inner) (inner - total) * ((shown - 0.07f) / 0.86f).coerceIn(0f, 1f) else (inner - total) / 2f
-        cells.forEach { cell -> cell.left = x; x += cell.wide.x + GAP_CELL * dp }
-        val top = plate.center.y - height / 2f
+        val top = plate.center.y - row.height / 2f
+        val homes = List(n) { home(it, plate) }
+        val hot = cells.indices.filter { abs(cells[it].pick.x) > 0.001f }
+        focus = (hot.maxOfOrNull { cells[it].pick.x } ?: 0f).coerceIn(0f, 1f)
+        val base = min(m.icon, cellWidth * 0.84f)
         cells.forEachIndexed { i, cell ->
-            val s = cell.pick.x.coerceIn(-0.1f, 1.2f); val s1 = s.coerceIn(0f, 1f)
-            val cx = cell.left + cell.wide.x / 2f
+            val s = cell.pick.x.coerceIn(-0.1f, 1.2f)
+            val home = homes[i]
+            val size = base * (1f + PICK_GROW * s)
+            var x = home.x; var y = home.y
+            // 選んだものは外へ出て、隣は少しよける。一番上の段は、板の上の縁を押し上げる所まで上がる
+            if (columns > 1) x += when (i % columns) { 0 -> -OUTWARD; columns - 1 -> OUTWARD; else -> 0f } * dp * s
+            y += s * if (line(i) == 0) min(0f, top - (HUMP - RIM) * dp + base * (1f + PICK_GROW) / 2f - (home.y + scroll)) else -RISE * dp
+            for (k in hot) if (k != i) {
+                val d = home - homes[k]; val far = d.getDistance()
+                val push = cells[k].pick.x * YIELD * dp * exp(-(far / (YIELD_FAR * dp)).let { it * it }) / far
+                x += d.x * push; y += d.y * push * 0.6f
+            }
+            cell.at = Offset(x, y)
+            cell.wrap = size / 2f + RIM * dp
             val tile = FolderSlots.offset(i, n) * side
             val u = cell.fly.x
-            // 狭いセルでは、隣とぶつからない大きさまで
-            val size = min(m.icon, (cell.wide.x - PICK_EXTRA * dp * s1) * 0.84f) * (1f + PICK_GROW * s)
-            cell.x = flip(lerp(baseX + if (m.rtl) -tile.x else tile.x, cx, u))
-            // 選ぶと、アイコンが板の上の縁を押し上げる所まで上がる
-            val rest = top + PAD_TOP * dp + m.icon / 2f
-            val high = top - (HUMP - RIM) * dp + size / 2f
-            cell.at = lerp(rest, high, s)
-            cell.wrap = size / 2f + RIM * dp
-            cell.y = lerp(baseY + tile.y, cell.at, u)
+            cell.x = flip(lerp(baseX + if (m.rtl) -tile.x else tile.x, x, u))
+            cell.y = lerp(baseY + tile.y, y, u)
             cell.size = lerp(if (i < FolderSlots.SHOWN) FolderSlots.TILE * side else 0f, size, u).coerceAtLeast(0f)
-            cell.nameX = flip(cx)
-            cell.nameY = top + height - PAD_BOTTOM * dp - m.label / 2f - NAME_UP * dp * s
+            // 名前はアイコンについて動く（縮む途中で、アイコンに重ならない）
+            cell.nameX = cell.x
+            cell.nameY = cell.y + cell.size / 2f + (GAP + NAME_DROP * s) * dp + m.label / 2f
         }
         tick++
     }
@@ -309,7 +360,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     }
 
     /**
-     * 面の縁までの距離（中は負）。列の板と、選んだアイコンの形を [RIM] だけ外へ広げた形を、[MELT] の幅でなめらかに溶け合わせる。
+     * 面の縁までの距離（中は負）。面の板と、選んだアイコンの形を [RIM] だけ外へ広げた形を、[MELT] の幅でなめらかに溶け合わせる。
      * 選び替える間は、前のものの形がしぼみ、次のものの形がふくらむ。下の縁は指へ垂れる。
      */
     private fun edgeAt(x: Float, y: Float): Float {
@@ -322,7 +373,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
             if (c.pick.x <= 0f) return@forEach
             val shut = ((1f - c.pick.x).coerceAtLeast(0f) * SHUT_PICK + (1f - opened) * SHUT_OPEN) * dp
             val round = (c.wrap - RIM * dp) * 2f * m.round + RIM * dp
-            val icon = boxAt(x, y, c.left + c.wide.x / 2f, c.at, c.wrap, c.wrap, round) + shut
+            val icon = boxAt(x, y, c.at.x, c.at.y, c.wrap, c.wrap, round) + shut
             val h = (melt - abs(d - icon)).coerceAtLeast(0f) / melt
             d = min(d, icon) - h * h * melt / 4f
         }
@@ -355,80 +406,105 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         fun arc(cx: Float, cy: Float, from: Float) {
             for (i in 0..ARC) { val a = (from + i * 90f / ARC) / 180f * PI.toFloat(); add(cx + cos(a) * c, cy + sin(a) * c, cos(a), sin(a)) }
         }
-        fun side(x: Float, from: Float, to: Float, nx: Float) { for (i in 1 until SIDE_POINTS) add(x, lerp(from, to, i / SIDE_POINTS.toFloat()), nx, 0f) }
-        arc(r.left + c, r.top + c, 180f)
-        // 上の縁は、ふくらんでいる所だけ細かく刻む
-        var px = r.left + c
-        while (px < r.right - c) {
-            add(px, r.top, 0f, -1f)
-            px += if (cells.any { it.pick.x > 0f && abs(px - it.left - it.wide.x / 2f) < it.wrap + MELT * dp + COARSE * dp }) FINE * dp else COARSE * dp
+        // まっすぐな縁。形が変わっている所だけ細かく刻む
+        fun side(from: Offset, to: Offset, nx: Float, ny: Float, dripping: Boolean = false) {
+            val length = (to - from).getDistance()
+            if (length <= 0f) return
+            val way = (to - from) / length
+            var at = 0f
+            while (true) {
+                val o = from + way * at
+                val hot = cells.any { it.pick.x > 0f && (it.at - o).getDistance() < it.wrap * 1.5f + (MELT + COARSE) * dp }
+                at += (if (hot) FINE else if (dripping) DRIP_FINE else COARSE) * dp
+                if (at >= length) break
+                val q = from + way * at
+                add(q.x, q.y, nx, ny)
+            }
         }
+        arc(r.left + c, r.top + c, 180f)
+        side(Offset(r.left + c, r.top), Offset(r.right - c, r.top), 0f, -1f)
         arc(r.right - c, r.top + c, 270f)
-        side(r.right, r.top + c, r.bottom - c, 1f)
+        side(Offset(r.right, r.top + c), Offset(r.right, r.bottom - c), 1f, 0f)
         arc(r.right - c, r.bottom - c, 0f)
-        for (i in EDGE_POINTS - 1 downTo 1) add(lerp(r.left + c, r.right - c, i / EDGE_POINTS.toFloat()), r.bottom, 0f, 1f)
+        side(Offset(r.right - c, r.bottom), Offset(r.left + c, r.bottom), 0f, 1f, dripping = true)
         arc(r.left + c, r.bottom - c, 90f)
-        side(r.left, r.bottom - c, r.top + c, -1f)
+        side(Offset(r.left, r.bottom - c), Offset(r.left, r.top + c), -1f, 0f)
         path.close()
     }
 
-    /** 列の縁で切る（端で送られているアイコンが、面の外へはみ出さない）。広がる途中は、飛んでいるアイコンを切らない。 */
+    /** 面の縁で切る（送られて隠れた段が、面の外へはみ出さない）。広がる途中は、飛んでいるアイコンを切らない。 */
     val clips: Boolean get() = open.x > 0.9f && open.to > 0.9f && cells.all { it.fly.x > 0.9f }
 
-    /** 見えている番号の範囲（1 つ余分に）。この外は組まない。 */
+    /** 見えている番号の範囲（1 段余分に）。この外は組まない。 */
     fun visible(): IntRange {
         tick
-        val lo = cells.indexOfFirst { it.left + it.wide.x > row.left - cellMin }.coerceAtLeast(0)
-        val hi = cells.indexOfLast { it.left < row.right + cellMin }.coerceAtLeast(lo)
+        if (seen >= lines) return cells.indices
+        val from = ((scroll / cellHeight).toInt() - 1).coerceAtLeast(0) * columns
+        val to = min(cells.lastIndex, ((scroll / cellHeight).toInt() + seen + 2) * columns - 1)
         // 板に見えている 4 つは、始めと終わりに要る
-        return if (open.x > 0.98f && open.to >= 1f) lo..hi else min(lo, 0)..max(hi, min(FolderSlots.SHOWN, cells.size) - 1)
+        return if (open.x > 0.98f && open.to >= 1f) from..to else 0..max(to, min(FolderSlots.SHOWN, cells.size) - 1)
     }
 
     companion object {
-        /** 列の形（dp）。 */
-        private const val PAD_TOP = 12f
+        /** 面の形（dp）。1 つの中の余白・面の縁との間・画面の端との間・角。 */
+        private const val PAD_TOP = 4f
         private const val GAP = 6f
-        private const val PAD_BOTTOM = 12f
-        private const val SIDE = 11f
+        private const val PAD_BOTTOM = 8f
+        private const val SIDE = 9f
         private const val EDGE = 10f
         private const val CORNER = 36f
-        private const val CELL_MIN = 63f
-        private const val CELL_WIDE = 80f
-        private const val GAP_CELL = 2f
-        /** 選んだものが広がる分・名前の左右・広がる上限と、アイコンが大きくなる割合。 */
-        private const val PICK_EXTRA = 20f
-        private const val NAME_ROOM = 24f
-        private const val PICK_MAX = 150f
+        /** 1 つの幅。4 つ並べるときは少し狭い。 */
+        private const val CELL_WIDE = 88f
+        private const val CELL_NARROW = 82f
+        /** 一度に見せる段の数（少なくとも・多くとも）と、次の段を覗かせる高さ。 */
+        private const val LINES_MIN = 2
+        private const val LINES_MAX = 4
+        private const val PEEK = 18f
+        /** 1 つ進む指の長さ: 面の幅をなぞるとき（1 つ分・左右・上限）と、いちばん短いとき（1 つ分・全部で）を、[REACH] の割合で混ぜる。 */
+        private const val REACH_CELL = 78f
+        private const val REACH_SIDE = 36f
+        private const val REACH_WIDE = 364f
+        private const val TIGHT_CELL = 20f
+        private const val TIGHT_WIDE = 132f
+        private const val REACH = 2f / 3f
+        private const val STRIDE_MIN = 12f
+        /** 指が届かない画面の端・両端で余る動き・境目で今のものを持つ長さ。 */
+        private const val REST = 12f
+        private const val SLACK = 10f
+        private const val STICK = 2.5f
+        /** 選んだものの大きくなる割合・名前の幅の上限・名前が下がる量・外へ出る量・上がる量と、隣がよける量・届く距離。 */
         private const val PICK_GROW = 0.2f
-        /** ふくらみの高さ、アイコンと板の縁の間、板とふくらみが溶け合う幅、選んだものの名前が上がる量。 */
-        private const val HUMP = 30f
+        private const val NAME_MAX = 124f
+        private const val NAME_DROP = 1f
+        private const val OUTWARD = 9f
+        private const val RISE = 5f
+        private const val YIELD = 7f
+        private const val YIELD_FAR = 110f
+        /** ふくらみの高さ、アイコンと板の縁の間、板とふくらみが溶け合う幅。 */
+        private const val HUMP = 26f
         private const val RIM = 9f
         private const val MELT = 24f
-        private const val NAME_UP = 10f
-        /** ふくらみの形を、選んでいないとき・列が閉じているときにしぼめておく量。 */
+        /** ふくらみの形を、選んでいないとき・面が閉じているときにしぼめておく量。 */
         private const val SHUT_PICK = 40f
         private const val SHUT_OPEN = 60f
         /** 指へ垂れる長さ・指の上に空ける長さ。 */
         private const val DRIP = 16f
         private const val FINGER = 34f
-        /** 列から外れるまでと、そこから持ち上がるまで。上は列の上の縁から、下は指を置いた高さから。 */
-        private const val OUT_UP = 16f
-        private const val LIFT_UP = 44f
-        private const val OUT_DOWN = 46f
-        private const val LIFT_DOWN = 68f
-        /** 外れるほど、列がフォルダへ縮む割合。 */
+        /** 指を置いた高さから上か下へ、外れるまでと、そこから持ち上がるまで。 */
+        private const val OUT = 52f
+        private const val LIFT = 68f
+        /** 外れるほど、面がフォルダへ縮む割合。 */
         private const val SHRINK = 0.62f
-        /** 列を送る追いつきの速さ、飛び出す遅れ（秒。画面の幅の分・5 つ目から）。 */
-        private const val FOLLOW = 24f
-        private const val STAGGER = 0.06f
+        /** 段を送る追いつきの速さ、飛び出す遅れ（秒。画面の幅の分・5 つ目から）。 */
+        private const val FOLLOW = 18f
+        private const val STAGGER = 0.05f
         private const val LATE = 0.012f
         private const val LANDED = 0.015f
-        /** 輪郭の細かさ（角・下の縁・横の点の数、上の縁の刻み dp）と、縁を探す回数の上限。 */
+        /** 輪郭の細かさ（角の点の数、縁の刻み dp）と、縁を探す回数の上限。 */
         private const val ARC = 28
-        private const val SIDE_POINTS = 6
         private const val SEEK = 24
-        private const val EDGE_POINTS = 180
         private const val FINE = 1f
+        private const val DRIP_FINE = 2f
         private const val COARSE = 7f
     }
 }
