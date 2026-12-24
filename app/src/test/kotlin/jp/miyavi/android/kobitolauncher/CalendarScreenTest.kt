@@ -110,7 +110,9 @@ class CalendarScreenTest {
         s.left()
         assertEquals(false to false, a.open())
         s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.1f, 0.62f), s.at(0.42f, 0.62f), atOnce = true) { s.pass(400); s.shot("d1_down") }
-        s.pass(900); s.right()
+        s.pass(900)
+        // 開いた後、線は光と一緒にゆっくり下りる
+        s.swipe(s.at(0.15f, 0.62f), s.at(0.85f, 0.62f)); s.shot("d3_going"); s.pass(130); s.shot("d4_going"); s.pass(1600)
         s.shot("d2_there")
         assertTrue(s.reads("体験レッスン、あと 1時間18分"))
         // ばねで動いている途中の今の線

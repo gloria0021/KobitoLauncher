@@ -3,6 +3,7 @@ package jp.miyavi.android.kobitolauncher.feature.calendar
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -177,6 +178,7 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     var loaded by remember { mutableStateOf<Loaded?>(null) }
     var stamp by remember { mutableStateOf<Any?>(null) }
     val dayReveal = remember { Animatable(1f) }
+    var turns by remember { mutableIntStateOf(0) }
     LaunchedEffect(repo) { repo.changes().collect { changed++ } }
     LaunchedEffect(date, zone, views, settings.calendarColors, changed) {
         val key = listOf(date, zone, views.map { Triple(it.id, it.pick, it.calendars) }, settings.calendarColors, changed)
@@ -190,6 +192,7 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
             loaded = Loaded(date, zone, days)
             stamp = key
             if (dayReveal.value < 1f) scope.launch { dayReveal.animateTo(1f, motion.slowSpatialSpec()) }
+            if (turned && pane.open.value > LINE_FROM) turns++
         }
     }
 
@@ -200,24 +203,34 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     val pulse = remember { CalendarPulse() }
     // 予定・時刻・線は、初めから全部並んだまま、フィードの記事と同じように高さごとに横から入る（ridesIn）。その場で上から描かれるのは、日を送ったときだけ
     val reveal: () -> Float = { dayReveal.value.coerceIn(0f, 1f) }
-    // 今の線は、開き終わってから始まりの時刻から下りてくる（横から入る動きに、縦の動きを混ぜない。マスター指摘 2026-12-24）
-    val drawn = remember { Animatable(0f) }
-    LaunchedEffect(pane, removed) {
-        snapshotFlow { pane.open.value.let { if (it <= 0f) 0 else if (it > LINE_FROM) 2 else 1 } }.distinctUntilChanged().collectLatest {
-            when (it) {
-                0 -> drawn.snapTo(0f)
-                2 -> if (removed) drawn.snapTo(1f) else drawn.animateTo(1f, motion.slowSpatialSpec())
+    // 今の線は、ビューごとに、始まりの時刻から今まで光と一緒にゆっくり下りる。始めるのは、面が開き終わった・ビューが替わった・日を送ったとき
+    // （横から入る動きに、縦の動きを混ぜない。タイムラインも日ビューも同じ動き・同じ速さ。マスター指摘 2026-12-24）
+    var front by rememberSaveable { mutableIntStateOf(0) }
+    val travels = remember { HashMap<String, Animatable<Float, androidx.compose.animation.core.AnimationVector1D>>() }
+    fun travelOf(id: String) = travels.getOrPut(id) { Animatable(0f) }
+    val travelling = remember { arrayOfNulls<Job>(1) }
+    fun travel(again: Boolean) {
+        val line = travelOf(viewsNow.getOrNull(front)?.id ?: return)
+        travelling[0]?.cancel()
+        travelling[0] = scope.launch {
+            if (removed) { line.snapTo(1f); return@launch }
+            if (again) line.snapTo(0f)
+            var arrived = line.value >= LINE_ARRIVES
+            line.animateTo(1f, spring(1f, TRAVEL_STIFFNESS)) {
+                // 着いたら、今の印が 1 回応える
+                if (!arrived && value >= LINE_ARRIVES) { arrived = true; scope.launch { pulse.kick() } }
             }
         }
     }
-    val lined: () -> Float = { minOf(drawn.value, dayReveal.value).coerceIn(0f, 1f) }
-    // 線が今に着いた・日が替わったときに、今の印が 1 回応える
     LaunchedEffect(pane, removed) {
-        if (!removed) snapshotFlow { lined() }.let { flow ->
-            var armed = drawn.value < 0.4f
-            flow.collect { r -> if (r < 0.4f) armed = true else if (armed && r > 0.97f) { armed = false; scope.launch { pulse.kick() } } }
+        snapshotFlow { pane.open.value.let { if (it <= 0f) 0 else if (it > LINE_FROM) 2 else 1 } }.distinctUntilChanged().collect {
+            when (it) {
+                0 -> { travelling[0]?.cancel(); travels.values.forEach { t -> t.snapTo(0f) } }
+                2 -> travel(again = false)
+            }
         }
     }
+    LaunchedEffect(turns) { if (turns > 0) travel(again = true) }
     // 予定が始まった
     val shownDays = loaded
     LaunchedEffect(at) {
@@ -228,23 +241,19 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
 
     // ビューの切り替え（WidgetStack と同じ決まり。上下で次・前、最後の次は最初）
     val n = views.size
-    var front by rememberSaveable { mutableIntStateOf(0) }
     val pos = remember { Animatable(front.toFloat()) }
     val lift = remember { Animatable(0f) }
     val dots = remember { Animatable(0f) }
     LaunchedEffect(n) { if (front >= n) { front = 0; pos.snapTo(0f) } }
-    val arriving = remember { arrayOfNulls<Job>(1) }
     fun goTo(target: Float, velocity: Float = 0f) {
-        arriving[0]?.cancel()
         scope.launch {
             val index = Math.floorMod(target.roundToInt(), viewsNow.size)
-            if (index != front) { haptics.detent(); front = index
-                // 入ってきたビューの線が今に着いたら、今の印が応える
-                if (!removed) arriving[0] = scope.launch { snapshotFlow { abs(pos.value - target) }.first { it < ARRIVED || abs(it - n) < ARRIVED }; pulse.kick(0.8f) }
-            }
+            if (index != front) { haptics.detent(); front = index; travel(again = false) }
             launch { if (removed) lift.snapTo(0f) else lift.animateTo(0f, motion.defaultSpatialSpec()) }
             if (removed) pos.snapTo(target) else pos.animateTo(target, LargeMotionScheme.defaultSpatialSpec(), initialVelocity = velocity)
             pos.snapTo(index.toFloat())
+            // 見えなくなったビューは、次に出るときまた始まりから
+            viewsNow.forEachIndexed { i, v -> if (i != index) travelOf(v.id).snapTo(0f) }
             dots.animateTo(0f, motion.fastEffectsSpec())
         }
     }
@@ -359,8 +368,7 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                             ) {
                                 if (lifted) Box(Modifier.fillMaxSize().padding(horizontal = Spacing.s).graphicsLayer { alpha = lift.value.coerceIn(0f, 1f) }.glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape, depth = false))
                                 val scale = settings.calendarTextScale / 100f
-                                // 上下で入ってくるビューの線も、見えてきた分だけ始まりから今へ伸びる
-                                val line: () -> Float = { minOf(lined(), 1f - abs(stackOffset(i, pos.value, n))).coerceIn(0f, 1f) }
+                                val line: () -> Float = { travelOf(view.id).value.coerceIn(0f, 1f) }
                                 Column(Modifier.fillMaxSize()) {
                                     AllDayRow(day.agenda.allDay, ink, reveal, Modifier.ridesIn(pane, side))
                                     if (view.mode == CalendarViewMode.Timeline) {
@@ -388,8 +396,8 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
 private const val MINUTE = 60_000L
 /** 同期の知らせが続けて届く間、読むのを待つ時間。 */
 private const val SETTLE_MS = 150L
-/** 切り替えたビューが着いたとみなす、残りのずれ（線はもう今にある）。 */
-private const val ARRIVED = 0.06f
+/** 今の線と光が下りる速さ（約 1 秒で今に着く）。 */
+private const val TRAVEL_STIFFNESS = 22f
 private const val DAYS_MAX = 30
 /** 面がここまで開いたら、今の線が下り始める。 */
 private const val LINE_FROM = 0.92f

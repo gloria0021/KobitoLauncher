@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarSky
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -26,8 +27,6 @@ import kotlinx.coroutines.launch
  */
 @Stable
 class CalendarPulse {
-    /** 線を走る光の進み（0〜1。1 は出ていない）。 */
-    val light = Animatable(1f)
     /** 印の光と大きさ。 */
     val glow = Animatable(0f)
     /** 印の回り（度）。9 枚の花びらなので、40 度で元と同じ形。 */
@@ -37,7 +36,6 @@ class CalendarPulse {
     val ripple = Animatable(0f)
 
     suspend fun kick(strength: Float = 1f) = coroutineScope {
-        launch { light.snapTo(0f); light.animateTo(1f, spring(1f, LIGHT_STIFFNESS)) }
         launch { glow.animateTo(0f, spring(0.5f, 90f), initialVelocity = 7f * strength) }
         launch { spin.snapTo(spin.value % PETAL_TURN); spin.animateTo(PETAL_TURN * 2, spring(0.5f, 120f)) }
         launch { bend.animateTo(0f, spring(0.13f, 900f), initialVelocity = 380f * strength) }
@@ -45,13 +43,21 @@ class CalendarPulse {
     }
 
     private companion object {
-        const val LIGHT_STIFFNESS = 34f
         const val PETAL_TURN = 40f
     }
 }
 
-/** 線が今に着くときの、引き出した割合（タイムラインと日ビューで共通）。 */
+/** 線が今に着くときの、進んだ割合（タイムラインと日ビューで共通）。 */
 internal const val LINE_ARRIVES = 0.92f
+
+/** 線の先を下りていく光。[from]（始まりの時刻）から [y] へ、後ろに [trail] の色の尾を引く。明るい画面で白い光は見えないので、[glow] は後ろに合わせて選ぶ。[part] は進んだ割合で、出始めと着く手前で消える。 */
+internal fun DrawScope.comet(x: Float, from: Float, y: Float, width: Float, part: Float, trail: Color, glow: Color) {
+    val a = kotlin.math.sin((part / LINE_ARRIVES).coerceIn(0f, 1f) * Math.PI.toFloat())
+    if (a <= 0.01f) return
+    val tail = maxOf(from, y - 110.dp.toPx())
+    if (y > tail + 1f) drawLine(Brush.verticalGradient(listOf(trail.copy(alpha = 0f), trail), tail, y), Offset(x, tail), Offset(x, y), width, StrokeCap.Round, alpha = a)
+    halo(Offset(x, y), 30.dp.toPx(), glow, a * 0.7f)
+}
 
 /**
  * 縦の線を、高さごとの横のずれ [shift]（この絵の中の高さ → px）を付けて引く。面を出し入れする間、線も同じ高さの予定と一緒に動く。

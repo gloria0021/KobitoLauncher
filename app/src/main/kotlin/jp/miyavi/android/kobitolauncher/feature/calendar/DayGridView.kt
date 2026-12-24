@@ -163,7 +163,7 @@ internal fun DayGridView(
                     )
                 }
             }
-            if (inRange) NowLine(at, zone, { lineY() }, line, shift, pane, side, pulse, ink, hour, left)
+            if (inRange) NowLine(at, zone, { lineY() }, line, shift, pane, side, pulse, ink, hour, left, top)
         }
         if (model.afterCount > 0) Text(stringResource(R.string.calendar_after, model.afterCount), style = hour, color = ink.sub, modifier = Modifier.ridesIn(pane, side).padding(start = labelW + Spacing.s).graphicsLayer { alpha = reveal() })
     }
@@ -262,7 +262,7 @@ private val MIN_META = 84.dp
 
 /** 今の線。範囲の始まりで左から引かれ、[line] の分だけ今へ下りる。着いた・予定が始まった時に 1 回しなる。 */
 @Composable
-private fun NowLine(at: Instant, zone: ZoneId, y: () -> Float, line: () -> Float, shift: (Float) -> Float, pane: SidePanel, side: Float, pulse: CalendarPulse, ink: CalendarInk, style: TextStyle, left: Dp) {
+private fun NowLine(at: Instant, zone: ZoneId, y: () -> Float, line: () -> Float, shift: (Float) -> Float, pane: SidePanel, side: Float, pulse: CalendarPulse, ink: CalendarInk, style: TextStyle, left: Dp, top: Dp) {
     val path = remember { Path() }
     val petal = remember { Path() }
     Box(Modifier.zIndex(2f).fillMaxSize().drawBehind {
@@ -284,8 +284,9 @@ private fun NowLine(at: Instant, zone: ZoneId, y: () -> Float, line: () -> Float
         // 予定の上を渡るので、下に柔らかい影を敷いて読めるようにする
         translateDown(1.5.dp.toPx()) { drawPath(path, Color.Black, alpha = 0.22f * e, style = Stroke(w * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
         drawPath(path, Brush.horizontalGradient(listOf(ink.now, ink.nowLift), x0, x1), alpha = e, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        val l = pulse.light.value
-        if (l < 1f) halo(Offset(lerp(x0, x1, l), bent(l)), 34.dp.toPx(), Color.White, sin(PI.toFloat() * l.coerceIn(0f, 1f)) * 0.8f)
+        // 光は、タイムラインと同じく時刻に沿って下りる
+        val shine = if (ink.night) Color.White else ink.now
+        comet(x0, top.toPx(), y0, CalendarDimens.railDone.toPx(), line(), shine, shine)
         val g = pulse.glow.value
         halo(Offset(x0, y0), (18f + 16f * g.coerceIn(0f, 1.5f)).dp.toPx(), ink.now, (0.3f + 0.5f * g.coerceIn(0f, 1f)) * e)
         cookie(petal, Offset(x0, y0), 8.5.dp.toPx() * e * (1f + 0.2f * g), pulse.spin.value, ink.now)

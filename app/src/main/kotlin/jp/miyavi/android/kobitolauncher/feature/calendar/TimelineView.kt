@@ -40,11 +40,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
@@ -86,8 +86,13 @@ import jp.miyavi.android.kobitolauncher.core.calendar.start
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarDimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarSky
+import jp.miyavi.android.kobitolauncher.core.designsystem.GlassSource
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.cookie
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
+import jp.miyavi.android.kobitolauncher.core.designsystem.menuSpec
 import jp.miyavi.android.kobitolauncher.core.model.CalendarView
 import jp.miyavi.android.kobitolauncher.feature.feed.SidePanel
 import jp.miyavi.android.kobitolauncher.feature.feed.ridesIn
@@ -185,15 +190,7 @@ internal fun TimelineView(
                         val wide = CalendarDimens.railDone.toPx()
                         rail(path, aheadBrush, railX, from, end, CalendarDimens.railAhead.toPx(), smooth(0.35f, 0.9f, r), shift)
                         if (cut > from + 1f) rail(path, doneBrush, railX, from, cut, wide, shift = shift)
-                        val c = pulse.light.value
-                        if (c < 1f && cut > from + 1f) {
-                            // 光は線の始まりから今へ。後ろに尾を引く
-                            val y = lerp(from, cut, c)
-                            val tail = maxOf(from, y - LIGHT_TAIL.toPx())
-                            val a = sin(c.coerceIn(0f, 1f) * Math.PI.toFloat())
-                            if (y > tail + 1f) drawLine(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0f), Color.White), tail, y), Offset(railX, tail), Offset(railX, y), wide, StrokeCap.Round, alpha = a)
-                            halo(Offset(railX, y), 28.dp.toPx(), Color.White, a * 0.6f)
-                        }
+                        comet(railX, from, cut, wide, l, trail = Color.White, glow = if (ink.night) Color.White else ink.now)
                         sun(Offset(railX + shift(first), first), CalendarDimens.sun.toPx(), smooth(0f, 0.5f, r), warm = (rows.firstOrNull() as? TimelineRow.Bound)?.morning == true)
                         // 印から、カードの水面へまっすぐつなぐ
                         if (inDay && lay.now >= 0) drawLine(ink.now, Offset(railX + shift(cut), cut), Offset(lerp(railX, textX.toPx() + 1f, smooth(0.7f, 1f, l)) + shift(cut), cut), CalendarDimens.nowLine.toPx(), alpha = smooth(0.7f, 1f, l))
@@ -396,6 +393,18 @@ private fun NowCard(
     val spoken = title + "、" + stringResource(R.string.calendar_sub_ongoing, clock(start, zone), clock(end, zone), res.span(minutesUp(at, end)))
     val open = { if (e != null) CalendarApp.event(context, e.eventId, e.begin, e.end) else CalendarApp.create(context, start, end, at) }
     val shape = RoundedCornerShape(CalendarDimens.nowCorner)
+    // 透過効果がオンなら、下の操作と同じガラス（マスター指定 2026-12-24）。予定の色は残し、文字が読める濃さまで上げる。オフ・省電力ではベタ塗り
+    val env = LocalGlass.current
+    val behind = LocalWallpaperTone.current
+    val clear = !env.plain && env.real && env.commonStrength > 0 && behind != null
+    val base = menuSpec()
+    val spec = remember(clear, base, face, accent, on, behind) {
+        if (!clear || behind == null) null
+        else {
+            val backs = List(GLASS_SAMPLES) { behind.at(it / GLASS_SAMPLES.toFloat(), (it + 1) / GLASS_SAMPLES.toFloat()).toArgb() }
+            base.copy(source = GlassSource.WallpaperOnly, tint = face, opacity = EventTones.glassOpacity(maxOf(base.opacity, GLASS_LEAST), face.toArgb(), accent.toArgb(), on.toArgb(), backs))
+        }
+    }
     val wave = remember { Path() }
     Column(
         modifier.graphicsLayer {
@@ -405,8 +414,7 @@ private fun NowCard(
             alpha = v.coerceIn(0f, 1f)
             scaleX = lerp(0.72f, 1f, v) + beat
             scaleY = lerp(0.9f, 1f, v) + beat
-        }.clip(shape).drawBehind {
-            drawRect(face)
+        }.then(if (spec != null) Modifier.glassSurface(spec, shape) else Modifier.clip(shape).background(face)).clip(shape).drawBehind {
             val y = water()
             val high = 3.5.dp.toPx() * (1f + 1.2f * pulse.glow.value.coerceIn(-1f, 1.5f))
             val turn = pulse.spin.value / 40f * 2f * Math.PI.toFloat()
@@ -448,6 +456,9 @@ private fun NowCard(
 }
 
 private const val WAVE_STEPS = 48
+/** ガラスの「今」のカードの、色の濃さの下限（予定の色が分かる濃さ）と、壁紙の明るさを見る数。 */
+private const val GLASS_LEAST = 0.55f
+private const val GLASS_SAMPLES = 8
 
 /** 1 日の始まりと終わり。朝は「おはようございます」、終わった後は「おつかれさまでした」。 */
 @Composable
@@ -490,6 +501,3 @@ private fun FreeRow(row: TimelineRow.Free, at: Instant, zone: java.time.ZoneId, 
 /** 「今」のカードの大きさ（はじめの形に対して。大きすぎた。マスター指摘 2026-12-24）と、中の小さい文字（読める大きさは残す）。 */
 private const val NOW_SIZE = 0.8f
 private const val NOW_SMALL = 0.88f
-
-/** 線を走る光の尾の長さ。 */
-private val LIGHT_TAIL = 110.dp

@@ -88,6 +88,23 @@ object EventTones {
         return EventTone(surface, surface, text, Hct.from(hct.hue, hct.chroma, minOf(hct.tone, 50.0)).toInt())
     }
 
+    /**
+     * 「今」のカードをガラスにするときの、面の色の濃さ。[least] から始め、後ろの壁紙の色 [backs] のどれが透けても、色が満ちた所でも
+     * 満ちていない所でも、文字 [on] が AA で読める濃さまで上げる。
+     */
+    fun glassOpacity(least: Float, face: Int, accent: Int, on: Int, backs: List<Int>): Float {
+        var a = least
+        while (a < 1f) {
+            val ok = backs.all { b ->
+                val seen = BackgroundOpacity.blend(face, b, a)
+                BackgroundOpacity.ratio(on, seen) >= BackgroundOpacity.AA && BackgroundOpacity.ratio(on, BackgroundOpacity.blend(accent, seen, CARD_FILL)) >= BackgroundOpacity.AA
+            }
+            if (ok) return a
+            a += 0.02f
+        }
+        return 1f
+    }
+
     /** 「今」のカードで、過ぎた分に満ちる色の濃さ。 */
     const val CARD_FILL = 0.24f
     private const val CARD_ACCENT_TONE = 72.0
