@@ -516,8 +516,8 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                             s.effectiveIconStyle,
                         ) { commit(s.copy(iconStyle = it, themedIcons = it == IconStyle.Minimal)) }
                     }
-                    // 形と見た目を、アプリ一覧にも使うか（どちらも通常なら違いが無いので出さない。マスター指定 2026-12-24）
-                    if (s.effectiveIconStyle != IconStyle.Normal || s.iconShape != IconShape.Normal) item {
+                    // 見た目を、アプリ一覧にも使うか（通常なら違いが無いので出さない。形はいつも両方に使う。マスター指定 2026-12-24）
+                    if (s.effectiveIconStyle != IconStyle.Normal) item {
                         Choice(
                             stringResource(R.string.icon_scope),
                             listOf(false to R.string.icon_scope_all, true to R.string.icon_scope_home),

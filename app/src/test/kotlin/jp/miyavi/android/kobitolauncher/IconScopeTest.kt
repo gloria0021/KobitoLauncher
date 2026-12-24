@@ -20,12 +20,12 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class IconScopeTest {
-    /** 「ホームのみ」なら、アプリ一覧は形も見た目も通常。 */
-    @Test fun homeOnlyLeavesTheDrawerPlain() {
+    /** 「ホームのみ」でも、アプリ一覧の形はホームと同じ。通常に戻るのは見た目だけ。 */
+    @Test fun homeOnlyLeavesOnlyTheStylePlain() {
         val s = LauncherSettings(iconShape = IconShape.Square, iconStyle = IconStyle.Minimal)
-        assertEquals(IconShape.Square to IconStyle.Minimal, s.drawerIconShape to s.drawerIconStyle)
+        assertEquals(IconStyle.Minimal, s.drawerIconStyle)
         val home = s.copy(drawerPlainIcons = true)
-        assertEquals(IconShape.Normal to IconStyle.Normal, home.drawerIconShape to home.drawerIconStyle)
+        assertEquals(IconStyle.Normal, home.drawerIconStyle)
         assertEquals(IconShape.Square to IconStyle.Minimal, home.iconShape to home.effectiveIconStyle)
     }
 
@@ -36,16 +36,15 @@ class IconScopeTest {
         val c = Robolectric.buildActivity(jp.miyavi.android.kobitolauncher.feature.settings.SettingsActivity::class.java).setup().get()
         ScreenDriver(c).run {
             pass(900); tap("見た目"); pass(900)
-            assertNotNull("形だけ変えていても出る", find("アイコンの適用範囲"))
+            assertNull("形だけ変えても、選ぶものは無い", find("アイコンの適用範囲"))
+            tap("ミニマル"); pass(600)
+            assertNotNull(find("アイコンの適用範囲"))
             tap("ホームのみ"); pass(400)
             shot("icon_scope")
-            assertEquals(IconShape.Normal, settings().drawerIconShape)
+            assertEquals(IconStyle.Normal, settings().drawerIconStyle)
+            assertEquals("形はそのまま", IconShape.Circle, settings().iconShape)
             tap("全て"); pass(400)
-            assertEquals(IconShape.Circle, settings().drawerIconShape)
-            // どちらも通常なら、違いが無いので出さない（形と見た目の「通常」のうち、先にあるのが形）
-            tap("通常"); pass(600)
-            assertEquals(IconShape.Normal, settings().iconShape)
-            assertNull(find("アイコンの適用範囲"))
+            assertEquals(IconStyle.Minimal, settings().drawerIconStyle)
         }
     }
 }

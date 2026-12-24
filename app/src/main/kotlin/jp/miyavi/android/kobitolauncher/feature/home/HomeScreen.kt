@@ -266,8 +266,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     // 透過効果のアイコンの印の明暗は、ページ全体の壁紙の主な色で決める
     val iconWallpaper = (state.wallpaperLook?.primary ?: state.wallpaperBottom)?.let { androidx.compose.ui.graphics.Color(it) }
     val iconSpec = rememberIconSpec(settings.iconShape, settings.effectiveIconStyle, iconWallpaper)
-    // 適用範囲が「ホームのみ」なら、アプリ一覧は形も見た目も通常（マスター指定 2026-12-24）
-    val drawerIconSpec = rememberIconSpec(settings.drawerIconShape, settings.drawerIconStyle, iconWallpaper)
+    // 適用範囲が「ホームのみ」なら、アプリ一覧の見た目は通常（形は同じ。マスター指定 2026-12-24）
+    val drawerIconSpec = rememberIconSpec(settings.iconShape, settings.drawerIconStyle, iconWallpaper)
     val flingPx = with(density) { FLING_VELOCITY_DP.dp.toPx() }
     /** ページの止まり方（行き過ぎない標準のスキーム。AGENTS.md 2.8 の 5）。 */
     val pageSettleSpec = LargeMotionScheme.defaultSpatialSpec<Float>()
