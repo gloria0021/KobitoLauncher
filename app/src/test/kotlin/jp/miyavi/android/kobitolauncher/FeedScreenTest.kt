@@ -121,7 +121,8 @@ class FeedScreenTest {
         repeat(3) { s.swipe(s.at(0.5f, 0.85f), s.at(0.5f, 0.35f)); s.pass(500) }
         s.shot("f4_sink")
         repeat(14) { s.swipe(s.at(0.5f, 0.9f), s.at(0.5f, 0.15f), steps = 6); s.pass(400) }
-        assertNotNull(s.find("ここまで読みました"))
+        val end = requireNotNull(s.find("ここまで読みました")).boundsInRoot
+        assertTrue("終わりの一言が、下のピルに隠れない", end.bottom <= s.described("記事のサイト: すべて")!!.boundsInRoot.top)
         s.shot("f5_end")
         // 左へ払うとホームへ
         s.swipe(s.at(0.85f, 0.5f), s.at(0.15f, 0.5f)); s.pass(700)
@@ -142,6 +143,7 @@ class FeedScreenTest {
         s.touch(s.described(savedOnly)!!.boundsInRoot.center, 40); s.pass(800)
         s.shot("f8b_saved_only")
         assertEquals("保存した 1 件だけ", 1, cards())
+        assertNull("保存した記事では、終わりを知らせない", s.find("ここまで読みました"))
         s.touch(s.described(savedOnly)!!.boundsInRoot.center, 40); s.pass(800)
         assertTrue("もう一度押すと戻る", cards() > 1)
         // 絞ったまま最後の保存を外すと、ボタンは消えて前のタブへ

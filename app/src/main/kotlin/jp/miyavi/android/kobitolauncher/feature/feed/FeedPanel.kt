@@ -44,7 +44,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -820,43 +819,24 @@ internal fun FeedGlass(feed: OriginalFeed, tone: WallpaperTone? = null, content:
     )
 }
 
-/** 一番下: 続きを読み込んでいる印か、終わりの形（押すと弾んで次の形に変わる。FR-035）。 */
+/**
+ * 一番下: 続きを読み込んでいる印か、終わりを知らせる一言。保存した記事だけを見ているときは、終わりを知らせない
+ * （大きな丸の印を置いていたが、何なのか分からなかったのでやめた。マスター指摘 2026-12-24）。
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FeedFoot(loading: Boolean, empty: Boolean, saved: Boolean, modifier: Modifier) {
-    val haptics = LocalLauncherHaptics.current
-    val scope = rememberCoroutineScope()
-    val motion = MaterialTheme.motionScheme
-    val shape = remember { Animatable(0f) }
-    val squash = remember { Animatable(1f) }
     val band = rememberGlassBand()
     val more = stringResource(R.string.feed_more_cd)
-    val text = stringResource(if (!empty) R.string.feed_end else if (saved) R.string.feed_empty_saved else R.string.feed_empty)
-    Column(modifier.glassBand(band), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+    val text = if (empty) stringResource(if (saved) R.string.feed_empty_saved else R.string.feed_empty) else if (saved) null else stringResource(R.string.feed_end)
+    Box(modifier.glassBand(band), contentAlignment = Alignment.Center) {
         if (loading) LoadingIndicator(Modifier.size(Dimens.feedLoader).semantics { contentDescription = more })
-        else {
-            LoadingIndicator(
-                progress = { shape.value },
-                polygons = EndShapes,
-                modifier = Modifier.size(Dimens.feedEndMark).graphicsLayer { scaleX = squash.value; scaleY = squash.value }.clearAndSetSemantics { }.pointerInput(Unit) {
-                    detectTapGestures {
-                        haptics.detent()
-                        // 端まで行ったら折り返す
-                        val step = 1f / (EndShapes.size - 1)
-                        val to = if (shape.targetValue >= 1f - step / 2) 0f else shape.targetValue + step
-                        scope.launch { shape.animateTo(to, motion.slowSpatialSpec()) }
-                        scope.launch { squash.snapTo(0.84f); squash.animateTo(1f, motion.fastSpatialSpec()) }
-                    }
-                },
-            )
+        else if (text != null) {
             val ink = wallpaperInk(band)
             Text(text, style = MaterialTheme.typography.bodyMedium.copy(shadow = if (LocalGlass.current.plain) null else wallpaperHalo(ink)), color = ink)
         }
     }
 }
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private val EndShapes = listOf(MaterialShapes.Circle, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.SoftBurst, MaterialShapes.Pentagon, MaterialShapes.Cookie4Sided)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val PullShapes = listOf(MaterialShapes.Circle, MaterialShapes.Cookie4Sided, MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst)

@@ -63,7 +63,6 @@ object Dimens {
     val feedSaveMark = 64.dp
     val feedSavedBadge = 32.dp
     val feedLoader = 56.dp
-    val feedEndMark = 112.dp
     /** ウィジェットの大きさを変える取っ手。 */
     val resizeHandle = 20.dp
     /** 大きさを変える枠の縁の線。 */
