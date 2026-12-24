@@ -41,7 +41,7 @@ class FeedSettingsScreenTest {
             shot("g1_locked")
             tap("サイトを追加"); pass(900)
             assertNotNull("許可するまで進めない", find("表示方法"))
-            tap("リスト"); pass(300); tap("クッキー"); pass(300); flip("フィードを表示"); pass(300); flip("ローカルAIで翻訳"); pass(300)
+            tap("リスト"); pass(300); flip("フィードを表示"); pass(300); flip("ローカルAIで翻訳"); pass(300)
             settings().let { assertEquals("許可するまで何も変えられない", LauncherSettings.FRESH_INSTALL.copy(feedSites = sites), it) }
             tap("接続を許可"); pass(900)
             assertTrue(runBlocking { app.store.feedConsent.first() })
@@ -50,8 +50,7 @@ class FeedSettingsScreenTest {
             assertTrue(settings().feedEnabled)
             tap("リスト"); pass(300)
             assertEquals(jp.miyavi.android.kobitolauncher.core.model.FeedLayout.List, settings().feedLayout)
-            tap("クッキー"); pass(300)
-            assertEquals(jp.miyavi.android.kobitolauncher.core.model.FeedEntrance.Bloom, settings().feedEntrance)
+            assertEquals("アニメーションは「ホーム」へ移した", null, find("クッキー"))
             assertEquals("オンにするまで、取得のカードは出さない", null, find("AIモデルのダウンロードが必要です"))
             flip("ローカルAIで翻訳"); pass(600)
             assertTrue(settings().feedTranslate)
@@ -81,6 +80,20 @@ class FeedSettingsScreenTest {
             tap("許可を取り消す"); pass(700)
             assertFalse(runBlocking { app.store.feedConsent.first() })
             assertEquals("ソースは選ばせない", null, find("ソース")); assertEquals(null, find("Neo Feed"))
+        }
+    }
+
+    /** フィードとカレンダーに共通のアニメーションは、「ホーム」のページで選ぶ。 */
+    @Test @Config(qualifiers = "ja-w411dp-h1500dp-420dpi", instrumentedPackages = ["kobito.side.entrance"]) fun entranceLivesOnTheHomePage() {
+        runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings.FRESH_INSTALL) }
+        val c = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        ScreenDriver(c).run {
+            pass(900)
+            tap("ホーム"); pass(900)
+            assertNotNull(find("フィード/カレンダーのアニメーション"))
+            shot("s5_home")
+            tap("クッキー"); pass(400)
+            assertEquals(jp.miyavi.android.kobitolauncher.core.model.FeedEntrance.Bloom, settings().feedEntrance)
         }
     }
 

@@ -9,10 +9,10 @@ import org.junit.Test
 
 /** 行の高さと、今の時刻の線の上の位置。 */
 class RowPlanTest {
-    private fun plan(a: DayAgenda, height: Float): RowPlan {
-        val m = TimelineBuilder.build(a, at(9), 8..21)
+    private fun plan(a: DayAgenda, height: Float, now: java.time.Instant = at(9), card: Float = 0f): RowPlan {
+        val m = TimelineBuilder.build(a, now, 8..21)
         val rows = m.day()
-        return RowPlan(rows, TimelineStretch.minutes(m, rows), rows.map { minuteOf(it.start, a.date, a.zone) }, height, top = 30f, titleH = 24f, subH = 16f, pillH = 28f, gap = 12f)
+        return RowPlan(rows, TimelineStretch.minutes(m, rows), rows.map { minuteOf(it.start, a.date, a.zone) }, height, top = 30f, titleH = 24f, subH = 16f, pillH = 28f, gap = 12f, nowH = card)
     }
 
     @Test fun `今の位置は、始まる前は上の端、終わった後は下の端で、時刻と一緒に下がる`() {
@@ -26,6 +26,22 @@ class RowPlanTest {
         assertTrue("分ごとに飛ばない", ys.zipWithNext().all { (a, b) -> b - a < 8f })
         assertEquals("高さをちょうど使いきる", 700f, p.total, 1f)
         assertFalse(p.scrolls)
+    }
+
+    @Test fun `今の予定は大きなカードになり、印は上端の始まりから下端の終わりまで下がる`() {
+        val a = agenda(ev("A", at(10), at(11)), ev("B", at(12), at(14)), ev("C", at(16), at(17)))
+        val p = plan(a, 700f, at(13), card = 150f)
+        assertEquals(150f, p.cardBottom() - p.cardTop(), 60f); assertTrue(p.cardBottom() - p.cardTop() >= 150f)
+        assertEquals("始まりは点の高さ", p.y[p.now], p.yOf(12 * 60f), 0.01f)
+        assertEquals("終わりは下端の手前", p.cardBottom() - 12f, p.yOf(14 * 60f), 0.01f)
+        val ys = (8 * 60..21 * 60).map { p.yOf(it.toFloat()) }
+        assertTrue("戻らない", ys.zipWithNext().all { (x, y) -> y >= x })
+        assertTrue("空きの文字はカードに重ならない", p.freeCenter(p.now + 1) - p.freeH / 2 >= p.cardBottom())
+        assertTrue(p.freeCenter(p.now - 1) + p.freeH / 2 <= p.cardTop())
+        assertEquals("始まる前と終わった後は、カードなし", listOf(-1, -1), listOf(plan(a, 700f, at(7), 150f).now, plan(a, 700f, at(22), 150f).now))
+        // 混んだ日でも、今のカードは縮めない
+        val many = plan(agenda(*Array(12) { ev("$it", at(8 + it), at(8 + it, 45)) }), 560f, at(12, 10), card = 150f)
+        assertTrue(many.cardBottom() - many.cardTop() >= 149f); assertEquals(1f, many.scale[many.now]); assertTrue(many.scale.any { it < 1f })
     }
 
     @Test fun `入りきらない日は縮め、それでも入らなければ送る`() {

@@ -599,6 +599,8 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                     section(R.string.section_home_screen)
                     item { StepSlider(stringResource(R.string.grid_columns), s.columns, LauncherSettings.COLUMNS, 1, { preview(s.copy(columns = it)) }, { commit() }) }
                     item { StepSlider(stringResource(R.string.grid_rows), s.rows, LauncherSettings.ROWS, 1, { preview(s.copy(rows = it)) }, { commit() }) }
+                    // ホームの隣の面の出方なので、フィードのページではなくここに置く。フィードにもカレンダーにも効く（マスター指定 2026-12-24）
+                    item { Choice(stringResource(R.string.side_entrance), listOf(FeedEntrance.Rows to R.string.feed_entrance_rows, FeedEntrance.Bloom to R.string.feed_entrance_bloom, FeedEntrance.Edge to R.string.feed_entrance_edge), s.feedEntrance) { commit(s.copy(feedEntrance = it)) } }
                     section(R.string.section_widgets)
                     // 選んだフォントをウィジェットの文字にも当てる（崩れるウィジェットもあるので既定オフ。フォントが端末のままなら触れない）
                     item {
@@ -626,7 +628,6 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                     val ask: () -> Unit = { haptics.threshold(); scope.launch { feedList.animateScrollToItem(0) } }
                     item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled && !locked) { commit(s.copy(feedEnabled = it)) } } }
                     item { Gated(locked, ask) { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } } }
-                    item { Gated(locked, ask) { Choice(stringResource(R.string.feed_entrance), listOf(FeedEntrance.Rows to R.string.feed_entrance_rows, FeedEntrance.Bloom to R.string.feed_entrance_bloom, FeedEntrance.Edge to R.string.feed_entrance_edge), s.feedEntrance) { commit(s.copy(feedEntrance = it)) } } }
                     // 端末の中の AI が使えない機種でも、薄くして見せる（こういう機能があると分かるように。マスター指定 2026-12-24）。
                     // モデルがまだ無ければ、オンにしたときに取得のカードを出す
                     val noModel = translation == FeedTranslator.State.Unsupported

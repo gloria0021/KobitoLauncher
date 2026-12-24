@@ -59,7 +59,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -68,11 +67,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -95,6 +91,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.GlassSource
 import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
@@ -140,7 +137,7 @@ private class Loaded(val date: LocalDate, val zone: ZoneId, val days: Map<String
 
 /**
  * ホームの隣のカレンダー（specs/003-calendar-pane。モック kobitolauncher-calendar）。引いた分だけ線が今まで伸び、上下のスワイプで
- * ビューを切り替える（ウィジェットのスタックと同じ動き。今のビューの名前は右下）。予定は端末のカレンダーから読むだけで、手元に残さない。
+ * ビューを切り替える（ウィジェットのスタックと同じ動き。今のビューの名前は下の 3 つ組の真ん中）。予定は端末のカレンダーから読むだけで、手元に残さない。
  *
  * [outer] は、この左隣の面（フィード）。無ければ null。[side] は引き出す向き。
  */
@@ -201,10 +198,11 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     val now = remember { Animatable(minute) }
     LaunchedEffect(minute) { if (removed || pane.open.value <= 0f || abs(now.value - minute) > 30f) now.snapTo(minute) else now.animateTo(minute, motion.slowSpatialSpec()) }
     val pulse = remember { CalendarPulse() }
-    val reveal: () -> Float = { minOf(pane.open.value, dayReveal.value).coerceIn(0f, 1f) }
+    // 形で開くとき（クッキー・流体）は、形の中が空に見えないよう、中身を早めに描き終える
+    val reveal: () -> Float = { minOf(pane.open.value * if (pane.stage.masked) MASKED_LEAD else 1f, dayReveal.value).coerceIn(0f, 1f) }
     // 開ききった・日が替わったときに、今の印が 1 回応える
     LaunchedEffect(pane, removed) {
-        if (!removed) snapshotFlow { reveal() }.let { flow ->
+        if (!removed) snapshotFlow { minOf(pane.open.value, dayReveal.value) }.let { flow ->
             var armed = pane.open.value < 0.4f
             flow.collect { r -> if (r < 0.4f) armed = true else if (armed && r > 0.97f) { armed = false; scope.launch { pulse.kick() } } }
         }
@@ -245,6 +243,7 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     val stackOn = rememberUpdatedState(n > 1)
 
     val plain = LocalGlass.current.plain
+    val colors = MaterialTheme.colorScheme
     val ground = feedGround()
     val edge = if (plain) ground else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
     val title = stringResource(R.string.section_calendar)
@@ -256,7 +255,9 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
             // 閉じている間は、下のホームやフィードの指を取らないように左の外に置き、描かない（FeedPanel と同じ）
             .absoluteOffset { IntOffset(if (pane.progress > 0f) 0 else (-pane.stage.width * side).roundToInt(), 0) }
             .drawWithContent { if (pane.progress > 0f) drawContent() }
-            .then(if (plain) Modifier.drawBehind { drawRect(ground, alpha = pane.progress.coerceIn(0f, 1f)) } else Modifier)
+            // クッキー・流体では、面をその形に切り抜く（FeedPanel と同じ）
+            .then(pane.stage.mask(LocalCardBackdrop.current, plain, colors.surfaceContainer, colors.scrim, colors.primary, side))
+            .then(if (plain) Modifier.drawBehind { drawRect(ground, alpha = if (pane.stage.masked) 1f else pane.progress.coerceIn(0f, 1f)) } else Modifier)
             .semantics { paneTitle = title; customActions = buildList {
                     if (n > 1) { add(CustomAccessibilityAction(nextView) { goTo(pos.value.roundToInt() + 1f); true }); add(CustomAccessibilityAction(previousView) { goTo(pos.value.roundToInt() - 1f); true }) }
                     add(CustomAccessibilityAction(close) { pane.close(!removed); true })
@@ -339,8 +340,9 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                                     val sc = 1f - STACK_LIFT_SHRINK * e
                                     scaleX = sc; scaleY = sc
                                     translationY = r * (size.height * sc + gap * e)
-                                    translationX = (1f - p) * -PARALLAX.toPx() * side
-                                    alpha = smooth(0f, 0.5f, p)
+                                    // 形で切り抜くときは、縁に付いて入る（切り抜きの中なので薄くしない）
+                                    translationX = if (pane.stage.masked) pane.stage.feedShift(stage[0].center.y) * side else (1f - p) * -PARALLAX.toPx() * side
+                                    alpha = if (pane.stage.masked) 1f else smooth(0f, 0.5f, p)
                                     clip = e > 0f || abs(r) > SETTLED_EPSILON
                                     this.shape = shape
                                 },
@@ -365,7 +367,10 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                 if (n > 1) StackIndicator(n, { pos.value }, { dots.value }, Modifier.align(Alignment.CenterEnd).zIndex(2f))
             }
             val names = LocalResources.current.let { r -> views.map { r.viewName(it) } }
-            CalendarFoot(names, front, { pos.value }, { offset = (offset + it).coerceIn(-DAYS_MAX, DAYS_MAX) }, Modifier.align(Alignment.End).ridesIn(pane, side).padding(start = Spacing.xl, end = Spacing.l, top = Spacing.s, bottom = Spacing.m))
+            CalendarBar(
+                names, front, { pos.value }, away = offset != 0, onDay = { offset = (offset + it).coerceIn(-DAYS_MAX, DAYS_MAX) }, onToday = { offset = 0 },
+                Modifier.fillMaxWidth().ridesIn(pane, side).padding(start = Spacing.l, end = Spacing.l, top = Spacing.s, bottom = Spacing.m),
+            )
         }
     }
 }
@@ -376,6 +381,8 @@ private const val SETTLE_MS = 150L
 /** 切り替えたビューが着いたとみなす、残りのずれ（線はもう今にある）。 */
 private const val ARRIVED = 0.06f
 private const val DAYS_MAX = 30
+/** 形で開くとき、中身が面より先に進む割合。 */
+private const val MASKED_LEAD = 1.9f
 /** 引き出す間、中身が寄ってくる量。 */
 private val PARALLAX = 46.dp
 
@@ -443,39 +450,3 @@ private fun AllDayRow(events: List<EventInstance>, ink: CalendarInk, reveal: () 
 }
 
 private const val ALL_DAY_SHOWN = 2
-
-/** 右下: 今のビューの名前と、前後の日へのボタン。ビューは上下のスワイプで替えるので、選ぶ部品は置かない（マスター指定 2026-12-24）。 */
-@Composable
-private fun CalendarFoot(names: List<String>, front: Int, pos: () -> Float, onDay: (Int) -> Unit, modifier: Modifier) {
-    val band = rememberGlassBand()
-    val ink = rememberCalendarInk(band)
-    Row(modifier.glassBand(band), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-        if (names.size > 1) ViewLabel(names, front, pos, ink, Modifier.weight(1f, fill = false))
-        // 2 つで 1 組のボタン（つながった側の角だけ小さい）
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            val outer = Dimens.minTouchTarget / 2
-            GlassButton(R.drawable.ic_huge_chevron_left, stringResource(R.string.calendar_previous_day), RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = Spacing.s, bottomEnd = Spacing.s)) { onDay(-1) }
-            GlassButton(R.drawable.ic_huge_chevron_right, stringResource(R.string.calendar_next_day), RoundedCornerShape(topStart = Spacing.s, bottomStart = Spacing.s, topEnd = outer, bottomEnd = outer)) { onDay(1) }
-        }
-    }
-}
-
-/** 今のビューの名前。切り替えの動きにそのまま付いて、上下に入れ替わる。 */
-@Composable
-private fun ViewLabel(names: List<String>, front: Int, pos: () -> Float, ink: CalendarInk, modifier: Modifier) {
-    val style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, shadow = ink.halo)
-    val now = names.getOrNull(front).orEmpty()
-    Layout(
-        content = { names.forEach { Text(it, style = style, color = ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        modifier = modifier.clearAndSetSemantics { contentDescription = now; liveRegion = LiveRegionMode.Polite },
-    ) { measurables, constraints ->
-        val texts = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-        val far = texts.indices.map { stackOffset(it, pos(), texts.size) }
-        val near = far.map { (1f - abs(it)).coerceAtLeast(0f) }
-        val h = texts.maxOf { it.height }
-        val w = texts.indices.sumOf { (texts[it].width * near[it]).toDouble() }.roundToInt()
-        layout(w, h) {
-            texts.forEachIndexed { i, p -> if (near[i] > 0f) p.placeWithLayer(w - p.width, 0) { alpha = near[i] * near[i]; translationY = far[i] * h } }
-        }
-    }
-}

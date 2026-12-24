@@ -199,7 +199,7 @@ enum class FeedSource { Original, NeoFeed }
 @Serializable
 enum class FeedLayout { Magazine, List }
 
-/** フィード演出: ホームからフィードへの出方（マスター選択 2026-12-24）。標準（段ごとに入れ替わる）・クッキー（形が開く）・流体（弾む縁で押し出す）。 */
+/** フィード/カレンダーのアニメーション: ホームから隣の面への出方（マスター選択 2026-12-24）。標準（段ごとに入れ替わる）・クッキー（形が開く）・流体（弾む縁で押し出す）。 */
 @Serializable
 enum class FeedEntrance { Rows, Bloom, Edge }
 

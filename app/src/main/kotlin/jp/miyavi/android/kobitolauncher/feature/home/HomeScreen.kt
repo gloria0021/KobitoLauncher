@@ -287,12 +287,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val feed: jp.miyavi.android.kobitolauncher.core.feed.FeedSurface = if (usesOriginal) original else actions.feed
     val feedRef = rememberUpdatedState(feed)
     val feedDirection = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
-    // オリジナルのフィードを引き出す間、ホームの物が 1 つずつ場所を譲る（フィード演出。マスター選択 2026-12-24）
+    // オリジナルのフィードを引き出す間、ホームの物が 1 つずつ場所を譲る（「フィード/カレンダーのアニメーション」。マスター選択 2026-12-24）
     original.stage.entrance = settings.feedEntrance
     original.stage.dp = androidx.compose.ui.platform.LocalDensity.current.density
-    // カレンダーも同じ土台で引き出す。出方は段ごとの入れ替わりだけ（フィード演出の設定は、フィードのもの）
+    // カレンダーも同じ土台・同じアニメーションで引き出す
     val calendarPane = actions.calendarPane
     calendarPane.bind(scope, { hapticsRef.value }, { removed })
+    calendarPane.stage.entrance = settings.feedEntrance
     calendarPane.stage.dp = original.stage.dp
     val calendarFirst = rememberUpdatedState(settings.calendarBeforeFeed)
     /** ホームで右へ引くと出る面と、その奥の面（使えるものだけ）。 */
@@ -1121,6 +1122,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             if ((drawerVisible || feedVisible || calendarVisible) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedDepth()) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
+            // カードの面と、形で切り抜く面が映す壁紙（アプリ一覧の後ろと同じ、ぼけた絵）。絵はまだでも壁紙は描いている間は、ベタ塗りで待つ
+            val cardBackdrop = remember(state.wallpaperDepth, wallpaperImage != null, windowBlur, dim, settings.wallpaperScroll) {
+                if (state.wallpaperDepth == null && (wallpaperImage != null || !windowBlur)) null
+                else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperDepth, dim) { wallpaperFraction(pager, settings.wallpaperScroll) }
+            }
             val feedPane: @Composable () -> Unit = {
             // オリジナルのフィード。ホームが落ち着いたら左の外に先に組んでおく（引き出した瞬間から記事が見える。FR-012・050）
             if (original.enabled && (feedVisible || prepared)) Box(
@@ -1137,11 +1143,6 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         original.openFully()
                         throw e
                     }
-                }
-                // カードの面が映す壁紙（アプリ一覧の後ろと同じ、ぼけた絵）。絵はまだでも壁紙は描いている間は、ベタ塗りで待つ
-                val cardBackdrop = remember(state.wallpaperDepth, wallpaperImage != null, windowBlur, dim, settings.wallpaperScroll) {
-                    if (state.wallpaperDepth == null && (wallpaperImage != null || !windowBlur)) null
-                    else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperDepth, dim) { wallpaperFraction(pager, settings.wallpaperScroll) }
                 }
                 CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides cardBackdrop) {
                 jp.miyavi.android.kobitolauncher.feature.feed.FeedPanel(
@@ -1172,9 +1173,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             throw e
                         }
                     }
-                    if (calendarVisible || calendarPane.enabled) jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original) {
+                    if (calendarVisible || calendarPane.enabled) CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides cardBackdrop) { jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original) {
                         jp.miyavi.android.kobitolauncher.feature.calendar.CalendarPanel(calendarPane, settings, actions::openCalendarSettings, { secondSide()?.takeIf { it !== calendarPane } }, feedSide)
-                    }
+                    } }
                 }
             }
             // 重なって入れ替わる間も、ベタ塗りの背景は途切れさせない（中身だけが横へ動く）

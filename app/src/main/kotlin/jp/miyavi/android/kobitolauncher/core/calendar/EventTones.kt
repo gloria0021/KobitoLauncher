@@ -76,6 +76,23 @@ object EventTones {
     }
 
     /**
+     * 「今」の大きなカードの色。暗い後ろでは帯と同じ、明るい後ろでは淡い面に濃い文字（面が大きいので、元の色のままだと強すぎる）。
+     * 上に [EventTone.accent] を [CARD_FILL] だけ重ねても、文字は AA を保つ（単体テストで確かめる）。
+     */
+    fun card(seed: Int, dark: Boolean): EventTone {
+        val hct = Hct.fromInt(seed or (0xFF shl 24))
+        // とても明るい色（白・黄）が満ちると文字が沈むので、満ちる色の明るさに上限を置く
+        if (dark) return ofDark(seed).let { it.copy(accent = Hct.fromInt(it.accent).let { a -> a.withTone(minOf(a.tone, CARD_ACCENT_TONE)).toInt() }) }
+        val surface = Hct.from(hct.hue, minOf(hct.chroma, 30.0), 90.0).toInt()
+        val text = Hct.from(hct.hue, minOf(hct.chroma, 24.0), 14.0).toInt()
+        return EventTone(surface, surface, text, Hct.from(hct.hue, hct.chroma, minOf(hct.tone, 50.0)).toInt())
+    }
+
+    /** 「今」のカードで、過ぎた分に満ちる色の濃さ。 */
+    const val CARD_FILL = 0.24f
+    private const val CARD_ACCENT_TONE = 72.0
+
+    /**
      * 面の上の補足（カレンダーの持ち主の名前）の色。目立たせない（マスター指摘 2026-12-15「名前が目立ちすぎ」）。
      * 文字の色を面の色へ溶かした、半透明の文字と同じ見え方の色にする。濃さは [LABEL_ALPHA] から始め、
      * 面の上端・下端で [LABEL_MIN_CONTRAST] を割るときだけ濃くする。名前は補足なので、憲章 I の AA（タイトル・時刻・色）の対象外。

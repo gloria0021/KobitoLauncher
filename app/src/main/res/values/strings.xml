@@ -352,7 +352,7 @@
     <string name="feed_layout">View</string>
     <string name="feed_layout_magazine">Magazine</string>
     <string name="feed_layout_list">List</string>
-    <string name="feed_entrance">Entrance effect</string>
+    <string name="side_entrance">Feed/Calendar animation</string>
     <string name="feed_entrance_rows">Standard</string>
     <string name="feed_entrance_bloom">Cookie</string>
     <string name="feed_entrance_edge">Fluid</string>
@@ -398,12 +398,8 @@
     <string name="calendar_all_day">All day</string>
     <string name="calendar_untitled">(No title)</string>
     <string name="calendar_range">%1$s–%2$s</string>
-    <string name="calendar_sub">%1$s–%2$s / %3$s</string>
-    <string name="calendar_sub_next">%1$s–%2$s / in %3$s</string>
     <string name="calendar_sub_ongoing">%1$s–%2$s / now, %3$s left</string>
     <string name="calendar_left">%s left</string>
-    <string name="calendar_free">Free %s</string>
-    <string name="calendar_free_now">Free, %s left</string>
     <string name="calendar_start">Start</string>
     <string name="calendar_end">End</string>
     <string name="calendar_morning">Good morning</string>
@@ -455,4 +451,10 @@
     <string name="calendar_next_view">Next view</string>
     <string name="calendar_previous_view">Previous view</string>
     <string name="calendar_view_grid">Time interval</string>
+    <string name="calendar_from">from %s</string>
+    <string name="calendar_until">until %s</string>
+    <string name="calendar_in">in %s</string>
+    <string name="calendar_free_span">%s free</string>
+    <string name="calendar_free_title">Free time</string>
+    <string name="calendar_back_today">Back to today</string>
 </resources>

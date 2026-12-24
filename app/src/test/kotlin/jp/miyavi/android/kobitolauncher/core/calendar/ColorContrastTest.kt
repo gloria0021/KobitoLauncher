@@ -71,4 +71,14 @@ class ColorContrastTest {
             assertTrue("${Integer.toHexString(seed)} 色相のずれ $d", d < 8)
         }
     }
+
+    @Test fun `今のカードは、色が満ちた所でも満ちていない所でも、文字が読める`() {
+        for (seed in googleColors) for (dark in listOf(true, false)) {
+            val t = EventTones.card(seed, dark)
+            val hex = Integer.toHexString(seed) + if (dark) " 暗" else " 明"
+            assertTrue(hex, BackgroundOpacity.ratio(t.onContainer, t.container) >= BackgroundOpacity.AA)
+            val filled = BackgroundOpacity.ratio(t.onContainer, BackgroundOpacity.blend(t.accent, t.container, EventTones.CARD_FILL))
+            assertTrue("$hex 満ちた所 $filled", filled >= BackgroundOpacity.AA)
+        }
+    }
 }

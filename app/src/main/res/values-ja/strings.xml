@@ -347,7 +347,7 @@
     <string name="feed_layout">表示方法</string>
     <string name="feed_layout_magazine">マガジン</string>
     <string name="feed_layout_list">リスト</string>
-    <string name="feed_entrance">フィード演出</string>
+    <string name="side_entrance">フィード/カレンダーのアニメーション</string>
     <string name="feed_entrance_rows">標準</string>
     <string name="feed_entrance_bloom">クッキー</string>
     <string name="feed_entrance_edge">流体</string>
@@ -393,12 +393,8 @@
     <string name="calendar_all_day">終日</string>
     <string name="calendar_untitled">（タイトルなし）</string>
     <string name="calendar_range">%1$s〜%2$s</string>
-    <string name="calendar_sub">%1$s〜%2$s / %3$s</string>
-    <string name="calendar_sub_next">%1$s〜%2$s / あと %3$s</string>
     <string name="calendar_sub_ongoing">%1$s〜%2$s / 進行中 あと %3$s</string>
     <string name="calendar_left">あと %s</string>
-    <string name="calendar_free">空き %s</string>
-    <string name="calendar_free_now">空き あと %s</string>
     <string name="calendar_start">はじまり</string>
     <string name="calendar_end">おわり</string>
     <string name="calendar_morning">おはようございます</string>
@@ -450,4 +446,10 @@
     <string name="calendar_next_view">次のビュー</string>
     <string name="calendar_previous_view">前のビュー</string>
     <string name="calendar_view_grid">時間幅</string>
+    <string name="calendar_from">%sから</string>
+    <string name="calendar_until">%sまで</string>
+    <string name="calendar_in">%s後</string>
+    <string name="calendar_free_span">%s空き</string>
+    <string name="calendar_free_title">空き時間</string>
+    <string name="calendar_back_today">今日へ戻る</string>
 </resources>

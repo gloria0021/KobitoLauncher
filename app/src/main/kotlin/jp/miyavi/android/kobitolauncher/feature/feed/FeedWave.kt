@@ -24,6 +24,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.FEED_WAVE_STIFF_NEAR
 import jp.miyavi.android.kobitolauncher.core.designsystem.FEED_WOBBLE_DAMPING
 import jp.miyavi.android.kobitolauncher.core.designsystem.FEED_WOBBLE_KICK
 import jp.miyavi.android.kobitolauncher.core.designsystem.FEED_WOBBLE_STIFFNESS
+import jp.miyavi.android.kobitolauncher.core.model.FeedEntrance
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -127,6 +128,11 @@ internal fun Modifier.ridesOut(move: GraphicsLayerScope.(left: Float, y: Float) 
     onPlaced { val p = it.positionInRoot(); at[0] = p.x; at[1] = p.y + it.size.height / 2f }.graphicsLayer { move(at[0], at[1]) }
 }
 
-/** 重なって開く面 [over] が、引いた分だけこの面を [side] の向きへ押し出す。位置は置く段で動かし、ガラスの下の絵とずらさない。 */
+/**
+ * 重なって開く面 [over] に、この面が場所を譲る。段ごと・縁では引いた分だけ [side] の向きへ押し出され、花びらではホームと同じく奥へ下がる。
+ * 横の位置は置く段で動かし、ガラスの下の絵とずらさない。
+ */
 internal fun Modifier.yieldsTo(over: SidePanel?, side: Float): Modifier =
-    if (over == null) this else absoluteOffset { IntOffset((over.progress * over.stage.width * side).roundToInt(), 0) }.graphicsLayer { alpha = (1f - over.progress).coerceIn(0f, 1f) }
+    if (over == null) this
+    else absoluteOffset { IntOffset(if (over.stage.entrance == FeedEntrance.Bloom) 0 else (over.progress * over.stage.width * side).roundToInt(), 0) }
+        .graphicsLayer { if (over.stage.entrance == FeedEntrance.Bloom) over.stage.moveHome(this, side) else alpha = (1f - over.progress).coerceIn(0f, 1f) }

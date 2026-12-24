@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import com.materialkolor.hct.Hct
 import jp.miyavi.android.kobitolauncher.core.calendar.EnergyShift
 import jp.miyavi.android.kobitolauncher.core.calendar.EventTone
 import jp.miyavi.android.kobitolauncher.core.calendar.EventTones
@@ -22,6 +23,14 @@ object CalendarDimens {
     val railDone = 6.dp
     val railAhead = 2.dp
     val nowLine = 3.dp
+    /** 「今」の大きなカード。 */
+    val nowCorner = 32.dp
+    val nowPad = 20.dp
+    /** 下の 3 つ組（前の日・ビューの名前・次の日）の高さと幅、押したときに広がる幅。 */
+    val barHeight = 64.dp
+    val barSide = 76.dp
+    val barName = 158.dp
+    val barGrow = 28.dp
     val dot = 6.dp
     val cookie = 12.dp
     val sun = 38.dp
@@ -49,10 +58,12 @@ object CalendarSky {
 
 /** 後ろに見える色に合わせた、面の上の色。[night] は後ろが暗いか（テーマの明暗ではなく、読める文字の明るさで決める）。 */
 @Immutable
-class CalendarInk(val text: Color, val sub: Color, val now: Color, val nowLift: Color, val night: Boolean, val halo: Shadow?) {
+class CalendarInk(val text: Color, val sub: Color, val now: Color, val nowLift: Color, val free: Color, val night: Boolean, val halo: Shadow?) {
     private val tones = HashMap<Int, EventTone>()
     private val lifts = HashMap<Int, Color>()
+    private val cards = HashMap<Int, EventTone>()
     fun tone(color: Int): EventTone = tones.getOrPut(color) { if (night) EventTones.ofDark(color) else EventTones.of(color) }
+    fun card(color: Int): EventTone = cards.getOrPut(color) { EventTones.card(color, night) }
     /** 線の上の、予定の色とその明るい側（同系色の隣の色相）。 */
     fun accent(color: Int): Color = Color(tone(color).accent)
     fun lift(color: Int): Color = lifts.getOrPut(color) { Color(EnergyShift.lift(tone(color).accent, night)) }
@@ -67,6 +78,8 @@ fun rememberCalendarInk(band: GlassBand): CalendarInk {
         val night = text.luminance() > 0.5f
         // 暗い後ろには明るい方、明るい後ろには濃い方のテーマの色
         val now = if (night == (colors.primary.luminance() > colors.inversePrimary.luminance())) colors.primary else colors.inversePrimary
-        CalendarInk(text, text.copy(alpha = 0.8f), now, Color(EnergyShift.lift(now.toArgb(), night)), night, halo)
+        // 空き時間は壁紙に直接載るので、テーマの 3 番目の色を後ろに合わせた明るさにする
+        val free = Hct.fromInt(colors.tertiary.toArgb()).withTone(if (night) 84.0 else 32.0).toInt()
+        CalendarInk(text, text.copy(alpha = 0.8f), now, Color(EnergyShift.lift(now.toArgb(), night)), Color(free), night, halo)
     }
 }

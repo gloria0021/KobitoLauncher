@@ -16,6 +16,7 @@ import jp.miyavi.android.kobitolauncher.core.model.CalendarPick
 import jp.miyavi.android.kobitolauncher.core.model.CalendarView
 import jp.miyavi.android.kobitolauncher.core.model.CalendarViewMode
 import jp.miyavi.android.kobitolauncher.core.model.Cell
+import jp.miyavi.android.kobitolauncher.core.model.FeedEntrance
 import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
@@ -53,7 +54,7 @@ class CalendarScreenTest {
         CalendarView("work", "仕事", CalendarViewMode.Day, CalendarPick.Chosen, setOf("k-school")),
     )
 
-    private fun home(feed: Boolean = true, before: Boolean = true, glass: Boolean = false, then: (ScreenDriver, LauncherActivity) -> Unit) {
+    private fun home(feed: Boolean = true, before: Boolean = true, glass: Boolean = false, entrance: FeedEntrance = FeedEntrance.Rows, then: (ScreenDriver, LauncherActivity) -> Unit) {
         TimeZone.setDefault(TimeZone.getTimeZone(FakeCalendars.ZONE))
         ScreenDriver.paced()
         app.calendarReader = { fake }
@@ -62,7 +63,7 @@ class CalendarScreenTest {
         val site = FeedSite("https://a.example/feed", "あさの技術")
         runBlocking {
             app.store.replaceAll(HomeLayout(pages = listOf(Page(1, icons)), nextId = 40), emptySet(), LauncherSettings.FRESH_INSTALL.copy(
-                calendarEnabled = true, calendarBeforeFeed = before, calendarViews = views, feedEnabled = feed, feedSites = listOf(site), feedLayout = FeedLayout.List, translucency = glass,
+                calendarEnabled = true, calendarBeforeFeed = before, calendarViews = views, feedEnabled = feed, feedSites = listOf(site), feedLayout = FeedLayout.List, translucency = glass, feedEntrance = entrance,
             ))
             app.store.setFeedConsent(true)
         }
@@ -98,8 +99,10 @@ class CalendarScreenTest {
         assertEquals(true to false, a.open())
         s.shot("c3_timeline")
         assertNotNull(s.find("友人とランチ"))
-        assertNotNull(s.find("12:30〜14:00 / 進行中 あと 48分"))
-        assertNotNull(s.find("16:00〜16:30 / 30分") ?: s.find("16:00〜16:30 / あと 2時間48分"))
+        assertNotNull("今の予定は大きなカード", s.described("友人とランチ、12:30〜14:00 / 進行中 あと 48分"))
+        assertNotNull(s.find("12:30から")); assertNotNull(s.find("14:00まで"))
+        assertNotNull(s.find("16:00〜16:30")); assertNotNull("空きは時刻と長さ", s.find("8:15〜10:00")); assertNotNull(s.find("1時間45分空き"))
+        assertTrue("長さは右端", s.find("1時間45分空き")!!.boundsInRoot.right > s.decor.width * 0.93f)
         s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.5f, 0.75f), s.at(0.5f, 0.25f), atOnce = true) { s.pass(300); s.shot("c4_between") }
         s.pass(1200)
         s.shot("c5_day")
@@ -119,6 +122,34 @@ class CalendarScreenTest {
         assertEquals(true to false, a.open())
         s.left()
         assertEquals(false to false, a.open())
+    }
+
+    /** 「フィード/カレンダーのアニメーション」は、カレンダーにも効く。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.cal.bloom"]) fun bloomsLikeTheFeed() = entrance(FeedEntrance.Bloom, glass = true)
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.edge"]) fun flowsLikeTheFeed() = entrance(FeedEntrance.Edge, glass = false)
+
+    private fun entrance(e: FeedEntrance, glass: Boolean) = home(entrance = e, glass = glass) { s, a ->
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.1f, 0.6f), s.at(0.6f, 0.6f), atOnce = true) { s.pass(400); s.shot("e_${e}_1") }
+        s.pass(900); if (a.calendarPane.progress < 0.99f) s.right()
+        assertEquals(true to false, a.open())
+        assertNotNull(s.find("友人とランチ"))
+        s.shot("e_${e}_2")
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.1f, 0.6f), s.at(0.6f, 0.6f), atOnce = true) { s.pass(400); s.shot("e_${e}_3") }
+        s.pass(900); if (a.originalFeed.progress < 0.99f) s.right()
+        assertEquals(true to true, a.open())
+        s.left(); s.left()
+        assertEquals(false to false, a.open())
+    }
+
+    /** 空きの間は、空きが大きなカードになる。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.free"]) fun freeTimeTakesTheStage() {
+        time = FakeCalendars.at(15, 0)
+        home(feed = false) { s, _ ->
+            s.right()
+            assertNotNull(s.described("空き時間、14:00〜16:00 / 進行中 あと 1時間")); assertNotNull(s.find("1時間後"))
+            s.shot("c13_free")
+            time = FakeCalendars.at(16, 0); s.pass(200)
+        }
     }
 
     /** フィードの奥に置くと、記事の上を右へ引いてもカレンダーへ行ける（長押しで保存に変えたので、ぶつからない）。 */
@@ -147,10 +178,15 @@ class CalendarScreenTest {
         s.touch(s.described("次の日")!!.boundsInRoot.center, 40); s.pass(1500)
         assertNotNull(s.find("明日")); assertNotNull(s.find("買い物")); assertNull(s.find("友人とランチ"))
         s.shot("c9_tomorrow")
-        s.tap("明日"); s.pass(1500)
-        assertNotNull("見出しを押すと今日へ", s.find("友人とランチ"))
-        assertNotNull("右下に今のビューの名前", s.described("自分"))
-        assertTrue("日送りの左", s.described("自分")!!.boundsInRoot.right <= s.described("前の日")!!.boundsInRoot.left)
+        s.touch(s.described("自分、今日へ戻る")!!.boundsInRoot.center, 40); s.pass(1500)
+        assertNotNull("ビューの名前を押すと今日へ", s.find("友人とランチ"))
+        val name = s.described("自分")!!.boundsInRoot
+        assertTrue("前の日・名前・次の日の並び", s.described("前の日")!!.boundsInRoot.right <= name.left && name.right <= s.described("次の日")!!.boundsInRoot.left)
+        s.touch(name.center, 40); s.pass(900)
+        assertNotNull("今日なら、押しても日は変わらない", s.find("友人とランチ"))
+        s.touch(s.described("前の日")!!.boundsInRoot.center, 40); s.pass(1500)
+        s.tap("昨日"); s.pass(1500)
+        assertNotNull("見出しを押しても今日へ", s.find("友人とランチ"))
         s.swipe(s.at(0.5f, 0.75f), s.at(0.5f, 0.25f)); s.pass(1500)
         assertNotNull(s.described("仕事"))
         s.shot("c10_glass_day")
