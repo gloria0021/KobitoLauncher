@@ -360,6 +360,7 @@
     <string name="feed_translate">Translate with on-device AI</string>
     <string name="feed_translate_summary">Translates article titles and leads into the system language with on-device AI (ML Kit).</string>
     <string name="feed_translate_unsupported">This device does not support the on-device AI (Gemini Nano)</string>
+    <string name="feed_model_checking">Checking the AI model</string>
     <string name="feed_model_title">An AI model needs to be downloaded</string>
     <string name="feed_model_summary">It is several GB, so Wi-Fi is recommended. The model is managed by AICore on your device</string>
     <string name="feed_model_download">Download</string>

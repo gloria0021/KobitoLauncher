@@ -27,7 +27,9 @@ class FakeModel(var now: ModelStatus = ModelStatus.Ready, var answer: (String) -
     /** 閉じている間は答えない（訳している途中の画面を見るため）。 */
     val gate = kotlinx.coroutines.flow.MutableStateFlow(true)
     val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
-    override suspend fun status() = now
+    /** 閉じている間は、使えるかを答えない。 */
+    val slow = kotlinx.coroutines.flow.MutableStateFlow(true)
+    override suspend fun status(): ModelStatus { slow.first { it }; return now }
     override suspend fun download(progress: (Long, Long?) -> Unit) { progress(0, 2_700_000_000); progress(900_000_000, 2_700_000_000); now = ModelStatus.Ready }
     override suspend fun generate(prompt: String, maxTokens: Int): String { asked += prompt; gate.first { it }; return answer(prompt) }
     override fun close() = Unit
@@ -107,6 +109,25 @@ class FeedTranslatorTest {
         withTimeout(8000) { job.join() }
         watch.cancel()
         assertTrue(body.startsWith("訳:"))
+    }
+
+    /** オンにしたら、前の結果を当てにせず確かめ直す。訳そうとして使えなかったときも、モデルが無くなっていれば気づく。 */
+    @Test fun noticesThatTheModelIsGone() = runBlocking {
+        val m = FakeModel()
+        val t = translator(m).apply { check() }
+        assertEquals(FeedTranslator.State.Ready, t.state.value)
+        m.now = ModelStatus.Downloadable; m.slow.value = false
+        val job = scope.launch { t.recheck() }
+        withTimeout(5000) { t.state.first { it == FeedTranslator.State.Checking } }
+        m.slow.value = true
+        withTimeout(5000) { job.join() }
+        assertEquals(FeedTranslator.State.NeedsModel, t.state.value)
+        // 一時的に確かめられないだけなら、前に分かっていたまま
+        m.now = ModelStatus.Ready; t.recheck(); m.now = ModelStatus.Unknown; t.recheck()
+        assertEquals(FeedTranslator.State.Ready, t.state.value)
+        m.now = ModelStatus.Downloadable; m.answer = { throw ModelTrouble.Later() }
+        assertEquals(false, t.titles("ja") { listOf(english) })
+        assertEquals(FeedTranslator.State.NeedsModel, t.state.value)
     }
 
     @Test fun downloadsTheModel() = runBlocking {

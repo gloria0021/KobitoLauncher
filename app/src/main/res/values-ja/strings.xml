@@ -355,6 +355,7 @@
     <string name="feed_translate">ローカルAIで翻訳</string>
     <string name="feed_translate_summary">記事タイトルとリード文をローカルAI(MLKit)でシステム言語に翻訳します。</string>
     <string name="feed_translate_unsupported">この端末は、ローカルAI（Gemini Nano）に対応していません</string>
+    <string name="feed_model_checking">AIモデルを確認しています</string>
     <string name="feed_model_title">AIモデルのダウンロードが必要です</string>
     <string name="feed_model_summary">数GBあります。Wi-Fiでのダウンロードをおすすめします。モデルは端末のAICoreが管理します</string>
     <string name="feed_model_download">ダウンロード</string>

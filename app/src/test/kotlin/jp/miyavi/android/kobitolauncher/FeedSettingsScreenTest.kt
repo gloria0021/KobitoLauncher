@@ -84,6 +84,28 @@ class FeedSettingsScreenTest {
         }
     }
 
+    /** オンにした時点で確かめる。前はモデルがあった端末でも、無くなっていれば、訳してみなくても取得のカードが出る。 */
+    @Test @Config(qualifiers = "ja-w411dp-h1500dp-420dpi", instrumentedPackages = ["kobito.feed.recheck"]) fun checksTheModelWhenTurnedOn() {
+        ScreenDriver.paced()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.INTERNET)
+        val model = FakeModel()
+        app.localModel = { model }
+        runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings.FRESH_INSTALL.copy(feedEnabled = true)); app.store.setFeedConsent(true) }
+        val c = Robolectric.buildActivity(SettingsActivity::class.java, Intent().putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_FEED)).setup().get()
+        ScreenDriver(c).run {
+            pass(1200)
+            model.now = jp.miyavi.android.kobitolauncher.core.ai.ModelStatus.Downloadable; model.slow.value = false
+            flip("ローカルAIで翻訳")
+            pass(700)
+            assertNotNull("答えが遅いときは、確かめていると分かる", find("AIモデルを確認しています"))
+            shot("g7_checking")
+            model.slow.value = true; pass(500)
+            assertNotNull(find("AIモデルのダウンロードが必要です"))
+            assertTrue("訳してみてはいない", model.asked.isEmpty())
+            shot("g8_needed")
+        }
+    }
+
     /** ローカル AI が使えない機種でも、項目は見せる。押すと理由が出て、オンにはならない。 */
     @Test @Config(qualifiers = "ja-w411dp-h1500dp-420dpi", instrumentedPackages = ["kobito.feed.noai"]) fun showsTranslationEvenWhenUnsupported() {
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.INTERNET)

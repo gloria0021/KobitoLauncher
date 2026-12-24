@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -66,6 +67,7 @@ class FeedTranslator(
     private var loaded = false
     private val reads = Mutex()
     private val turn = Mutex()
+    private val checks = Mutex()
     private val refused = HashSet<String>()
     /** 訳さなくてよいと分かった見出し（端末の言語で書かれている）。 */
     private val plain = HashSet<String>()
@@ -76,18 +78,36 @@ class FeedTranslator(
     private val reading = MutableStateFlow(0)
 
     /** 使えるかを確かめる。設定のフィードのページと、オンにしてフィードを開いたときだけ呼ぶ。 */
-    suspend fun check() {
+    suspend fun check() = checks.withLock { look(_state.value) }
+
+    /**
+     * オンにしたときに確かめ直す。前に分かったこと（モデルがある）は、もう古いかもしれないので当てにせず、分かるまで [State.Checking] にする
+     * （オンにしても取得のカードが出ず、1 回訳そうとした後に初めて出た。マスター指摘 2026-12-24）。
+     */
+    suspend fun recheck() {
+        val before = _state.value
+        if (before is State.Downloading) return
+        _state.value = State.Checking
+        try {
+            checks.withLock { if (_state.value == State.Checking) look(before) }
+        } finally {
+            // 途中で画面を離れた
+            _state.compareAndSet(State.Checking, before)
+        }
+    }
+
+    private suspend fun look(before: State) {
         away = false
         if (fetching?.isActive == true) return
-        when (withContext(Dispatchers.Default) { model.status() }) {
+        when (withContext(Dispatchers.Default) { withTimeoutOrNull(STATUS_MS) { model.status() } } ?: ModelStatus.Unknown) {
             ModelStatus.Ready -> _state.value = State.Ready
             ModelStatus.Unsupported -> _state.value = State.Unsupported
             // 取得中だったのに、まだ無い: 途中で止まった
-            ModelStatus.Downloadable -> _state.value = if (_state.value is State.Downloading) State.Failed else State.NeedsModel
+            ModelStatus.Downloadable -> _state.value = if (before is State.Downloading) State.Failed else State.NeedsModel
             // ほかのアプリが頼んだ・前に頼んだ取得が続いている
             ModelStatus.Downloading -> if (_state.value !is State.Downloading) _state.value = State.Downloading()
-            // 確かめられなかった: 使えていたならそのまま、初めてなら出さない
-            ModelStatus.Unknown -> if (_state.value == State.Checking) _state.value = State.Unsupported
+            // 確かめられなかった: 前に分かっていればそのまま、初めてなら使えないとみなす
+            ModelStatus.Unknown -> _state.value = if (before == State.Checking) State.Unsupported else before
         }
     }
 
@@ -151,7 +171,11 @@ class FeedTranslator(
                     else keep(a) { (usable(a, language) ?: FeedTranslation(language, FeedWords.mark(a))).copy(title = title) }
                 }
             }
-        } catch (_: ModelTrouble) { return false }
+        } catch (_: ModelTrouble) {
+            // モデルが消えていたのかもしれない（端末が片付けた・AICore を入れ直した）
+            check()
+            return false
+        }
     }
 
     private fun plainKey(a: FeedArticle, language: String) = "$language/${FeedWords.mark(a)}/${a.id}"
@@ -174,7 +198,7 @@ class FeedTranslator(
                     onPart(parts.joinToString("\n"))
                 }
             }
-        } catch (_: ModelTrouble) { return } finally { reading.update { it - 1 } }
+        } catch (_: ModelTrouble) { check(); return } finally { reading.update { it - 1 } }
         if (whole) keep(a) { (usable(a, language) ?: FeedTranslation(language, FeedWords.mark(a))).copy(body = parts.joinToString("\n"), bodyOf = a.summary.hashCode()) }
     }
 
@@ -228,6 +252,8 @@ class FeedTranslator(
         fun bodyKey(id: String) = "$id#body"
 
         private const val FOLLOW_MS = 3_000L
+        /** 使えるかの答えを待つ上限（Gerbil と同じ）。 */
+        private const val STATUS_MS = 10_000L
         private const val BUSY_TRIES = 4
         private const val TITLE_TOKENS = 128
         private const val BODY_TOKENS = 384

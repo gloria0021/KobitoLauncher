@@ -322,6 +322,11 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
         launch { translator.state.collect { translation = it } }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { translator.watch() }
     }
+    // 確かめるのに時間がかかるときだけ、確かめていることを見せる（すぐ分かる端末で、カードを一瞬だけ出さない）
+    val slowCheck by produceState(false, translation == FeedTranslator.State.Checking) {
+        value = false
+        if (translation == FeedTranslator.State.Checking) { kotlinx.coroutines.delay(SLOW_CHECK_MS); value = true }
+    }
     val feedOpml = rememberFeedOpml(s, { commit(it) }) { message = it }
     // ライセンスの一覧（ページを開いたときだけ読む）と、全文を開いている行
     val licenses by produceState<List<jp.miyavi.android.kobitolauncher.core.licenses.OssEntry>?>(null, page == SettingsPage.Licenses) {
@@ -617,10 +622,13 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
                     val noModelText = resources.getString(R.string.feed_translate_unsupported)
                     item {
                         Gated(locked || noModel, { if (locked) ask() else message = noModelText }, if (locked) null else noModelText) {
-                            SwitchRow(stringResource(R.string.feed_translate), stringResource(R.string.feed_translate_summary), s.feedTranslate && !noModel) { commit(s.copy(feedTranslate = it)) }
+                            SwitchRow(stringResource(R.string.feed_translate), stringResource(R.string.feed_translate_summary), s.feedTranslate && !noModel) { on ->
+                                commit(s.copy(feedTranslate = on))
+                                if (on) scope.launch { context.launcherApp.translator.recheck() }
+                            }
                         }
                     }
-                    if (!locked && !noModel && s.feedTranslate && translation != FeedTranslator.State.Ready && translation != FeedTranslator.State.Checking) {
+                    if (!locked && !noModel && s.feedTranslate && translation != FeedTranslator.State.Ready && (translation != FeedTranslator.State.Checking || slowCheck)) {
                         item { FeedModelCard(translation) { context.launcherApp.translator.download() } }
                     }
                     item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_fill), stringResource(R.string.feed_fill_summary), s.feedFillImages) { on -> commit(s.copy(feedFillImages = on)); if (on) scope.launch { feedRepo.retryPictures() } } } }
@@ -1991,3 +1999,6 @@ private fun LicenseDialog(entry: jp.miyavi.android.kobitolauncher.core.licenses.
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
     )
 }
+
+/** ローカル AI の用意を確かめていることを、見せ始めるまで。 */
+private const val SLOW_CHECK_MS = 400L
