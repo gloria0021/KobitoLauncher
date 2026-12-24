@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * 端末にある 1 つのカレンダー。[key] は端末を替えても同じになる見分けの値（[CalendarKeys]）。設定にはこれを書き、[id] は書かない。
+ * 端末にある 1 つのカレンダー。[key] は見分けの値（[CalendarKeys]）。設定にはこれを書き、[id] は書かない。
  */
 data class CalendarInfo(
     val id: Long,

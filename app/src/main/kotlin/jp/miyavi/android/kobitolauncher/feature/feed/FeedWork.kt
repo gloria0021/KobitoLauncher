@@ -17,19 +17,19 @@ import kotlinx.coroutines.launch
 
 /*
  * フィードの通信と翻訳は、面が開いていて、ホームが前にある間だけ動かす（FR-010。憲章 V）。先に組んでおいた面・閉じた面・
- * ほかのアプリの後ろにある面では、始めず、続けない。
+ * ほかのアプリの後ろにある面・上の面に覆われた面では、始めず、続けない。
  */
 
 /** 開ききったら [work] を始め、開き具合が [until] まで戻るか、ホームを離れたら止める。開き直したら、また始める。 */
 internal suspend fun LifecycleOwner.whileOpen(feed: SidePanel, until: Float = 0f, work: suspend () -> Unit) = repeatOnLifecycle(Lifecycle.State.RESUMED) {
     var on = false
-    snapshotFlow { feed.open.value }.map { v -> on = v >= 1f || on && v > until; on }.distinctUntilChanged().collectLatest { if (it) work() }
+    snapshotFlow { feed.shown }.map { v -> on = v >= 1f || on && v > until; on }.distinctUntilChanged().collectLatest { if (it) work() }
 }
 
 /** 押した・引いたことで始める [work]。終わる前に閉じるか、ホームを離れたら止めて null。 */
 internal suspend fun <T : Any> LifecycleOwner.unlessClosed(feed: SidePanel, work: suspend () -> T): T? = coroutineScope {
     val job = async { work() }
-    val closed = launch { snapshotFlow { feed.open.value <= 0f }.first { it }; job.cancel() }
+    val closed = launch { snapshotFlow { feed.shown <= 0f }.first { it }; job.cancel() }
     val left = launch { lifecycle.currentStateFlow.first { !it.isAtLeast(Lifecycle.State.RESUMED) }; job.cancel() }
     try {
         job.await()

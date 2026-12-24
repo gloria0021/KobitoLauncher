@@ -1,5 +1,17 @@
 package jp.miyavi.android.kobitolauncher.feature.folders
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
+import jp.miyavi.android.kobitolauncher.feature.home.FolderSizeButtons
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.PaddingValues
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
@@ -108,18 +120,31 @@ fun FolderSheet(
     onLaunch: (LeafItem, Rect) -> Unit,
     onLongPress: (LeafItem, Rect, Offset) -> Unit,
     onGeometry: (FolderGeometry?) -> Unit,
+    /** フォルダ設定から始める（読み上げの操作）。 */
+    startInSettings: Boolean = false,
+    /** 大きさを変えられる（ドックのフォルダ・配置のロック中は出さない）。 */
+    canResize: Boolean = false,
+    /** 大きさを選んだ。変えられるなら true（フォルダを閉じてから、ホームの上で変わる）。 */
+    onSize: (Boolean) -> Boolean = { false },
 ) {
     val motion = MaterialTheme.motionScheme
     val removed = rememberAnimationsRemoved()
     val progress = remember(folder.id) { Animatable(0f) }
+    var name by remember(folder.id) { mutableStateOf(folder.name) }
+    // フォルダ設定（編集ボタン。マスター指定 2026-12-24）。同じ面の高さが変わり、中のアイコンと入れ替わる
+    var editing by remember(folder.id) { mutableStateOf(startInSettings) }
+    val edit = remember(folder.id) { Animatable(if (startInSettings) 1f else 0f) }
+    LaunchedEffect(editing) { (if (editing) 1f else 0f).let { if (removed) edit.snapTo(it) else edit.animateTo(it, LargeMotionScheme.defaultSpatialSpec()) } }
+    BackHandler(enabled = open && editing) { onRename(name); editing = false }
     LaunchedEffect(open) {
         val target = if (open) 1f else 0f
+        // どう閉じても（戻る・ホームボタン）、打った名前は残す
+        if (!open && name != folder.name) onRename(name)
         // 開くのも閉じるのも、行き過ぎないゆっくりのばね（ヌルっと開いてぬるっと閉じる。大きい面は弾ませない。AGENTS.md 2.8 の 5。
         // 弾むばねでは元の大きさを越えて縮み、空のガラスが止まって見えた。マスター指摘 2026-12-19）
         if (removed) progress.snapTo(target) else progress.animateTo(target, LargeMotionScheme.slowSpatialSpec())
         if (!open) onClosed()
     }
-    var name by remember(folder.id) { mutableStateOf(folder.name) }
     val shape = MaterialTheme.shapes.extraLarge as? RoundedCornerShape ?: RoundedCornerShape(28.dp)
     // 1 ページ 12 個。超えたら横へめくる（マスター指定 2026-12-18）。9 個までは 3 列、それより多ければ 4 列 × 3 行
     val cols = if (folder.contents.size > 9) 4 else 3
@@ -153,9 +178,11 @@ fun FolderSheet(
             // 高さは一番多いページ（最初のページ）に合わせ、ページを送っても変えない
             val rows = (pages.first().size + cols - 1) / cols
             val dots = if (pages.size > 1) FOLDER_DOTS_HEIGHT else 0.dp
-            val panelH = (56.dp + cellH * rows.coerceAtLeast(1) + dots + Spacing.l * 2).coerceAtMost(maxHeight - 96.dp)
+            val panelH = (FOLDER_HEADER + Spacing.l + cellH * rows.coerceAtLeast(1) + dots + Spacing.l * 2).coerceAtMost(maxHeight - 96.dp)
+            val settingsH = FOLDER_HEADER + Spacing.l * 2 + if (canResize) FOLDER_SETTINGS_FULL else FOLDER_SETTINGS_NAME
             val fullW = with(density) { panelW.toPx() }
-            val fullH = with(density) { panelH.toPx() }
+            val gridPx = with(density) { panelH.toPx() }
+            val settingsPx = with(density) { settingsH.toPx() }
             val screenW = with(density) { maxWidth.toPx() }
             val screenH = with(density) { maxHeight.toPx() }
             // 文字と点の明暗は、面の後ろに実際に見える色で決める（ライトで暗い壁紙の上で沈んだ。マスター指摘 2026-12-19）
@@ -193,6 +220,7 @@ fun FolderSheet(
             LaunchedEffect(settled, open, folder.contents.size, cols) { if (settled && open) reportGrid() }
             // フォルダの位置（origin）から、画面の中央の大きさ（full）へ。面・中身・表紙が同じ矩形を使う
             fun rectAt(p: Float): Rect {
+                val fullH = lerp(gridPx, settingsPx, edit.value)
                 val w = lerp(origin.width.coerceAtLeast(1f), fullW, p)
                 val h = lerp(origin.height.coerceAtLeast(1f), fullH, p)
                 val x = lerp(origin.left, (screenW - fullW) / 2f, p)
@@ -219,7 +247,7 @@ fun FolderSheet(
             Box(
                 Modifier
                     .align(Alignment.TopStart)
-                    .requiredSize(panelW, panelH)
+                    .requiredSize(panelW, maxOf(panelH, settingsH))
                     .graphicsLayer {
                         val r = rectAt(progress.value)
                         val k = r.width / fullW
@@ -238,16 +266,23 @@ fun FolderSheet(
             ) {
                 GlassInk(panelSpec, band) {
                     Column(Modifier.graphicsLayer { alpha = ((progress.value - 0.4f) / 0.6f).coerceIn(0f, 1f) }.padding(Spacing.l)) {
-                        Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-                            BasicTextField(
+                        Box(Modifier.fillMaxWidth().height(FOLDER_HEADER), contentAlignment = Alignment.Center) {
+                            val settling by remember { derivedStateOf { edit.value > 0f } }
+                            if (settling) Text(
+                                stringResource(R.string.folder_settings), style = MaterialTheme.typography.titleMedium.onGlass(), color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.graphicsLayer { alpha = (edit.value * 2f - 1f).coerceIn(0f, 1f); translationY = (1f - edit.value) * FOLDER_SHIFT.toPx() },
+                            )
+                            if (!editing) BasicTextField(
                                 value = name,
-                                onValueChange = { name = it.take(40) },
+                                onValueChange = { name = it.take(FOLDER_NAME_MAX) },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.titleMedium.onGlass().copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { onRename(name) }),
-                                modifier = Modifier.fillMaxWidth(),
+                                // 右の編集ボタンとぶつからない幅で、真ん中にそろえる
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.minTouchTarget)
+                                    .graphicsLayer { alpha = (1f - edit.value * 2f).coerceIn(0f, 1f) },
                                 decorationBox = { inner ->
                                     Box(contentAlignment = Alignment.Center) {
                                         if (name.isEmpty()) Text(stringResource(R.string.folder_unnamed), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium.onGlass())
@@ -255,9 +290,14 @@ fun FolderSheet(
                                     }
                                 },
                             )
+                            FolderEditButton(editing, Modifier.align(Alignment.CenterEnd)) { if (editing) onRename(name); editing = !editing }
                         }
+                        Box {
+                        val grid by remember { derivedStateOf { edit.value < 0.99f } }
+                        Column(Modifier.graphicsLayer { alpha = if (grid) (1f - edit.value * 1.8f).coerceIn(0f, 1f) else 0f; translationY = edit.value * FOLDER_SHIFT.toPx() }) {
                         HorizontalPager(
                             state = pager,
+                            userScrollEnabled = !editing,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(cellH * rows.coerceAtLeast(1))
@@ -285,6 +325,16 @@ fun FolderSheet(
                             Box(Modifier.fillMaxWidth().height(FOLDER_DOTS_HEIGHT), contentAlignment = Alignment.Center) {
                                 PageIndicator(pager)
                             }
+                        }
+                        }
+                        val settingsShown by remember { derivedStateOf { edit.value > 0f } }
+                        if (settingsShown || editing) FolderSettings(
+                            name, { name = it.take(FOLDER_NAME_MAX) }, { onRename(name) }, folder.large, canResize,
+                            onSize = { if (onSize(it)) { onRename(name); onDismiss(); true } else false },
+                            // 入れ替わる間も、下の格子に指を渡さない
+                            Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } }
+                                .graphicsLayer { alpha = (edit.value * 1.8f - 0.8f).coerceIn(0f, 1f); translationY = (1f - edit.value) * FOLDER_SHIFT.toPx() },
+                        )
                         }
                     }
                 }
@@ -365,6 +415,65 @@ private fun FolderTile(
             },
     )
 }
+
+/** 編集ボタン。押すとテーマの強い色の角丸の四角と決定の印に変わり、もう一度押すと戻る（色だけでなく形でも分かる）。 */
+@Composable
+private fun FolderEditButton(editing: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val turn by animateFloatAsState(if (editing) 1f else 0f, motion.fastSpatialSpec(), label = "folderEditTurn")
+    val face by animateColorAsState(if (editing) colors.primary else colors.onSurface.copy(alpha = FOLDER_FIELD_ALPHA), motion.fastEffectsSpec(), label = "folderEditFace")
+    val corner = lerp(Dimens.minTouchTarget.value / 2f, FOLDER_EDIT_CORNER.value, turn.coerceIn(0f, 1f)).dp
+    Box(
+        modifier.size(Dimens.minTouchTarget).clip(RoundedCornerShape(corner)).background(face)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 鉛筆と決定の印が、回りながら入れ替わる
+        Icon(painterResource(R.drawable.ic_huge_edit), contentDescription = if (editing) null else stringResource(R.string.folder_edit), tint = LocalContentColor.current, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn * 90f; alpha = (1f - turn * 2f).coerceIn(0f, 1f) })
+        Icon(painterResource(R.drawable.ic_huge_check), contentDescription = if (editing) stringResource(R.string.folder_rename_done) else null, tint = colors.onPrimary, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = (turn - 1f) * 90f; alpha = (turn * 2f - 1f).coerceIn(0f, 1f) })
+    }
+}
+
+/** フォルダ設定の中身: 名前と、大きさ（小・大）。 */
+@Composable
+private fun FolderSettings(name: String, onName: (String) -> Unit, onDone: () -> Unit, large: Boolean, canResize: Boolean, onSize: (Boolean) -> Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalLauncherHaptics.current
+    val small = MaterialTheme.typography.labelMedium.onGlass()
+    // 選んだ方を見せてから閉じる
+    var picked by remember(large) { mutableStateOf(large) }
+    Column(modifier.wrapContentHeight(Alignment.Top, unbounded = true)) {
+        Text(stringResource(R.string.folder_name_hint), style = small, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = Spacing.m, bottom = Spacing.xs))
+        BasicTextField(
+            value = name, onValueChange = onName, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.onGlass().copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onDone(); defaultKeyboardAction(ImeAction.Done) }),
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                Box(Modifier.height(FOLDER_FIELD).background(colors.onSurface.copy(alpha = FOLDER_FIELD_ALPHA), CircleShape).padding(horizontal = Spacing.xl), contentAlignment = Alignment.CenterStart) {
+                    if (name.isEmpty()) Text(stringResource(R.string.folder_unnamed), style = MaterialTheme.typography.bodyLarge.onGlass(), color = colors.onSurfaceVariant)
+                    inner()
+                }
+            },
+        )
+        if (canResize) {
+            Text(stringResource(R.string.folder_size), style = small, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = Spacing.m, top = Spacing.l, bottom = Spacing.xs))
+            FolderSizeButtons(picked) { to -> if (onSize(to)) { picked = to; haptics.toggle(to) } }
+        }
+    }
+}
+
+private val FOLDER_HEADER = 48.dp
+private val FOLDER_FIELD = 52.dp
+private const val FOLDER_FIELD_ALPHA = 0.08f
+private val FOLDER_EDIT_CORNER = 14.dp
+/** フォルダ設定の中身の高さ（名前だけ・大きさも）。 */
+private val FOLDER_SETTINGS_NAME = 84.dp
+private val FOLDER_SETTINGS_FULL = 172.dp
+/** 中身が入れ替わるときに、上下へずれる量。 */
+private val FOLDER_SHIFT = 16.dp
+private const val FOLDER_NAME_MAX = 40
 
 /** フォルダのページの点の行の高さ。 */
 private val FOLDER_DOTS_HEIGHT = 20.dp

@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
@@ -12,10 +13,14 @@ import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import java.time.Instant
 
@@ -23,17 +28,33 @@ import java.time.Instant
 interface CalendarReader {
     fun granted(): Boolean
     fun calendars(): List<CalendarInfo>
-    /** [from] から [to] に掛かる予定（繰り返しは展開済み）。 */
-    fun instances(from: Instant, to: Instant, calendarIds: Set<Long>): List<EventInstance>
+    /** [from] から [to] に掛かる予定（繰り返しは展開済み）。待つのをやめたら、読むのも途中でやめる。 */
+    suspend fun instances(from: Instant, to: Instant, calendarIds: Set<Long>): List<EventInstance>
     /** 予定かカレンダーが変わった知らせ。定期的には見に行かない（憲章 V）。 */
     fun changes(): Flow<Unit>
 }
 
-/** 端末を替えても同じになる、カレンダーの見分けの値。メールアドレスを設定やバックアップに残さないよう、混ぜて短くした値だけを使う。 */
+/**
+ * カレンダーの見分けの値。メールアドレスを設定やバックアップに残さないよう、混ぜて短くした値だけを使う。
+ * Google は持ち主の値がカレンダーごとに違うので、それだけで決まる。ほかは、1 つの持ち主が何個も持てるので、同期の ID も混ぜる。どちらも名前には
+ * よらず、端末を替えても同じ。同期の ID も無いものは、端末の中の番号と名前で見分ける。番号はほかの端末では別のカレンダーのことなので、[onlyHere] の印を付け、
+ * バックアップには書かない（端末を替えたら選び直しになるが、別のカレンダーと取り違えない）。
+ */
 object CalendarKeys {
-    fun of(accountType: String, accountName: String, owner: String, name: String): String {
-        // 持ち主の値が無いカレンダー（端末の中だけのもの）は、名前で見分ける
-        val raw = listOf(accountType, accountName, owner.ifBlank { name }).joinToString("\u0000")
+    private const val GOOGLE = "com.google"
+    private const val HERE = "here:"
+
+    /** この端末の中でだけ通じる値か。 */
+    fun onlyHere(key: String): Boolean = key.startsWith(HERE)
+
+    fun of(accountType: String, accountName: String, owner: String, syncId: String, id: Long, inner: String): String = when {
+        accountType == GOOGLE && owner.isNotBlank() -> hash(accountType, accountName, owner)
+        syncId.isNotBlank() -> hash(accountType, accountName, owner, "sync", syncId)
+        else -> HERE + hash(accountType, accountName, owner, "id", id.toString(), inner)
+    }
+
+    private fun hash(vararg parts: String): String {
+        val raw = parts.joinToString("\u0000")
         return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
     }
 }
@@ -49,7 +70,7 @@ class DeviceCalendars(context: Context) : CalendarReader {
         if (!granted()) return emptyList()
         val projection = arrayOf(
             Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.CALENDAR_COLOR,
-            Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.IS_PRIMARY, Calendars.OWNER_ACCOUNT, Calendars.VISIBLE,
+            Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.IS_PRIMARY, Calendars.OWNER_ACCOUNT, Calendars.VISIBLE, Calendars._SYNC_ID, Calendars.NAME,
         )
         val out = mutableListOf<CalendarInfo>()
         resolver.query(Calendars.CONTENT_URI, projection, "${Calendars.SYNC_EVENTS} = 1", null, null)?.use { c ->
@@ -59,7 +80,7 @@ class DeviceCalendars(context: Context) : CalendarReader {
                 val type = c.getString(4).orEmpty()
                 out += CalendarInfo(
                     id = c.getLong(0), name = name, color = c.getInt(2), accountName = account, accountType = type,
-                    isPrimary = !c.isNull(5) && c.getInt(5) == 1, key = CalendarKeys.of(type, account, c.getString(6).orEmpty(), name),
+                    isPrimary = !c.isNull(5) && c.getInt(5) == 1, key = CalendarKeys.of(type, account, c.getString(6).orEmpty(), c.getString(8).orEmpty(), c.getLong(0), c.getString(9).orEmpty()),
                     visible = c.isNull(7) || c.getInt(7) == 1,
                 )
             }
@@ -68,8 +89,16 @@ class DeviceCalendars(context: Context) : CalendarReader {
     }
 
     /** 予定の色は、予定に色が付いていればそれ、無ければカレンダーの色（端末の値のまま。設定で変えた色は [CalendarRepository] が当てる）。 */
-    override fun instances(from: Instant, to: Instant, calendarIds: Set<Long>): List<EventInstance> {
+    override suspend fun instances(from: Instant, to: Instant, calendarIds: Set<Long>): List<EventInstance> {
         if (!granted() || calendarIds.isEmpty()) return emptyList()
+        return coroutineScope {
+            val signal = CancellationSignal()
+            val watch = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { signal.cancel() } }
+            try { query(from, to, calendarIds, signal) } finally { watch.cancel() }
+        }
+    }
+
+    private fun query(from: Instant, to: Instant, calendarIds: Set<Long>, cancel: CancellationSignal): List<EventInstance> {
         val uri = Instances.CONTENT_URI.buildUpon().also {
             ContentUris.appendId(it, from.toEpochMilli())
             ContentUris.appendId(it, to.toEpochMilli())
@@ -80,7 +109,7 @@ class DeviceCalendars(context: Context) : CalendarReader {
         )
         val selection = "${Instances.CALENDAR_ID} IN (${calendarIds.joinToString(",") { "?" }})"
         val out = mutableListOf<EventInstance>()
-        resolver.query(uri, projection, selection, calendarIds.map { it.toString() }.toTypedArray(), "${Instances.BEGIN} ASC")?.use { c ->
+        resolver.query(uri, projection, selection, calendarIds.map { it.toString() }.toTypedArray(), "${Instances.BEGIN} ASC", cancel)?.use { c ->
             while (c.moveToNext()) {
                 val own = if (c.isNull(9)) 0 else c.getInt(9)
                 out += EventInstance(

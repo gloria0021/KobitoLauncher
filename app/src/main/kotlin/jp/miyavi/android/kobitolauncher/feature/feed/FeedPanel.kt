@@ -288,7 +288,7 @@ fun FeedPanel(
     val glowing by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.any { v -> articlesNow.value[v.key]?.let { it.picture == null } == true } } }
     LaunchedEffect(removed) {
         if (removed) return@LaunchedEffect
-        snapshotFlow { feed.open.value > 0f && glowing }.distinctUntilChanged().collectLatest { seen ->
+        snapshotFlow { feed.shown > 0f && glowing }.distinctUntilChanged().collectLatest { seen ->
             if (!seen) return@collectLatest
             var last = androidx.compose.runtime.withFrameNanos { it }
             while (true) androidx.compose.runtime.withFrameNanos { light.floatValue = (light.floatValue + (it - last) / 1e9f * FEED_SHIMMER_PER_SECOND) % 1f; last = it }

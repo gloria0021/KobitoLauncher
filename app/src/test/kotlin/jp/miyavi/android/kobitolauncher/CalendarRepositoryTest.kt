@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher
 
+import jp.miyavi.android.kobitolauncher.core.calendar.CalendarInfo
 import jp.miyavi.android.kobitolauncher.core.calendar.CalendarKeys
 import jp.miyavi.android.kobitolauncher.core.calendar.CalendarRepository
 import jp.miyavi.android.kobitolauncher.core.model.CalendarPick
@@ -35,7 +36,7 @@ class CalendarRepositoryTest {
         fake.list[1] = fake.list[1].copy(visible = false)
         load(*LauncherSettings.DEFAULT_CALENDAR_VIEWS.toTypedArray())!!.values.forEach { assertEquals(5, it.agenda.timed.size) }
         fake.list[0] = fake.list[0].copy(visible = false)
-        assertEquals("全部隠してあれば、全部出す", 11, load(CalendarView("x"))!!.getValue("x").agenda.timed.size)
+        assertEquals("全部隠してあれば、何も出さない", 0, load(CalendarView("x"))!!.getValue("x").agenda.timed.size)
     }
 
     @Test fun `前の試作で作ったビューは、そのまま読める`() {
@@ -58,9 +59,9 @@ class CalendarRepositoryTest {
     }
 
     @Test fun `見分けの値にはアドレスが残らず、端末の番号にもよらない`() {
-        val a = CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "チーム")
-        assertEquals("名前を変えても同じ", a, CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "新しい名前"))
-        assertNotEquals(a, CalendarKeys.of("com.google", "me@example.com", "other@group.calendar.google.com", "チーム"))
+        val a = CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "s1", 1, "n")
+        assertEquals("持ち主だけで決まる", a, CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "s2", 9, "n"))
+        assertNotEquals(a, CalendarKeys.of("com.google", "me@example.com", "other@group.calendar.google.com", "s1", 1, "n"))
         assertFalse(a.contains("example"))
     }
 
@@ -81,5 +82,24 @@ class CalendarRepositoryTest {
         assertEquals(LauncherSettings.DEFAULT_CALENDAR_VIEWS, LauncherSettings(calendarViews = emptyList()).sanitized().calendarViews)
         assertTrue("初めはフィードの手前", LauncherSettings().calendarBeforeFeed)
         assertFalse(LauncherSettings().calendarEnabled)
+    }
+
+    private fun info(id: Long, key: String, visible: Boolean = true, primary: Boolean = false) = CalendarInfo(id, "c$id", 0, "me", "x", primary, key, visible)
+
+    /** カレンダーのアプリで全部隠していれば、何も出さない。全部を出すのは、そう選んだときだけ。 */
+    @Test fun hiddenCalendarsStayHidden() {
+        val all = listOf(info(1, "a", visible = false), info(2, "b", visible = false))
+        assertEquals(emptySet<Long>(), CalendarRepository.pick(CalendarView("v"), all))
+        assertEquals(emptySet<Long>(), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.Primary), all))
+        assertEquals(setOf(1L, 2L), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.All), all))
+    }
+
+    /** 同じ持ち主のカレンダーは、いくつあっても・後から増えても減っても、別のものとして見分ける。 */
+    @Test fun calendarsOfTheSameOwnerNeverShareAKey() {
+        fun key(sync: String, id: Long) = CalendarKeys.of("bitfire.at.davdroid", "me", "me", sync, id, "n")
+        assertNotEquals(key("work", 1), key("home", 2))
+        assertEquals("端末を替えても同じ", key("work", 1), key("work", 9))
+        assertNotEquals("同期の ID が無ければ、端末の中の番号", key("", 1), key("", 2))
+        assertTrue(CalendarKeys.onlyHere(key("", 1))); assertFalse(CalendarKeys.onlyHere(key("work", 1)))
     }
 }

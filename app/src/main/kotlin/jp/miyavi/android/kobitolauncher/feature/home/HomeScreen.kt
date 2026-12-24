@@ -4,6 +4,7 @@ package jp.miyavi.android.kobitolauncher.feature.home
 
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import jp.miyavi.android.kobitolauncher.core.designsystem.cornerFraction
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassPanel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.conflate
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.WindowInsets
@@ -82,6 +84,8 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import jp.miyavi.android.kobitolauncher.BuildConfig
@@ -112,6 +116,10 @@ import jp.miyavi.android.kobitolauncher.core.apps.DrawerPins
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.FLING_VELOCITY_DP
+import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_HOME_FADE
+import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_HOME_SCALE
+import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_LAND
+import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_STAY_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassEnvironment
 import jp.miyavi.android.kobitolauncher.core.designsystem.withCommon
 import jp.miyavi.android.kobitolauncher.core.designsystem.dockSpec
@@ -237,12 +245,14 @@ private sealed interface MenuRequest {
     data class Widget(val item: WidgetItem, val origin: DragOrigin, override val anchor: Rect, val member: WidgetItem = item) : MenuRequest
 }
 
-private data class OpenFolder(val id: Long, val origin: Rect, val open: Boolean)
+private data class OpenFolder(val id: Long, val origin: Rect, val open: Boolean, val settings: Boolean = false)
 
 @Composable
 fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: Flow<Unit>, isDefaultHome: Boolean) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val stateRef = rememberUpdatedState(state)
+    /** フォルダ設定で選んだ大きさ（フォルダを閉じきってから変える）。 */
+    var resizeAfterClose by remember { mutableStateOf<Pair<Long, Boolean>?>(null) }
     var optimistic by remember { mutableStateOf<HomeLayout?>(null) }
     LaunchedEffect(state.layout) { optimistic = null }
     val layout = optimistic ?: state.layout
@@ -266,8 +276,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     // 透過効果のアイコンの印の明暗は、ページ全体の壁紙の主な色で決める
     val iconWallpaper = (state.wallpaperLook?.primary ?: state.wallpaperBottom)?.let { androidx.compose.ui.graphics.Color(it) }
     val iconSpec = rememberIconSpec(settings.iconShape, settings.effectiveIconStyle, iconWallpaper)
-    // 適用範囲が「ホームのみ」なら、アプリ一覧は形も見た目も通常（マスター指定 2026-12-24）
-    val drawerIconSpec = rememberIconSpec(settings.drawerIconShape, settings.drawerIconStyle, iconWallpaper)
+    // 適用範囲が「ホームのみ」なら、アプリ一覧の見た目は通常（形は同じ。マスター指定 2026-12-24）
+    val drawerIconSpec = rememberIconSpec(settings.iconShape, settings.drawerIconStyle, iconWallpaper)
     val flingPx = with(density) { FLING_VELOCITY_DP.dp.toPx() }
     /** ページの止まり方（行き過ぎない標準のスキーム。AGENTS.md 2.8 の 5）。 */
     val pageSettleSpec = LargeMotionScheme.defaultSpatialSpec<Float>()
@@ -295,6 +305,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     calendarPane.bind(scope, { hapticsRef.value }, { removed })
     calendarPane.stage.entrance = settings.feedEntrance
     calendarPane.stage.dp = original.stage.dp
+    // 奥の面が覆いきったら、手前の面は仕事を休む
+    original.over = calendarPane.takeIf { !settings.calendarBeforeFeed }
+    calendarPane.over = original.takeIf { settings.calendarBeforeFeed }
     val calendarFirst = rememberUpdatedState(settings.calendarBeforeFeed)
     /** ホームで右へ引くと出る面と、その奥の面（使えるものだけ）。 */
     fun firstSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
@@ -472,6 +485,30 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         )
     }
     val folderFx = remember { FolderFx(scope, drag, { motion.defaultSpatialSpec() }, { motion.fastSpatialSpec() }).also { fxRef[0] = it } }
+    // 小のフォルダを長押しして、中のアプリをなぞって選ぶ列（開く・持ち上げるは、あとで決まる今の処理を呼ぶ）
+    val slideLaunch = remember { arrayOfNulls<(LeafItem, Rect) -> Boolean>(1) }
+    val slideLift = remember { arrayOfNulls<(FolderSlide.Session, Offset) -> Unit>(1) }
+    val stayMs = androidx.compose.ui.platform.LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(FOLDER_SLIDE_STAY_MS, containsIcons = true, containsText = true, containsControls = true) ?: FOLDER_SLIDE_STAY_MS
+    val stayRef = rememberUpdatedState(stayMs)
+    val slide = remember {
+        FolderSlide(
+            scope, { hapticsRef.value }, { removed },
+            folderOf = { id -> GridPlacement.findItem(layoutRef.value, id) as? FolderItem },
+            canLift = { LayoutLock.allows(stateRef.value.settings.layoutLocked, LayoutLock.Action.Move) },
+            onLaunch = { leaf, icon -> slideLaunch[0]?.invoke(leaf, icon) == true },
+            onLift = { s, at -> slideLift[0]?.invoke(s, at) },
+            // 運んでいるフォルダの絵は、持ち上げた絵（DraggedItem）と同じ場所・大きさ
+            carried = { s ->
+                if (drag.item?.id != s.id) null else {
+                    val k = drag.scale.value
+                    val at = drag.offset.value + Offset(drag.visualSize.width / 2f, drag.visualSize.height / 2f - geometry.labelShift * k)
+                    at to k * geometry.iconPx / s.face.width.coerceAtLeast(1f)
+                }
+            },
+            onLanded = { id -> if (!removed) fxRef[0]?.gulp(id, FOLDER_SLIDE_LAND) },
+            stayMs = { stayRef.value },
+        )
+    }
     // 持ち上げた絵・入る場所を、ホームのアイコンの実際の大きさから決める
     val homeStyle = labelStyle(settings.home, shadow = true)
     val homeLabelH = labelHeightFor(homeStyle)
@@ -491,6 +528,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             when {
                 // 重なって開いていれば、両方いっぺんに閉じる
                 listOf(feedRef.value, calendarPane).count { it.close(animate = !removed) } > 0 -> Unit
+                slide.held || slide.staying -> slide.fold()
                 menu != null -> dismissMenu()
                 folder != null -> folder = folder?.copy(open = false)
                 resizing != null -> resizing = null
@@ -523,8 +561,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     // ホームでは「戻る」を何もしない（予測型「戻る」のホームへ戻る動きも出さない。マスター指定 2026-12-18）。
     // 先に登録した受け手は後のものより後回しになるので、メニュー・フォルダ・アプリ一覧の「戻る」はそちらが受ける
     BackHandler(enabled = true) { }
-    BackHandler(enabled = menu != null || folder != null || resizing != null) {
+    BackHandler(enabled = menu != null || folder != null || resizing != null || slide.staying) {
         when {
+            slide.staying -> slide.fold()
             menu != null -> dismissMenu()
             folder != null -> folder = folder?.copy(open = false)
             else -> resizing = null
@@ -614,6 +653,36 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         if (withMenu) menu = MenuRequest.Item(item, entry, origin, bounds)
     }
 
+    slideLift[0] = { s, at ->
+        val item = GridPlacement.findItem(layoutRef.value, s.id)
+        // 絵の真ん中が指に付くように持ち上げる
+        if (item != null) startItemDrag(item, null, s.origin, s.bounds.translate(at - if (s.origin is DragOrigin.Dock) s.bounds.center else s.face.center), at, withMenu = false).also {
+            // もう引き出した後なので、動かし始めるのを待たない（ここで離しても、この場所に置ける）
+            drag.move(at, 0f)
+        }
+        else slide.clear()
+    }
+    val slideTop = androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+    val slideLabelH = labelHeightFor(labelStyle(settings.home, shadow = false))
+    val slideRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val slideScreen = LocalWindowInfo.current.containerSize
+    fun startSlide(item: FolderItem, origin: DragOrigin, bounds: Rect, face: Rect, at: Offset) {
+        if (drag.isActive || face.isEmpty) return
+        slide.start(item.id, origin, bounds, face, at) {
+            with(density) {
+                SlideRow(
+                    SlideRow.Metrics(slideScreen.width.toFloat(), slideTop.toPx(), face, (SLIDE_ICON * (settings.home.iconScale / 100f).coerceAtMost(1.1f)).toPx(), slideLabelH.toPx(), density.density, slideRtl, settings.iconShape.cornerFraction),
+                    item.contents.map { it.id }, SlideRow.Laws(SpringLaw.of(motion.fastSpatialSpec()), SpringLaw.of(motion.defaultSpatialSpec())),
+                )
+            }
+        }
+    }
+    // 中のアプリが変わったら、列も合わせる
+    slide.folderId?.let { id ->
+        val live = GridPlacement.findItem(layout, id) as? FolderItem
+        LaunchedEffect(id, live?.contents) { slide.sync(live) }
+    }
+
     // アプリを開くときのホームの奥行き（0 = いつも、1 = 奥へ下がりきった）と、手前へ迫るウィジェット
     val launchDepth = remember { Animatable(0f) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -642,6 +711,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
+                    slide.clear()
+                    drag.cancel()
                     // ウィジェットを押した直後にホームが隠れた: ウィジェットからアプリが開いた
                     if (widgetTapId != null && SystemClock.uptimeMillis() - widgetTapAt < WIDGET_LAUNCH_WINDOW_MS && launchDepth.value == 0f) {
                         launchingWidget = widgetTapId
@@ -669,7 +740,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     LaunchedEffect(state.appsLoaded) {
         if (!state.appsLoaded || prepared) return@LaunchedEffect
         delay(DRAWER_PREPARE_DELAY_MS)
-        snapshotFlow { pager.isScrollInProgress || drag.isActive || launchDepth.isRunning || flight.itemId != null || folder != null || menu != null }.first { !it }
+        snapshotFlow { pager.isScrollInProgress || drag.isActive || slide.session != null || launchDepth.isRunning || flight.itemId != null || folder != null || menu != null }.first { !it }
         prepared = true
     }
 
@@ -775,6 +846,21 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         return Triple(st.app(target) ?: return null, bounds, item.id)
     }
 
+    slideLaunch[0] = { leaf, icon ->
+        val entry = (leaf as? AppItem)?.let { state.app(it.app) }
+        if (entry != null) {
+            launchEntry(entry, icon, leaf.id)
+            // 奥へ下がりきる（アプリの窓に覆われる）か、開かなかったら、列を片付ける
+            if (!removed) scope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(LAUNCH_SETTLE_MS) { snapshotFlow { launchDepth.value > 0.95f }.first { it } }
+                slide.clear()
+            }
+            !removed
+        } else {
+            if (leaf is ShortcutItem && !actions.startShortcut(leaf.packageName, leaf.shortcutId, icon)) Toast.makeText(context, R.string.shortcut_disabled, Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
     fun launchLeaf(item: HomeItem, bounds: Rect) {
         when (item) {
             is AppItem -> state.app(item.app)?.let { launchEntry(it, bounds, item.id) }
@@ -825,16 +911,46 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 // ドラッグ中の指: 子より先に見て、ページをまたいでも追い続ける
                 .pointerInput(drag) {
                     awaitPointerEventScope {
+                        // ドラッグしている指。ほかの指が触れても離れても、この指だけを追う
+                        var finger: androidx.compose.ui.input.pointer.PointerId? = null
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (!slide.held && !drag.isActive) finger = null
+                            // 小のフォルダを広げた面: 長押しした指をそのまま追う。開いたままの間は、次に触った指も受ける（アプリの無い所なら閉じるだけ）
+                            if (slide.held) {
+                                val change = event.changes.firstOrNull() ?: continue
+                                finger = change.id
+                                when {
+                                    event.changes.count { it.pressed } > 1 -> slide.fold()
+                                    change.pressed -> slide.move(change.position, slop)
+                                    // 端末に取り上げられた指（離したことにはしない）
+                                    change.isConsumed -> slide.fold()
+                                    else -> slide.release()
+                                }
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
+                            if (slide.staying) {
+                                event.changes.firstOrNull { it.pressed && !it.previousPressed }?.let { slide.touch(it.position) }
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
+                            // 戻りかけの面も、見えている間は面が受ける
+                            if (event.changes.firstOrNull { it.pressed && !it.previousPressed }?.let { slide.catch(it.position) } == true) {
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
                             if (!drag.isActive || drag.settling) continue
-                            val change = event.changes.firstOrNull() ?: continue
+                            val change = (if (finger == null) event.changes.firstOrNull() else event.changes.firstOrNull { it.id == finger })
+                            if (change == null) { if (finger != null) drag.cancel(); continue }
+                            finger = change.id
                             if (change.pressed) {
                                 drag.move(change.position, slop)
                                 // 持ち上げている間の指はドラッグのもの（アプリ一覧の開閉やページ送りに渡さない）
                                 change.consume()
                             } else {
-                                drag.end()
+                                // 端末に取り上げられた指は、離したことにしない
+                                if (change.isConsumed) drag.cancel() else drag.end()
                                 change.consume()
                             }
                         }
@@ -847,7 +963,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null) return@awaitEachGesture
+                        if (drag.isActive || slide.held || slide.staying || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null) return@awaitEachGesture
                         if (feedRef.value.progress > 0f || calendarPane.progress > 0f) {
                             // 開く・閉じる途中の面は、どこを触ってもその場でつかめる（FR-030）。両方が動いていれば、手前に見えている奥の面から
                             val moving = listOfNotNull(secondSide(), firstSide()).firstOrNull { it is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel && it.progress > 0f && it.progress < 1f }
@@ -938,7 +1054,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
-                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedDepth()) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
+                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedDepth(), slide.depth) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
                 }
             } else if (dim > 0f) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
@@ -952,8 +1068,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         val p = drawer.progress.value
                         // 一覧の面は色を塗らないので、ホームは消えきる（二重に見せない）
                         val l = launchDepth.value
-                        alpha = (1f - p) * (1f - LAUNCH_DEPTH_FADE * l)
-                        val scale = (1f - (1f - HOME_DEPTH_SCALE) * p) * (1f - (1f - LAUNCH_DEPTH_SCALE) * l)
+                        // フォルダの列が広がっている間は、列を主役にして奥へ引く
+                        val f = slide.depth
+                        alpha = (1f - p) * (1f - LAUNCH_DEPTH_FADE * l) * (1f - FOLDER_SLIDE_HOME_FADE * f)
+                        val scale = (1f - (1f - HOME_DEPTH_SCALE) * p) * (1f - (1f - LAUNCH_DEPTH_SCALE) * l) * (1f - (1f - FOLDER_SLIDE_HOME_SCALE) * f)
                         scaleX = scale
                         scaleY = scale
                         // 左からフィードが出るぶん、ホームは場所を譲って薄くなる。Neo Feed では 1 枚のまま右へ押し出される（ページ送りと同じ向き）
@@ -1034,7 +1152,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     // 運んでいる間と、離してセルへ吸い込まれる間は、置いた側を隠す（一覧・メニューから来たものも。二重に見えない）
                                     // 開いているフォルダは、開いた面がそのフォルダ自身なので元の場所には出さない（分身に見えていた。マスター指摘 2026-12-19）
                                     // ウィジェットは動かし始めるまで元の場所に見せたまま
-                                    hidden = (drag.item?.id == item.id && !(item is WidgetItem && drag.pending)) || flight.itemId == item.id || folder?.id == item.id ||
+                                    hidden = (drag.item?.id == item.id && !(item is WidgetItem && drag.pending)) || flight.itemId == item.id || folder?.id == item.id || slide.folderId == item.id ||
                                         (item is WidgetItem && editedStack?.id == item.id),
                                     editing = item is WidgetItem && editedStack?.id == item.id,
                                     mergeTarget = drag.mergeTargetId() == item.id,
@@ -1048,6 +1166,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                         val entry = (item as? AppItem)?.let { state.app(it.app) }
                                         startItemDrag(item, entry, DragOrigin.Page(index, item.cell), bounds, pointer)
                                     },
+                                    // 小のフォルダは、メニューではなく中のアプリの列（大は今のまま。マスター指定 2026-12-24）
+                                    onFolderSlide = (item as? FolderItem)?.let { f -> { b, face, p -> startSlide(f, DragOrigin.Page(index, f.cell), b, face, p) } },
+                                    onFolderSettings = { face -> folder = OpenFolder(item.id, face, open = true, settings = true) },
                                     onLaunchLeaf = { leaf, b -> launchLeaf(leaf, b) },
                                     onLeafLongPress = { leaf, b, p ->
                                         startItemDrag(leaf, (leaf as? AppItem)?.let { state.app(it.app) }, DragOrigin.Folder(item.id), b, p)
@@ -1098,7 +1219,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     flight = flight,
                     onGeometry = { geometry.dock = it },
                     lift = ::liftOf,
-                    openFolderId = folder?.id,
+                    openFolderId = folder?.id ?: slide.folderId,
+                    onFolderSlide = { index, f, b, face, p -> startSlide(f, DragOrigin.Dock(index), b, face, p) },
+                    onFolderSettings = { f, face -> folder = OpenFolder(f.id, face, open = true, settings = true) },
                     onTap = { item, bounds ->
                         if (item is FolderItem) folder = OpenFolder(item.id, bounds, open = true) else launchLeaf(item, bounds)
                     },
@@ -1119,8 +1242,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
             val feedVisible by remember { derivedStateOf { feedRef.value.progress > 0f } }
             val calendarVisible by remember { derivedStateOf { calendarPane.progress > 0f } }
-            if ((drawerVisible || feedVisible || calendarVisible) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedDepth()) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
+            if ((drawerVisible || feedVisible || calendarVisible || slide.session != null) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedDepth(), slide.depth) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // カードの面と、形で切り抜く面が映す壁紙（アプリ一覧の後ろと同じ、ぼけた絵）。絵はまだでも壁紙は描いている間は、ベタ塗りで待つ
             val cardBackdrop = remember(state.wallpaperDepth, wallpaperImage != null, windowBlur, dim, settings.wallpaperScroll) {
@@ -1221,6 +1344,21 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
             }
 
+            // 小のフォルダを広げた面（長押し）
+            slide.session?.let { s ->
+                val f = GridPlacement.findItem(layout, s.id) as? FolderItem ?: return@let
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (slide.phase == FolderSlide.Phase.Launch) (1f - launchDepth.value * 2f).coerceIn(0f, 1f) else 1f }) {
+                    FolderSlideLayer(slide, f, state, iconSpec, cardBackdrop) { labelAlpha ->
+                        val inDock = s.origin is DragOrigin.Dock
+                        HomeItemView(
+                            item = f, state = state, appearance = settings.home.copy(showLabel = !inDock), shadowLabel = !inDock, spec = iconSpec,
+                            cellW = with(density) { s.bounds.width.toDp() }, cellH = with(density) { s.bounds.height.toDp() },
+                            hidden = false, mergeTarget = false, onTap = {}, onLongPress = { _, _ -> }, floating = true, emptyFolder = true, labelAlpha = labelAlpha,
+                        )
+                    }
+                }
+            }
+
             // フォルダ
             folder?.let { open ->
                 val f = layout.allItems().firstOrNull { it.id == open.id } as? FolderItem
@@ -1235,9 +1373,25 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         spec = iconSpec,
                         hiddenLeafId = drag.item?.id?.takeIf { drag.origin is DragOrigin.Folder },
                         dropIndex = (drag.target as? DropTarget.FolderSlot)?.takeIf { it.folderId == f.id }?.index,
-                        onClosed = { folder = null; geometry.folder = null },
+                        onClosed = {
+                            folder = null; geometry.folder = null
+                            resizeAfterClose?.let { (id, large) -> viewModel.setFolderLarge(id, large) }
+                            resizeAfterClose = null
+                        },
                         onDismiss = { folder = open.copy(open = false); geometry.folder = null },
                         onRename = { viewModel.renameFolder(f.id, it) },
+                        startInSettings = open.settings,
+                        // 大きさはホームの上で変わるところを見せる: 閉じてから、いつもの動きで広がる・縮む
+                        canResize = layout.dock.none { it?.id == f.id } && LayoutLock.allows(settings.layoutLocked, LayoutLock.Action.Resize),
+                        onSize = { large ->
+                            if (large && FolderRules.resize(layoutRef.value, f.id, true, settings.columns, settings.rows) == null) {
+                                scope.launch { snackbar.showSnackbar(resources.getString(R.string.folder_no_space)) }
+                                false
+                            } else {
+                                resizeAfterClose = f.id to large
+                                true
+                            }
+                        },
                         onLaunch = { leaf, bounds -> launchLeaf(leaf, bounds) },
                         onLongPress = { leaf, bounds, pointer ->
                             val entry = (leaf as? AppItem)?.let { state.app(it.app) }
@@ -1404,7 +1558,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // アイコンが中央へ飛び込む動き
             LaunchFlightLayer(flight)
             // ドラッグ中の項目（いちばん上の層）
-            drag.item?.let { item ->
+            // フォルダの列から持ち上げたときは、列がフォルダへ戻りきるまで列のほうが描く
+            drag.item?.takeIf { slide.folderId != it.id }?.let { item ->
                 // アプリ一覧から持ち出している間は、一覧で見えていた絵のまま（置くとホームの見た目になる）
                 DraggedItem(item, state, if (drag.origin == DragOrigin.Drawer) drawerIconSpec else iconSpec, drag)
             }
@@ -1443,6 +1598,12 @@ private fun HomeItemView(
     hiddenLeafId: Long? = null,
     /** 大のフォルダの中で置こうとしている番号。 */
     dropIndex: Int? = null,
+    /** 小のフォルダの長押し（セル・フォルダの絵・指）。null なら [onLongPress]。 */
+    onFolderSlide: ((Rect, Rect, Offset) -> Unit)? = null,
+    /** 小のフォルダの、フォルダ設定を開く（読み上げの操作。絵の場所を渡す）。 */
+    onFolderSettings: ((Rect) -> Unit)? = null,
+    /** フォルダの中の小さなアイコンを描かない（列が広がっている間の、元のフォルダ）。 */
+    emptyFolder: Boolean = false,
     /** 指に付いて動いている（ドラッグ中の見た目）。大のフォルダは持ち上げたときの大きさのまま描き、外側の余白を取り直さない。 */
     floating: Boolean = false,
     /** 大のフォルダの前の板の区画の範囲（2×2 のセルの左上から。px）。 */
@@ -1552,12 +1713,14 @@ private fun HomeItemView(
             // 名前の無いフォルダも、大と同じく「名前なし」と出す（下が空に見えないように）
             label = item.name.ifEmpty { stringResource(R.string.folder_unnamed) }
             badge = FolderRules.badgeTotal(item) { state.badgeFor(it) }
-            cover = { FolderCover(item, state, spec, iconSize, morph = birth?.let { b -> { b.value } }) }
+            cover = { FolderCover(item, state, spec, iconSize, morph = birth?.let { b -> { b.value } }, contents = !emptyFolder) }
         }
         else -> Unit
     }
     // 小のフォルダは、セルではなくフォルダの絵の所から開き、そこへ戻る（開いた面がそのフォルダ自身に見えるように）
     val density = LocalDensity.current
+    val slide = rememberUpdatedState(onFolderSlide)
+    val settingsLabel = stringResource(R.string.folder_settings)
     val folderFace: (Rect) -> Rect = { cell ->
         with(density) {
             val icon = iconSize.toPx()
@@ -1590,11 +1753,19 @@ private fun HomeItemView(
             }
             .benchmarkTag(if (item is FolderItem) "folder" else "app")
             .trackBounds(bounds)
+            .then(
+                if (item is FolderItem && onFolderSettings != null) Modifier.semantics {
+                    customActions = listOf(CustomAccessibilityAction(settingsLabel) { onFolderSettings(folderFace(bounds.value)); true })
+                } else Modifier,
+            )
             .pointerInput(item.id) {
                 detectTapGestures(
                     onPress = { pressed = true; tryAwaitRelease(); pressed = false },
                     onTap = { bounds.value.let { b -> onTap(if (item is FolderItem) folderFace(b) else b) } },
-                    onLongPress = { p -> pressed = false; bounds.value.let { b -> onLongPress(b, b.topLeft + p) } },
+                    onLongPress = { p ->
+                        pressed = false
+                        bounds.value.let { b -> if (item is FolderItem && slide.value != null) slide.value?.invoke(b, folderFace(b), b.topLeft + p) else onLongPress(b, b.topLeft + p) }
+                    },
                 )
             },
     )
@@ -1614,6 +1785,8 @@ private fun Dock(
     lift: (Long) -> Float = { 0f },
     /** 開いているフォルダ（元の場所には出さない）。 */
     openFolderId: Long? = null,
+    onFolderSlide: (Int, FolderItem, Rect, Rect, Offset) -> Unit = { _, _, _, _, _ -> },
+    onFolderSettings: (FolderItem, Rect) -> Unit = { _, _ -> },
 ) {
     val s = state.settings
     val shape = RoundedCornerShape(s.dockSurface.cornerDp.dp)
@@ -1663,6 +1836,8 @@ private fun Dock(
                                 mergeTarget = drag.mergeTargetId() == item.id,
                                 onTap = { onTap(item, it) },
                                 onLongPress = { b, p -> onLongPress(index, item, b, p) },
+                                onFolderSlide = (item as? FolderItem)?.let { f -> { b, face, p -> onFolderSlide(index, f, b, face, p) } },
+                                onFolderSettings = (item as? FolderItem)?.let { f -> { face -> onFolderSettings(f, face) } },
                                 lift = { lift(item.id) },
                             )
                         }
@@ -2020,3 +2195,6 @@ private val MEASURING = BuildConfig.BUILD_TYPE == "benchmarkRelease" || BuildCon
 
 /** これより明るい背景の上では、ステータスバーの印を濃くする。 */
 private const val LIGHT_BACK = 0.4f
+
+/** フォルダの列のアイコンの大きさ（設定のアイコンの大きさを掛ける）。 */
+private val SLIDE_ICON = 52.dp

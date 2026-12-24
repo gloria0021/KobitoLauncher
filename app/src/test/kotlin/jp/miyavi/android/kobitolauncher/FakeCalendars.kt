@@ -12,6 +12,8 @@ import java.time.ZoneOffset
 /** 端末のカレンダーの代わり。予定は架空。 */
 class FakeCalendars(var allowed: Boolean = true) : CalendarReader {
     var reads = 0
+    /** 端末のカレンダーが応えない。 */
+    var broken = false
     val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val list = mutableListOf(
         CalendarInfo(1, "me@example.com", 0xFF4285F4.toInt(), "me@example.com", "com.google", true, "k-me"),
@@ -40,7 +42,7 @@ class FakeCalendars(var allowed: Boolean = true) : CalendarReader {
 
     override fun granted() = allowed
     override fun calendars() = if (allowed) list.toList() else emptyList()
-    override fun instances(from: Instant, to: Instant, calendarIds: Set<Long>): List<EventInstance> { reads++; return events.filter { it.calendarId in calendarIds && it.begin < to && it.end > from } }
+    override suspend fun instances(from: Instant, to: Instant, calendarIds: Set<Long>): List<EventInstance> { reads++; check(!broken); return events.filter { it.calendarId in calendarIds && it.begin < to && it.end > from } }
     override fun changes() = changed
 
     companion object {

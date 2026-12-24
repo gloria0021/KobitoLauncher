@@ -679,8 +679,16 @@ class DragController(
         }
     }
 
-    /** 指を離した。 */
-    fun end() {
+    /** 端末に指を取り上げられた・ホームが隠れた。どこにも置かず、元の場所へ戻す。 */
+    fun cancel() {
+        if (item == null || settling) return
+        cancelHover()
+        if (!pending) target = DropTarget.Invalid
+        end(quiet = true)
+    }
+
+    /** 指を離した。[quiet] なら、置けなかった触感を鳴らさない。 */
+    fun end(quiet: Boolean = false) {
         pointerUpdates?.cancel()
         pointerUpdates = null
         val current = item ?: return
@@ -728,7 +736,7 @@ class DragController(
             from is DragOrigin.Dock -> dockLanding(from.index)
             else -> null
         }
-        if (accepted) haptics().drop() else haptics().reject()
+        if (accepted) haptics().drop() else if (!quiet) haptics().reject()
         settling = true
         // 小さいものだけ弾ませる（大きいものは弾ませない。AGENTS.md 2.8）
         val small = current.span == Span()
@@ -854,13 +862,6 @@ class DragController(
     }
 
     private fun slotTopLeft(slot: Rect): Offset = Offset(slot.center.x - visualSize.width / 2, slot.center.y - visualSize.height / 2)
-
-    fun cancel() {
-        pointerUpdates?.cancel()
-        pointerUpdates = null
-        cancelHover(); flipJob?.cancel(); folderFlipJob?.cancel()
-        clear()
-    }
 
     private fun clear() {
         item = null

@@ -22,6 +22,10 @@ Choose from two kinds of translucency: Glass and Blur. It applies to widgets too
   <img src="docs/media/folder-open.jpg" width="220" alt="An open folder">
 </p>
 
+### Slide to open from a folder
+
+Long-press a small folder to fan out the apps inside. Keep your finger down, slide sideways to pick one, and lift to open it.
+
 ### Widget stacks
 
 Stack widgets of the same size by dropping one onto another. Swipe up or down to switch between them. Long-press and choose Edit stack to spread them out as cards, where you can reorder them, remove one, or move one back to the home screen.

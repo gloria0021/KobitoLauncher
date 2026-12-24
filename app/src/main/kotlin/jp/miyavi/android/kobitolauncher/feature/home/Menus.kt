@@ -550,15 +550,18 @@ fun FolderMenuCards(
                 modifier = Modifier.padding(start = Spacing.l, top = Spacing.xs, bottom = Spacing.xxs),
             )
             val toggle = withToggleHaptics { on -> onSize(on) }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.s).padding(bottom = Spacing.s),
-                horizontalArrangement = Arrangement.spacedBy(SIZE_BUTTON_GAP),
-            ) {
-                SizeButton(stringResource(R.string.folder_size_small), SMALL_GLYPH, selected = !large, enabled = true, first = true, onClick = { if (large) toggle(false) })
-                // 広げる所が無くても押せる。押すと「スペースがありません」を出す（切り替わらないので、スイッチの触感は鳴らさない。マスター指定 2026-12-22）
-                SizeButton(stringResource(R.string.folder_size_large), LARGE_GLYPH, selected = large, enabled = true, first = false, onClick = { if (!large) { if (canGrow) toggle(true) else onSize(true) } })
-            }
+            // 広げる所が無くても押せる。押すと「スペースがありません」を出す（切り替わらないので、スイッチの触感は鳴らさない。マスター指定 2026-12-22）
+            FolderSizeButtons(large, Modifier.padding(horizontal = Spacing.s).padding(bottom = Spacing.s)) { to -> if (!to || canGrow) toggle(to) else onSize(true) }
         }
+    }
+}
+
+/** フォルダの大きさ（小・大）のつながったボタン。[onPick] は、今と違う方を押したとき。 */
+@Composable
+fun FolderSizeButtons(large: Boolean, modifier: Modifier = Modifier, onPick: (Boolean) -> Unit) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SIZE_BUTTON_GAP)) {
+        SizeButton(stringResource(R.string.folder_size_small), SMALL_GLYPH, selected = !large, enabled = true, first = true, onClick = { if (large) onPick(false) })
+        SizeButton(stringResource(R.string.folder_size_large), LARGE_GLYPH, selected = large, enabled = true, first = false, onClick = { if (!large) onPick(true) })
     }
 }
 

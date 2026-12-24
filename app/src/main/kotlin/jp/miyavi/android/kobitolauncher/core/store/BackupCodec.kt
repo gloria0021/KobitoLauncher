@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher.core.store
 
+import jp.miyavi.android.kobitolauncher.core.calendar.CalendarKeys
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
 import jp.miyavi.android.kobitolauncher.core.model.FolderItem
@@ -83,7 +84,12 @@ object BackupCodec {
             pages = layout.pages.map { p -> p.copy(items = p.items.map { if (it is WidgetItem) it.copy(appWidgetId = WidgetItem.UNBOUND, stack = it.stack.map { s -> s.copy(appWidgetId = WidgetItem.UNBOUND) }) else it }) },
         )
         // 写真から選んだアイコンの絵は手元のファイルなので書かない（アイコンパックの差し替えは書く）
-        val portable = settings.copy(iconOverrides = settings.iconOverrides.filterValues { it.image == null })
+        // この端末の中でだけ通じるカレンダーの値も書かない（ほかの端末では、別のカレンダーのことになる）。選び方はそのままなので、勝手に別のものは出ない
+        val portable = settings.copy(
+            iconOverrides = settings.iconOverrides.filterValues { it.image == null },
+            calendarViews = settings.calendarViews.map { v -> v.copy(calendars = v.calendars.filterNotTo(LinkedHashSet(), CalendarKeys::onlyHere)) },
+            calendarColors = settings.calendarColors.filterKeys { !CalendarKeys.onlyHere(it) },
+        )
         return LauncherJson.encodeToString(Backup(exportedAt = now, layout = stripped, hidden = hidden.toList(), settings = portable))
     }
 

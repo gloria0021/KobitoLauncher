@@ -87,6 +87,17 @@ class BackupCodecTest {
         assertEquals(mapOf("a/a.Main" to pack), result.settings.iconOverrides)
     }
 
+    /** この端末の中でだけ通じるカレンダーの値は書かない。選び方は「選んだもの」のままで、全部にも、表示中のものにも戻らない。 */
+    @Test fun leavesOutCalendarKeysOfThisDevice() {
+        val view = jp.miyavi.android.kobitolauncher.core.model.CalendarView("v", pick = jp.miyavi.android.kobitolauncher.core.model.CalendarPick.Chosen, calendars = setOf("here:1"))
+        val settings = LauncherSettings(calendarViews = listOf(view, view.copy(id = "w", calendars = setOf("here:1", "ab"))), calendarColors = mapOf("here:1" to 1, "ab" to 2))
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), settings, 1)
+        assertTrue("here:" !in text)
+        val result = (BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok).settings
+        assertEquals(listOf(emptySet(), setOf("ab")), result.calendarViews.map { it.calendars })
+        assertTrue(result.calendarViews.all { it.pick == jp.miyavi.android.kobitolauncher.core.model.CalendarPick.Chosen }); assertEquals(mapOf("ab" to 2), result.calendarColors)
+    }
+
     @Test fun keepsAppLabels() {
         val settings = LauncherSettings(appLabels = mapOf("a/a.Main" to "ブラウザ"))
         val text = BackupCodec.encode(HomeLayout(), emptySet(), settings, 1)

@@ -79,6 +79,15 @@ const val FLING_VELOCITY_DP = 600f
 /** 重ねてからフォルダの台になるまでの時間。触感の場面（AGENTS.md 2.11）。 */
 const val FOLDER_HOVER_MS = 350L
 
+/**
+ * フォルダの列（SlideRow.kt。specs/004-smart-folder）: なぞらずに離したときに開いたままにしておく時間と、後ろのホームが奥へ引いて薄くなる量。
+ * 戻ってきたフォルダは [FOLDER_SLIDE_LAND] の勢いで弾む。
+ */
+const val FOLDER_SLIDE_STAY_MS = 2600L
+const val FOLDER_SLIDE_HOME_FADE = 0.6f
+const val FOLDER_SLIDE_HOME_SCALE = 0.95f
+const val FOLDER_SLIDE_LAND = 3f
+
 /** ドラッグ中に端で止めてから隣のページへ送るまでの時間。 */
 const val PAGE_FLIP_DELAY_MS = 600L
 

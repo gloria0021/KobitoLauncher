@@ -268,8 +268,8 @@ data class LauncherSettings(
     /** アイコンの見た目。null は古い保存（[themedIcons] から決める）。 */
     val iconStyle: IconStyle? = null,
     /**
-     * アイコンの適用範囲が「ホームのみ」か。アプリ一覧は、形も見た目も通常のままにする（既定は「全て」。マスター指定 2026-12-24。
-     * 前は見た目だけの「アプリ一覧のアイコン」だったので、保存の名前はそのまま）。
+     * アイコンの適用範囲が「ホームのみ」か。アプリ一覧は、見た目（ミニマルなど）だけ通常にする。形はいつもホームと同じ
+     * （既定は「全て」。マスター指定 2026-12-24。一度、形も含めたが、見た目だけに戻した）。
      */
     val drawerPlainIcons: Boolean = false,
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
@@ -396,8 +396,7 @@ data class LauncherSettings(
     /** 今のアイコンの見た目（古い保存は「ミニマルアイコン」のスイッチから）。 */
     val effectiveIconStyle: IconStyle get() = iconStyle ?: if (themedIcons) IconStyle.Minimal else IconStyle.Normal
 
-    /** アプリ一覧のアイコンの形と見た目。 */
-    val drawerIconShape: IconShape get() = if (drawerPlainIcons) IconShape.Normal else iconShape
+    /** アプリ一覧のアイコンの見た目（形は、いつもホームと同じ [iconShape]）。 */
     val drawerIconStyle: IconStyle get() = if (drawerPlainIcons) IconStyle.Normal else effectiveIconStyle
 
     fun sanitized(): LauncherSettings = copy(
