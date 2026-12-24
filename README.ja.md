@@ -31,6 +31,16 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
   <img src="docs/media/widget-stack-edit.jpg" width="220" alt="スタックの編集。ウィジェットを消すボタンとホームへ戻すボタン">
 </p>
 
+### フィード
+RSSフィードを表示できます。記事保存もOK
+
+
+https://github.com/user-attachments/assets/31f2e182-20fc-4fe2-875c-0f94394eef45
+
+
+
+
+
 ### アプリのカスタム設定
 
 ラベル名、アイコン画像、スワイプによるアプリ呼び出し、アプリ非表示を個別に編集できます。
