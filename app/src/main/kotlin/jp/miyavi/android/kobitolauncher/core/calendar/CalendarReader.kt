@@ -37,15 +37,20 @@ interface CalendarReader {
 /**
  * カレンダーの見分けの値。メールアドレスを設定やバックアップに残さないよう、混ぜて短くした値だけを使う。
  * Google は持ち主の値がカレンダーごとに違うので、それだけで決まる。ほかは、1 つの持ち主が何個も持てるので、同期の ID も混ぜる。どちらも名前には
- * よらず、端末を替えても同じ。同期の ID も無いものは端末の中の番号で見分ける（端末を替えたら選び直しになるが、別のカレンダーと取り違えない）。
+ * よらず、端末を替えても同じ。同期の ID も無いものは、端末の中の番号と名前で見分ける。番号はほかの端末では別のカレンダーのことなので、[onlyHere] の印を付け、
+ * バックアップには書かない（端末を替えたら選び直しになるが、別のカレンダーと取り違えない）。
  */
 object CalendarKeys {
     private const val GOOGLE = "com.google"
+    private const val HERE = "here:"
 
-    fun of(accountType: String, accountName: String, owner: String, syncId: String, id: Long): String = when {
+    /** この端末の中でだけ通じる値か。 */
+    fun onlyHere(key: String): Boolean = key.startsWith(HERE)
+
+    fun of(accountType: String, accountName: String, owner: String, syncId: String, id: Long, inner: String): String = when {
         accountType == GOOGLE && owner.isNotBlank() -> hash(accountType, accountName, owner)
         syncId.isNotBlank() -> hash(accountType, accountName, owner, "sync", syncId)
-        else -> hash(accountType, accountName, owner, "id", id.toString())
+        else -> HERE + hash(accountType, accountName, owner, "id", id.toString(), inner)
     }
 
     private fun hash(vararg parts: String): String {
@@ -65,7 +70,7 @@ class DeviceCalendars(context: Context) : CalendarReader {
         if (!granted()) return emptyList()
         val projection = arrayOf(
             Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.CALENDAR_COLOR,
-            Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.IS_PRIMARY, Calendars.OWNER_ACCOUNT, Calendars.VISIBLE, Calendars._SYNC_ID,
+            Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.IS_PRIMARY, Calendars.OWNER_ACCOUNT, Calendars.VISIBLE, Calendars._SYNC_ID, Calendars.NAME,
         )
         val out = mutableListOf<CalendarInfo>()
         resolver.query(Calendars.CONTENT_URI, projection, "${Calendars.SYNC_EVENTS} = 1", null, null)?.use { c ->
@@ -75,7 +80,7 @@ class DeviceCalendars(context: Context) : CalendarReader {
                 val type = c.getString(4).orEmpty()
                 out += CalendarInfo(
                     id = c.getLong(0), name = name, color = c.getInt(2), accountName = account, accountType = type,
-                    isPrimary = !c.isNull(5) && c.getInt(5) == 1, key = CalendarKeys.of(type, account, c.getString(6).orEmpty(), c.getString(8).orEmpty(), c.getLong(0)),
+                    isPrimary = !c.isNull(5) && c.getInt(5) == 1, key = CalendarKeys.of(type, account, c.getString(6).orEmpty(), c.getString(8).orEmpty(), c.getLong(0), c.getString(9).orEmpty()),
                     visible = c.isNull(7) || c.getInt(7) == 1,
                 )
             }

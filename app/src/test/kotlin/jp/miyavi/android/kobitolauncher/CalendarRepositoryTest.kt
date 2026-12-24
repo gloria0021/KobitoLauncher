@@ -59,9 +59,9 @@ class CalendarRepositoryTest {
     }
 
     @Test fun `見分けの値にはアドレスが残らず、端末の番号にもよらない`() {
-        val a = CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "s1", 1)
-        assertEquals("持ち主だけで決まる", a, CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "s2", 9))
-        assertNotEquals(a, CalendarKeys.of("com.google", "me@example.com", "other@group.calendar.google.com", "s1", 1))
+        val a = CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "s1", 1, "n")
+        assertEquals("持ち主だけで決まる", a, CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "s2", 9, "n"))
+        assertNotEquals(a, CalendarKeys.of("com.google", "me@example.com", "other@group.calendar.google.com", "s1", 1, "n"))
         assertFalse(a.contains("example"))
     }
 
@@ -96,9 +96,10 @@ class CalendarRepositoryTest {
 
     /** 同じ持ち主のカレンダーは、いくつあっても・後から増えても減っても、別のものとして見分ける。 */
     @Test fun calendarsOfTheSameOwnerNeverShareAKey() {
-        fun key(sync: String, id: Long) = CalendarKeys.of("bitfire.at.davdroid", "me", "me", sync, id)
+        fun key(sync: String, id: Long) = CalendarKeys.of("bitfire.at.davdroid", "me", "me", sync, id, "n")
         assertNotEquals(key("work", 1), key("home", 2))
         assertEquals("端末を替えても同じ", key("work", 1), key("work", 9))
         assertNotEquals("同期の ID が無ければ、端末の中の番号", key("", 1), key("", 2))
+        assertTrue(CalendarKeys.onlyHere(key("", 1))); assertFalse(CalendarKeys.onlyHere(key("work", 1)))
     }
 }
