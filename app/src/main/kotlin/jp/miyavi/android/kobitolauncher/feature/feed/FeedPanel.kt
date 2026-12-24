@@ -419,6 +419,7 @@ fun FeedPanel(
     }
 
     val plain = LocalGlass.current.plain
+    val ground = feedGround()
     val paneTitle = stringResource(R.string.feed_panel_cd)
     val closeLabel = stringResource(R.string.feed_close_cd)
     val refreshLabel = stringResource(R.string.feed_refresh_cd)
@@ -440,7 +441,7 @@ fun FeedPanel(
             // 形が開く・弾む縁では、面をその形に切り抜く（FeedStage.kt）
             .then(feed.stage.mask(LocalCardBackdrop.current, plain, colors.surfaceContainer, colors.scrim, colors.primary, side))
             // 段ごとの入れ替わりでは、面が動かないので引き出した割合で濃くする
-            .then(if (plain) Modifier.drawBehind { drawRect(colors.surface, alpha = if (feed.stage.masked) 1f else feed.progress.coerceIn(0f, 1f)) } else Modifier)
+            .then(if (plain) Modifier.drawBehind { drawRect(ground, alpha = if (feed.stage.masked) 1f else feed.progress.coerceIn(0f, 1f)) } else Modifier)
             .semantics {
                 this.paneTitle = paneTitle
                 customActions = listOf(CustomAccessibilityAction(closeLabel) { feed.close(!removed) }, CustomAccessibilityAction(refreshLabel) { scope.launch { updateNow.value() }; true })
@@ -772,7 +773,7 @@ private val SAVED_ON_CORNER = 14.dp
 
 /** 保存と設定のボタンのガラス。壁紙だけを映す。 */
 @Composable
-private fun onBackdrop() = menuSpec().copy(source = GlassSource.WallpaperOnly).readable(0f, HEADER_BAND)
+private fun onBackdrop() = menuSpec().copy(source = GlassSource.WallpaperOnly).readable(0f, HEADER_BAND).let { if (LocalGlass.current.plain) it.copy(tint = feedButtonFace()) else it }
 
 /** 見出しとボタンが通る高さ（画面の割合）。 */
 private const val HEADER_BAND = 0.25f
@@ -787,18 +788,19 @@ private fun rememberCardTone(entries: List<Entry>, list: LazyListState, bar: and
     val height = window.height.toFloat()
     val photo = with(LocalDensity.current) { (window.width - Dimens.feedSide.toPx() * 2) / FEED_HERO_RATIO }
     val behind = LocalWallpaperTone.current
+    val ground = feedGround()
     val faces = FeedOrder.Kind.entries.associateWith { feedGlass(it) ?: feedColors(it).first }
     val cards = remember(entries) { entries.filterIsInstance<Entry.Card>().associateBy { it.key } }
-    return remember(cards, colors, barPx, height, behind, faces) {
+    return remember(cards, colors, barPx, height, behind, faces, ground) {
         WallpaperTone { top, bottom ->
             val y = (top + bottom) / 2f * height - barPx
             // 重なっているときは、後のカードが上
             val item = list.layoutInfo.visibleItemsInfo.lastOrNull { cards[it.key] != null && y >= it.offset && y < it.offset + it.size }
             val card = item?.let { cards[it.key] }
             when {
-                card == null -> behind?.at(top, bottom) ?: colors.surface
+                card == null -> behind?.at(top, bottom) ?: ground
                 card.kind == FeedOrder.Kind.Hero && (card.picture != null || card.waiting) && y - item.offset < photo -> card.picture?.let(pictures::peek)?.let { Color(it.mean) } ?: colors.surfaceContainerHigh
-                else -> faces.getValue(card.kind).compositeOver(behind?.at(top, bottom) ?: colors.surface)
+                else -> faces.getValue(card.kind).compositeOver(behind?.at(top, bottom) ?: ground)
             }
         }
     }

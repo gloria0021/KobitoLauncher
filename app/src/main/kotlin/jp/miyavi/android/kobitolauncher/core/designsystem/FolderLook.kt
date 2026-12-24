@@ -2,6 +2,7 @@ package jp.miyavi.android.kobitolauncher.core.designsystem
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -10,10 +11,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.materialkolor.hct.Hct
 
 /**
  * フォルダの見た目（マスター選択 2026-12-18。モック kobitolauncher-folder-sizes）。紙のフォルダの形で、
@@ -29,8 +32,8 @@ data class FolderColors(
 )
 
 /**
- * 透過効果がオフなら Pixel Launcher のフォルダと同じ役の色（マスター指定 2026-12-24）: ライトはテーマの補助色の一段暗い色（tone 80。
- * 実機の画像の #E7BDB1 と明るさが同じ）、ダークは暗い面の色。オンのときは、ほかの面と同じガラスのまま変えない。
+ * 透過効果がオフなら、テーマの色の明度を下げたベタ塗り（マスター指定 2026-12-24）: ライトは補助色を明度 [FOLDER_TONE_LIGHT] まで下げた色
+ * （Pixel Launcher と同じ 80 では明るかった。マスター指摘 2026-12-24）、ダークは暗い面の色。オンのときは、ほかの面と同じガラスのまま変えない。
  */
 @Composable
 fun folderColors(): FolderColors {
@@ -38,11 +41,17 @@ fun folderColors(): FolderColors {
     val dark = c.surface.luminance() < 0.5f
     return when {
         LocalGlass.current.plain && dark -> FolderColors(back = c.surfaceContainerHighest, flap = c.surfaceContainer, onBack = c.onSurface)
-        LocalGlass.current.plain -> FolderColors(back = lerp(c.secondaryFixedDim, c.onSecondaryFixedVariant, FOLDER_BACK_SHADE), flap = c.secondaryFixedDim, onBack = c.onSecondaryFixed)
+        LocalGlass.current.plain -> {
+            val flap = remember(c.secondaryFixedDim) { c.secondaryFixedDim.atTone(FOLDER_TONE_LIGHT) }
+            FolderColors(back = lerp(flap, c.onSecondaryFixedVariant, FOLDER_BACK_SHADE), flap = flap, onBack = c.onSecondaryFixed)
+        }
         dark -> FolderColors(back = c.primary.copy(alpha = FOLDER_BACK_ALPHA_DARK), flap = Color.Unspecified, onBack = c.onSurface)
         else -> FolderColors(back = c.primaryContainer.copy(alpha = FOLDER_BACK_ALPHA_LIGHT), flap = Color.Unspecified, onBack = c.onPrimaryContainer)
     }
 }
+
+/** 色味はそのままで、明度（HCT の tone。0〜100）だけを変えた色。 */
+internal fun Color.atTone(tone: Double): Color = Hct.fromInt(toArgb()).let { Color(Hct.from(it.hue, it.chroma, tone).toInt()) }
 
 /** 前の板の面。 */
 @Composable
@@ -88,6 +97,8 @@ class FolderBackShape(
     }
 }
 
+/** 透過効果がオフでライトのときの、前の板の明度。 */
+internal const val FOLDER_TONE_LIGHT = 72.0
 /** 後ろの板を、前の板よりどれだけ濃くするか。 */
 private const val FOLDER_BACK_SHADE = 0.28f
 /** 透過効果がオンのときの、後ろの板の不透明度（テーマの役割の色に掛ける）。 */

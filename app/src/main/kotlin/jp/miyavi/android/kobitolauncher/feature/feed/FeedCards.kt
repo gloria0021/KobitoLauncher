@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.util.lerp
+import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -98,9 +99,21 @@ internal fun feedColors(kind: FeedOrder.Kind): Pair<Color, Color> = MaterialThem
     when (kind) {
         FeedOrder.Kind.Word -> it.primaryContainer to it.onPrimaryContainer
         FeedOrder.Kind.WordAlt -> it.tertiaryContainer to it.onTertiaryContainer
-        else -> it.surfaceContainerHigh to it.onSurface
+        else -> (if (tinted()) it.surfaceContainerHighest else it.surfaceContainerHigh) to it.onSurface
     }
 }
+
+/** 透過効果がオフのライトでは、面の色を一段ずつ濃くする（元の段では背景がほぼ白に見えた。マスター指摘 2026-12-24）。 */
+@Composable
+private fun tinted() = LocalGlass.current.plain && MaterialTheme.colorScheme.surface.luminance() >= 0.5f
+
+/** 透過効果がオフのときの、フィードの背景。 */
+@Composable
+internal fun feedGround(): Color = MaterialTheme.colorScheme.let { if (tinted()) it.surfaceContainerLow else it.surface }
+
+/** 透過効果がオフのときの、背景に直接載るボタン（保存・設定）の面。背景より濃くする。 */
+@Composable
+internal fun feedButtonFace(): Color = MaterialTheme.colorScheme.let { if (tinted()) it.surfaceContainerHigh else it.surfaceContainer }
 
 /** カードの面。ぼかした壁紙を映す透過効果（マスター指定 2026-12-23）。使えないときはベタ塗り。 */
 @Composable
@@ -152,7 +165,8 @@ internal fun FeedImage(key: String?, modifier: Modifier) {
     LaunchedEffect(key == null) { if (key == null) arrive.snapTo(0f) }
     LaunchedEffect(image != null) { if (image != null && arrive.value < 1f) { if (removed) arrive.snapTo(1f) else arrive.animateTo(1f, spring) } }
     val waiting by remember { derivedStateOf { arrive.value < 1f } }
-    val base = MaterialTheme.colorScheme.surfaceContainerHighest
+    // カードの面と同じ色だと、画像を待つ場所の形が見えない
+    val base = MaterialTheme.colorScheme.let { if (tinted()) it.surfaceDim else it.surfaceContainerHighest }
     val glint = feedGlint(dark = base.luminance() < 0.5f, GLINT_ON_DARK, GLINT_ON_LIGHT)
     val light = LocalFeedLight.current
     // 画面での左端と、画面の幅

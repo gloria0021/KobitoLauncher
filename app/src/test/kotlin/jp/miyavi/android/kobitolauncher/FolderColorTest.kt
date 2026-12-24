@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
+import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_TONE_LIGHT
+import jp.miyavi.android.kobitolauncher.core.designsystem.atTone
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
 import jp.miyavi.android.kobitolauncher.core.model.Cell
@@ -25,7 +27,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** ホームのフォルダの色（Pixel Launcher と同じ役の色）。 */
+/** ホームのフォルダの色（透過効果がオフなら、テーマの色の明度を下げたベタ塗り）。 */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FolderColorTest {
@@ -61,8 +63,8 @@ class FolderColorTest {
 
     @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.folder.light"]) fun lightIsTheDimSecondary() {
         val b = show("light", glass = false)
-        val want = dynamicLightColorScheme(app).secondaryFixedDim
-        assertEquals("小と大の板が、補助色の一段暗い色でベタ塗り", true, count(b, want.toArgb()) > 20_000)
+        val want = dynamicLightColorScheme(app).secondaryFixedDim.atTone(FOLDER_TONE_LIGHT)
+        assertEquals("小と大の板が、補助色の明度を下げた色でベタ塗り", true, count(b, want.toArgb()) > 20_000)
     }
 
     @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.folder.lightglass"]) fun lightGlass() { show("light_glass", glass = true) }
