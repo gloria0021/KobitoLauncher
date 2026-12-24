@@ -59,9 +59,9 @@ class CalendarRepositoryTest {
     }
 
     @Test fun `見分けの値にはアドレスが残らず、端末の番号にもよらない`() {
-        val a = CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "チーム")
-        assertEquals("名前を変えても同じ", a, CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "新しい名前"))
-        assertNotEquals(a, CalendarKeys.of("com.google", "me@example.com", "other@group.calendar.google.com", "チーム"))
+        val a = CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "s1", 1)
+        assertEquals("持ち主だけで決まる", a, CalendarKeys.of("com.google", "me@example.com", "team@group.calendar.google.com", "s2", 9))
+        assertNotEquals(a, CalendarKeys.of("com.google", "me@example.com", "other@group.calendar.google.com", "s1", 1))
         assertFalse(a.contains("example"))
     }
 
@@ -94,15 +94,11 @@ class CalendarRepositoryTest {
         assertEquals(setOf(1L, 2L), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.All), all))
     }
 
-    /** 同じ持ち主のカレンダーが並んでも見分ける。どれのことか決まらない古い値では、どれも出さない。1 つになっても選択は残る。 */
-    @Test fun calendarsOfTheSameOwnerAreDistinct() {
-        val both = CalendarKeys.distinct(listOf(info(1, "same") to "work", info(2, "same") to "home", info(3, "other") to "x"))
-        assertEquals(3, both.map { it.key }.toSet().size); assertEquals("ふつうの値は変えない", "other", both[2].key)
-        assertEquals(setOf(1L), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.Chosen, calendars = setOf(both[0].key)), both))
-        assertEquals(emptySet<Long>(), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.Chosen, calendars = setOf("same")), both))
-        val alone = CalendarKeys.distinct(listOf(info(1, "same") to "work"))
-        assertEquals("same", alone[0].key)
-        assertEquals(setOf(1L), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.Chosen, calendars = setOf(both[0].key)), alone))
-        assertEquals(7, alone[0].colorIn(mapOf(both[0].key to 7)))
+    /** 同じ持ち主のカレンダーは、いくつあっても・後から増えても減っても、別のものとして見分ける。 */
+    @Test fun calendarsOfTheSameOwnerNeverShareAKey() {
+        fun key(sync: String, id: Long) = CalendarKeys.of("bitfire.at.davdroid", "me", "me", sync, id)
+        assertNotEquals(key("work", 1), key("home", 2))
+        assertEquals("端末を替えても同じ", key("work", 1), key("work", 9))
+        assertNotEquals("同期の ID が無ければ、端末の中の番号", key("", 1), key("", 2))
     }
 }

@@ -175,6 +175,21 @@ class SlideRowTest {
         assertTrue(r.showsCover); assertTrue("${r.visible()}", r.visible().count() <= 28 && 39 in r.visible())
     }
 
+    /** たくさん入っていて下の段から戻る途中、組んでいない段のアプリは、面の中を触っても選ばれない。 */
+    @Test fun unseenAppsCannotBeCaught() {
+        val r = row(40, 400f).apply { spread(Offset(400f, 900f)); settle() }
+        r.drag(400f, 20f); r.settle(); r.fold()
+        while (r.progress > 0.4f) {
+            r.step(1 / 120f)
+            for (c in r.cells.indices) {
+                val s = row(40, 400f).apply { spread(Offset(400f, 900f)); settle(); drag(400f, 20f); settle(); fold(); while (progress > r.progress) step(1 / 120f) }
+                val at = Offset(r.cells[c].x, r.cells[c].y); val range = s.visible(); val cover = s.showsCover
+                if (s.touch(at)) assertTrue("$c → ${s.selected}", s.draws(s.selected, range, cover))
+            }
+            repeat(5) { r.step(1 / 120f) }
+        }
+    }
+
     /** 中のアプリが減っても、残りは今の場所から詰まり、選んでいたものが消えたら選択も消える。 */
     @Test fun keepsGoingWhenAnAppDisappears() {
         val r = row(4).apply { spread(Offset(100f, 900f)); settle(); move(Offset(560f, 900f), 900f); settle() }

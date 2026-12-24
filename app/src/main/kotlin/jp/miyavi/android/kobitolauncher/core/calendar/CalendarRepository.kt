@@ -31,7 +31,7 @@ class CalendarRepository(private val reader: CalendarReader) {
         runCatching {
             val all = reader.calendars()
             val picked = views.associate { it.id to pick(it, all) }
-            val tint = all.mapNotNull { c -> c.colorIn(colors)?.let { c.id to it } }.toMap()
+            val tint = all.mapNotNull { c -> colors[c.key]?.let { c.id to it } }.toMap()
             val (from, _) = AgendaBuilder.queryWindow(date, zone)
             val (_, to) = AgendaBuilder.queryWindow(date.plusDays(1), zone)
             val events = reader.instances(from, to, picked.values.flatten().toSet()).map { e -> if (e.ownColor) e else tint[e.calendarId]?.let { e.copy(color = it) } ?: e }
@@ -52,7 +52,7 @@ class CalendarRepository(private val reader: CalendarReader) {
             CalendarPick.All -> all
             CalendarPick.Visible -> all.filter { it.visible }
             CalendarPick.Primary -> all.filter { it.isPrimary }.ifEmpty { all.filter { it.visible } }
-            CalendarPick.Chosen -> all.filter { it.isIn(view.calendars) }
+            CalendarPick.Chosen -> all.filter { it.key in view.calendars }
         }.mapTo(LinkedHashSet()) { it.id }
     }
 }

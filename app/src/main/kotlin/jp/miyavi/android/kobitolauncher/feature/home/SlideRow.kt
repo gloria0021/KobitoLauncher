@@ -211,7 +211,8 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     /** 開いたまま・戻りかけの面を触り直した。今見えている指の下のアプリを選び、そこから続ける。アプリの無い所なら、何も変えずに false。 */
     fun touch(at: Offset): Boolean {
         if (!covers(at)) return false
-        val i = cells.indices.filter { holds(cells[it], at) }.minByOrNull { hypot(cells[it].x - at.x, cells[it].y - at.y) } ?: return false
+        val range = visible(); val cover = showsCover
+        val i = cells.indices.filter { draws(it, range, cover) && (it < FolderSlots.SHOWN || cells[it].fly.x > SEEN) && holds(cells[it], at) }.minByOrNull { hypot(cells[it].x - at.x, cells[it].y - at.y) } ?: return false
         finger = flip(at.x); anchor = finger; origin = i; fromFirst = false; outside = false; away = 0f
         open.to = 1f; near.to = 1f; carry.to = 0f
         cells.forEach { it.delay = 0f; it.fly.to = 1f }
@@ -219,9 +220,12 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         return true
     }
 
+    /** [i] 番を描くか。[range] は [visible]、[cover] は [showsCover]（組む所では、変わったときだけ組み直すために外で読む）。 */
+    fun draws(i: Int, range: IntRange, cover: Boolean): Boolean = i in range || cover && i < FolderSlots.SHOWN
+
     /** [at] が、今描いている [c] のアイコンと名前の範囲か。 */
     private fun holds(c: Cell, at: Offset): Boolean =
-        abs(at.x - c.x) <= cellWidth / 2f && at.y >= c.y - c.size / 2f - PAD_TOP * dp && at.y <= c.nameY + m.label / 2f + PAD_BOTTOM * dp
+        c.size > 0f && abs(at.x - c.x) <= cellWidth / 2f && at.y >= c.y - c.size / 2f - PAD_TOP * dp && at.y <= c.nameY + m.label / 2f + PAD_BOTTOM * dp
 
     /** 指が動いた。[away] と [out] で、外れたかが分かる。[press] は指を置いた高さ。横へは、どれだけ動かしても外れない。 */
     fun move(at: Offset, press: Float) {
@@ -519,6 +523,8 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         private const val LANDED = 0.015f
         /** 戻りかけの面を、つかみ直せる開き具合の下限。 */
         private const val CATCH = 0.35f
+        /** 5 つ目からは飛ぶ途中で薄れて消える。これより手前なら、見えていないものとして押せない。 */
+        private const val SEEN = 0.2f
         /** 輪郭の細かさ（角の点の数、縁の刻み dp）と、縁を探す回数の上限。 */
         private const val ARC = 28
         private const val SEEK = 24

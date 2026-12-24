@@ -297,7 +297,7 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
             val leaves = remember(folder.contents) { folder.contents.associateBy { it.id } }
             val cellWidth = with(density) { (row.cellWidth).toDp() }
             for (i in row.cells.indices) {
-                if (i !in range && !(cover && i < jp.miyavi.android.kobitolauncher.core.designsystem.FolderSlots.SHOWN)) continue
+                if (!row.draws(i, range, cover)) continue
                 val cell = row.cells[i]
                 val leaf = leaves[cell.id] ?: continue
                 key(cell.id) { SlideCell(slide, row, cell, leaf, state, spec, style, strong, cellWidth, i >= jp.miyavi.android.kobitolauncher.core.designsystem.FolderSlots.SHOWN) }

@@ -125,7 +125,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -184,6 +183,10 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     // 読めなかった日（権限が消えた・端末のカレンダーが応えない）。前の日の予定を、その日のものとして残さない
     var failed by remember { mutableStateOf(false) }
     val asked = remember { LongArray(1) }
+    /** 最後に読み終えた（読めなかった分も）日。 */
+    val answered = remember { arrayOfNulls<Pair<LocalDate, ZoneId>>(1) }
+    /** 読めなかった後の、1 回だけの読み直し（見えるまで待たない）。 */
+    val again = remember { booleanArrayOf(false) }
     // 端末の知らせは、ホームが前にある間だけ受ける。離れていた間の分は、戻ったときに変わったものとして扱う
     LaunchedEffect(repo) {
         var first = true
@@ -196,9 +199,11 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     LaunchedEffect(date, zone, views, settings.calendarColors, changed) {
         val key = listOf(date, zone, views.map { Triple(it.id, it.pick, it.calendars) }, settings.calendarColors, changed)
         when {
-            loaded == null -> Unit
+            // 先に 1 回読んでおく分と、読めなかった後の読み直し
+            answered[0] == null -> Unit
+            again[0] -> again[0] = false
             // 同じ日の読み直しは、見えるときまで待つ（閉じている間の同期のたびには読まない）。見えていれば、同期の知らせが落ち着いてから
-            loaded?.date == date -> if (pane.shown <= 0f) snapshotFlow { pane.shown > 0f }.first { it } else delay(SETTLE_MS)
+            answered[0] == date to zone -> if (pane.shown <= 0f) snapshotFlow { pane.shown > 0f }.first { it } else delay(SETTLE_MS)
             // 日を続けて送っている間は、通り過ぎる日を読まない
             android.os.SystemClock.uptimeMillis() - asked[0] < TURN_GAP_MS -> delay(SETTLE_MS)
         }
@@ -206,8 +211,13 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
             if (stamp == key) return@repeatOnLifecycle
             asked[0] = android.os.SystemClock.uptimeMillis()
             val days = repo.load(views, date, zone, settings.calendarColors)
+            answered[0] = date to zone
             failed = days == null
-            if (days == null) { if (loaded?.date != date) loaded = null; return@repeatOnLifecycle }
+            if (days == null) {
+                // 別の日の予定は残さない。戻ってきたときに読み直せるよう、読んだ印も消す
+                if (loaded?.date != date || loaded?.zone != zone) { loaded = null; stamp = null }
+                return@repeatOnLifecycle
+            }
             val turned = loaded != null && loaded?.date != date
             if (turned && !removed && pane.open.value > 0f) dayReveal.snapTo(0f)
             loaded = Loaded(date, zone, days)
@@ -217,8 +227,13 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
         }
     }
 
-    // 閉じたら、次は今日から。読めなかったときは、閉じている間に 1 回読み直しておく
-    LaunchedEffect(pane) { snapshotFlow { pane.open.value <= 0f }.distinctUntilChanged().filter { it }.collect { offset = 0; if (failed) changed++ } }
+    // 閉じたら、次は今日から。読めなかったときは、閉じたとき・開いたときに 1 回ずつ読み直す
+    LaunchedEffect(pane) {
+        snapshotFlow { pane.open.value <= 0f }.distinctUntilChanged().collect { closed ->
+            if (closed) offset = 0
+            if (failed) { again[0] = true; changed++ }
+        }
+    }
 
     // 今の位置（分）。変わったときは、ばねで動く
     val minute = minuteOf(at, today, zone)

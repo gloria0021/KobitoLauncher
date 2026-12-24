@@ -34,23 +34,18 @@ interface CalendarReader {
     fun changes(): Flow<Unit>
 }
 
-/** 端末を替えても同じになる、カレンダーの見分けの値。メールアドレスを設定やバックアップに残さないよう、混ぜて短くした値だけを使う。 */
+/**
+ * カレンダーの見分けの値。メールアドレスを設定やバックアップに残さないよう、混ぜて短くした値だけを使う。
+ * Google は持ち主の値がカレンダーごとに違うので、それだけで決まる。ほかは、1 つの持ち主が何個も持てるので、同期の ID も混ぜる。どちらも名前には
+ * よらず、端末を替えても同じ。同期の ID も無いものは端末の中の番号で見分ける（端末を替えたら選び直しになるが、別のカレンダーと取り違えない）。
+ */
 object CalendarKeys {
-    fun of(accountType: String, accountName: String, owner: String, name: String): String {
-        // 持ち主の値が無いカレンダー（端末の中だけのもの）は、名前で見分ける
-        return hash(accountType, accountName, owner.ifBlank { name })
-    }
+    private const val GOOGLE = "com.google"
 
-    /**
-     * 同じアカウント・同じ持ち主のカレンダーが 2 つ以上あるときは、[of] では見分けられない。そのときだけ、端末の中の名前（[inner]）も混ぜた値を使う。
-     * いつも混ぜると、名前を変えただけで選択が外れる。1 つになったら [of] に戻し、混ぜた値で残っている設定も読む。どれのことか決まらない古い値は使わない。
-     */
-    fun distinct(list: List<Pair<CalendarInfo, String>>): List<CalendarInfo> {
-        val counts = list.groupingBy { it.first.key }.eachCount()
-        return list.map { (c, inner) ->
-            val fine = hash(c.key, inner)
-            if (counts.getValue(c.key) > 1) c.copy(key = fine) else c.copy(alias = fine)
-        }
+    fun of(accountType: String, accountName: String, owner: String, syncId: String, id: Long): String = when {
+        accountType == GOOGLE && owner.isNotBlank() -> hash(accountType, accountName, owner)
+        syncId.isNotBlank() -> hash(accountType, accountName, owner, "sync", syncId)
+        else -> hash(accountType, accountName, owner, "id", id.toString())
     }
 
     private fun hash(vararg parts: String): String {
@@ -70,9 +65,9 @@ class DeviceCalendars(context: Context) : CalendarReader {
         if (!granted()) return emptyList()
         val projection = arrayOf(
             Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.CALENDAR_COLOR,
-            Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.IS_PRIMARY, Calendars.OWNER_ACCOUNT, Calendars.VISIBLE, Calendars.NAME,
+            Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.IS_PRIMARY, Calendars.OWNER_ACCOUNT, Calendars.VISIBLE, Calendars._SYNC_ID,
         )
-        val out = mutableListOf<Pair<CalendarInfo, String>>()
+        val out = mutableListOf<CalendarInfo>()
         resolver.query(Calendars.CONTENT_URI, projection, "${Calendars.SYNC_EVENTS} = 1", null, null)?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1).orEmpty()
@@ -80,12 +75,12 @@ class DeviceCalendars(context: Context) : CalendarReader {
                 val type = c.getString(4).orEmpty()
                 out += CalendarInfo(
                     id = c.getLong(0), name = name, color = c.getInt(2), accountName = account, accountType = type,
-                    isPrimary = !c.isNull(5) && c.getInt(5) == 1, key = CalendarKeys.of(type, account, c.getString(6).orEmpty(), name),
+                    isPrimary = !c.isNull(5) && c.getInt(5) == 1, key = CalendarKeys.of(type, account, c.getString(6).orEmpty(), c.getString(8).orEmpty(), c.getLong(0)),
                     visible = c.isNull(7) || c.getInt(7) == 1,
-                ) to c.getString(8).orEmpty().ifBlank { name }
+                )
             }
         }
-        return CalendarKeys.distinct(out).sortedWith(compareBy<CalendarInfo> { it.accountName }.thenByDescending { it.isPrimary }.thenBy { it.name })
+        return out.sortedWith(compareBy<CalendarInfo> { it.accountName }.thenByDescending { it.isPrimary }.thenBy { it.name })
     }
 
     /** 予定の色は、予定に色が付いていればそれ、無ければカレンダーの色（端末の値のまま。設定で変えた色は [CalendarRepository] が当てる）。 */

@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * 端末にある 1 つのカレンダー。[key] は端末を替えても同じになる見分けの値（[CalendarKeys]）。設定にはこれを書き、[id] は書かない。
+ * 端末にある 1 つのカレンダー。[key] は見分けの値（[CalendarKeys]）。設定にはこれを書き、[id] は書かない。
  */
 data class CalendarInfo(
     val id: Long,
@@ -17,12 +17,7 @@ data class CalendarInfo(
     val key: String = id.toString(),
     /** カレンダーのアプリで表示にしてあるか。 */
     val visible: Boolean = true,
-    /** 設定にこの値で残っていても、同じカレンダーとみなす（[CalendarKeys]）。 */
-    val alias: String? = null,
-) {
-    fun isIn(keys: Set<String>): Boolean = key in keys || alias != null && alias in keys
-    fun colorIn(colors: Map<String, Int>): Int? = colors[key] ?: alias?.let { colors[it] }
-}
+)
 
 /** 予定への自分の返事。`CalendarContract.Attendees.ATTENDEE_STATUS_*` に対応する。 */
 enum class Response { None, Accepted, Declined, NeedsAction, Tentative }

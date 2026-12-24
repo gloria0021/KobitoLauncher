@@ -196,6 +196,18 @@ class CalendarScreenTest {
         s.touch(s.described("12月24日木曜日")!!.boundsInRoot.center + Offset(step, 0f), 40); s.pass(1500)
         s.shot("f1_failed")
         assertNull("前の日の予定を残さない", s.find("友人とランチ")); assertNotNull(s.find(FAILED))
+        // 閉じずに今日へ戻っても、読み直す
+        fake.broken = false
+        s.touch(s.described("自分、今日へ戻る")!!.boundsInRoot.center, 40); s.pass(1500)
+        assertNotNull(s.find("友人とランチ")); assertNull(s.find(FAILED))
+        // 読めないまま閉じたら、読み直すのは 1 回だけ。その後の知らせでは読まない
+        fake.broken = true
+        s.touch(s.described("12月24日木曜日")!!.boundsInRoot.center + Offset(step, 0f), 40); s.pass(1500)
+        s.left(); s.pass(600)
+        val tried = fake.reads
+        repeat(3) { fake.changed.tryEmit(Unit); s.pass(400) }
+        assertEquals(tried, fake.reads)
+        s.right(); s.pass(600); assertNotNull(s.find(FAILED))
         fake.broken = false
         s.left(); s.pass(600); s.right(); s.pass(600)
         assertNotNull("開き直すと、今日から読み直す", s.find("友人とランチ")); assertNull(s.find(FAILED))
