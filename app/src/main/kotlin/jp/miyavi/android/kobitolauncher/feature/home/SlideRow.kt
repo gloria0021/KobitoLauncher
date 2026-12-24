@@ -114,6 +114,9 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     private var finger = face.center.x
     private var anchor = finger
     private var origin = 0
+    /** 長押しから続けてなぞっている。左右どちらへ離れても、最初のものから順に進む（触り直したときは、触ったものから左右へ）。 */
+    private var fromFirst = true
+    private var pace = 0f
     /** 見えていない段があるときの、送った長さと行き先。 */
     private var scroll = 0f
     private var scrollTo = 0f
@@ -182,7 +185,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         row = place()
         choose(ids.indexOf(was))
         // 今の指の所から続ける
-        origin = (if (selected >= 0) selected else origin).coerceIn(0, max(0, cells.lastIndex)); anchor = finger
+        origin = (if (selected >= 0) selected else origin).coerceIn(0, max(0, cells.lastIndex)); anchor = finger; fromFirst = false
         reveal(origin)
         tick++
     }
@@ -190,10 +193,9 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     /** 長押しされた。[at] の近くのアイコンから順に飛び出す。 */
     fun spread(at: Offset) {
         finger = flip(at.x); anchor = finger; outside = false; away = 0f
-        // 指の場所に見合う番号から始める。どちらの端へも、画面の中で届くようにする
-        val last = max(0, cells.lastIndex)
-        val left = ((finger - REST * dp) / stride).toInt(); val right = last - ((m.width - REST * dp - finger) / stride).toInt()
-        origin = (finger / m.width * last).roundToInt().coerceIn(right.coerceIn(0, last), max(right, left).coerceIn(0, last))
+        // いつも最初のもの（左上）から始める。広いほうへ動かせば、画面の中で最後まで届く速さにする
+        origin = 0; fromFirst = true
+        pace = min(stride, (max(finger, m.width - finger) - (REST + LEAD) * dp) / max(1, cells.lastIndex))
         reveal(origin); if (open.x <= 0.01f) scroll = scrollTo
         open.to = 1f; near.to = 1f; carry.to = 0f
         cells.forEachIndexed { i, c ->
@@ -210,7 +212,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         val x = flip(at.x)
         if (x < row.left || x > row.right || at.y < row.top - HUMP * dp || at.y > row.bottom + DRIP * dp) return false
         val i = cells.indices.minByOrNull { hypot(cells[it].at.x - x, cells[it].at.y + (GAP * dp + m.label) / 2f - at.y) } ?: return false
-        finger = x; anchor = x; origin = i; near.to = 1f; outside = false; away = 0f
+        finger = x; anchor = x; origin = i; fromFirst = false; near.to = 1f; outside = false; away = 0f
         choose(i)
         return true
     }
@@ -225,11 +227,18 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         open.to = to
         cells.forEach { it.delay = 0f; it.fly.to = to }
         // 端を越えて動かした分は捨てる（戻し始めたら、すぐ隣へ替わる）
-        val s = stride; val slack = SLACK * dp
-        val low = -origin * s - slack; val high = (cells.lastIndex - origin) * s + slack
-        if (finger - anchor < low) anchor = finger - low
-        if (finger - anchor > high) anchor = finger - high
-        val at0 = origin + (finger - anchor) / s
+        val s = if (fromFirst) pace else stride
+        val at0 = if (fromFirst) {
+            val end = LEAD * dp + cells.size * s
+            if (abs(finger - anchor) > end) anchor = finger - if (finger > anchor) end else -end
+            // なぞり始めと認められるまでの分を除いて、最初のものにも 1 つ分の幅を持たせる
+            (abs(finger - anchor) - LEAD * dp) / s - 0.5f
+        } else {
+            val low = -origin * s - SLACK * dp; val high = (cells.lastIndex - origin) * s + SLACK * dp
+            if (finger - anchor < low) anchor = finger - low
+            if (finger - anchor > high) anchor = finger - high
+            origin + (finger - anchor) / s
+        }
         // 境目で震えないように、今のものを少し長く持つ
         val i = if (selected >= 0 && abs(at0 - selected) < 0.5f + STICK * dp / s) selected else at0.roundToInt()
         choose(if (outside) -1 else i.coerceIn(0, cells.lastIndex))
@@ -468,8 +477,9 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         private const val TIGHT_WIDE = 132f
         private const val REACH = 2f / 3f
         private const val STRIDE_MIN = 12f
-        /** 指が届かない画面の端・両端で余る動き・境目で今のものを持つ長さ。 */
+        /** 指が届かない画面の端・なぞり始めと認められるまでの長さ・両端で余る動き・境目で今のものを持つ長さ。 */
         private const val REST = 12f
+        private const val LEAD = 8f
         private const val SLACK = 10f
         private const val STICK = 2.5f
         /** 選んだものの大きくなる割合・名前の幅の上限・名前が下がる量・外へ出る量・上がる量と、隣がよける量・届く距離。 */
