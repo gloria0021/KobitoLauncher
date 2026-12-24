@@ -6,7 +6,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherTheme
 import jp.miyavi.android.kobitolauncher.core.designsystem.ProvideLauncherHaptics
@@ -14,17 +13,18 @@ import jp.miyavi.android.kobitolauncher.launcherApp
 
 /** ランチャーの設定（contracts/ui.md の設定の表）。 */
 class SettingsActivity : ComponentActivity() {
-    /** フィードの歯車から来た: 「フィード」のページから始める。 */
-    private var startWithFeed by androidx.compose.runtime.mutableIntStateOf(0)
+    /** フィード・カレンダーの歯車から来た: そのページから始める（同じページでも、押すたびに新しい値になる）。 */
+    private var start by androidx.compose.runtime.mutableStateOf<StartPage?>(null)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (intent.getStringExtra(EXTRA_PAGE) == PAGE_FEED) startWithFeed++
+        intent.getStringExtra(EXTRA_PAGE)?.let { start = StartPage(it) }
     }
 
     companion object {
         const val EXTRA_PAGE = "page"
         const val PAGE_FEED = "feed"
+        const val PAGE_CALENDAR = "calendar"
     }
 
     override fun onStart() {
@@ -35,14 +35,14 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && intent.getStringExtra(EXTRA_PAGE) == PAGE_FEED) startWithFeed++
+        if (savedInstanceState == null) start = intent.getStringExtra(EXTRA_PAGE)?.let { StartPage(it) }
         setContent {
             // 読み込むまでは描かない（テーマの色が一瞬だけ違って見えないように）
             val settings by launcherApp.store.settings.collectAsStateWithLifecycle(null)
             settings?.let { s ->
                 LauncherTheme(s.colorTheme, s.customSeedArgb, s.fontFamily) {
                     ProvideLauncherHaptics(s.haptics) {
-                        SettingsScreen(onBack = ::finish, startWithFeed = startWithFeed)
+                        SettingsScreen(onBack = ::finish, start = start)
                     }
                 }
             }

@@ -103,6 +103,12 @@ class CalendarScreenTest {
         s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.5f, 0.75f), s.at(0.5f, 0.25f), atOnce = true) { s.pass(300); s.shot("c4_between") }
         s.pass(1200)
         s.shot("c5_day")
+        // 日ビューのまま閉じて引き直すと、線は始まりから下りてくる
+        s.left()
+        assertEquals(false to false, a.open())
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.1f, 0.62f), s.at(0.42f, 0.62f), atOnce = true) { s.pass(400); s.shot("d1_down") }
+        s.pass(900); s.right()
+        s.shot("d2_there")
         assertTrue(s.reads("体験レッスン、あと 1時間18分"))
         // ばねで動いている途中の今の線
         time = FakeCalendars.at(14, 2); s.pass(200)
@@ -143,7 +149,10 @@ class CalendarScreenTest {
         s.shot("c9_tomorrow")
         s.tap("明日"); s.pass(1500)
         assertNotNull("見出しを押すと今日へ", s.find("友人とランチ"))
-        s.tap("仕事"); s.pass(1500)
+        assertNotNull("右下に今のビューの名前", s.described("自分"))
+        assertTrue("日送りの左", s.described("自分")!!.boundsInRoot.right <= s.described("前の日")!!.boundsInRoot.left)
+        s.swipe(s.at(0.5f, 0.75f), s.at(0.5f, 0.25f)); s.pass(1500)
+        assertNotNull(s.described("仕事"))
         s.shot("c10_glass_day")
         // 奥に何も無いので、右へ引いても動かない
         s.right()
@@ -157,6 +166,8 @@ class CalendarScreenTest {
         assertEquals(reads, fake.reads)
         fake.add("急な打ち合わせ", 15.0, 15.5, 2); fake.changed.tryEmit(Unit); s.pass(900)
         assertTrue("変わった知らせで読み直す", s.reads("急な打ち合わせ"))
+        s.touch(s.described("カレンダーの設定")!!.boundsInRoot.center, 40)
+        assertEquals(SettingsActivity.PAGE_CALENDAR, shadowOf(a).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
 
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.edges"]) fun morningNightAndCrowded() {
@@ -194,12 +205,11 @@ class CalendarScreenTest {
         fake.allowed = false
         app.calendarReader = { fake }
         runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings.FRESH_INSTALL) }
-        val c = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        val c = Robolectric.buildActivity(SettingsActivity::class.java, Intent().putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_CALENDAR)).setup()
         val s = ScreenDriver(c.get())
         fun settings() = runBlocking { app.store.settings.first() }
         fun flip(label: String) = s.touch(Offset(s.decor.width * 0.9f, s.find(label)!!.boundsInRoot.bottom + 10f), 40)
-        s.pass(900)
-        s.tap("カレンダー"); s.pass(900)
+        s.pass(1500)
         s.shot("s1_locked")
         flip("カレンダーを表示"); flip("フィードの手前に表示"); s.tap("ビューを追加"); s.tap("カレンダーの色"); s.pass(400)
         assertEquals("許可するまで何も変えられない", LauncherSettings.FRESH_INSTALL, settings())
@@ -213,13 +223,13 @@ class CalendarScreenTest {
         assertTrue(settings().calendarEnabled)
         flip("フィードの手前に表示"); s.pass(300)
         assertFalse(settings().calendarBeforeFeed)
-        s.tap("自分"); s.pass(900)
+        s.tap("タイムライン"); s.pass(900)
         s.shot("s2_view")
-        s.tap("日ビュー"); s.pass(400)
+        s.touch(s.all("日ビュー").first().boundsInRoot.center, 40); s.pass(400)
         assertEquals(CalendarViewMode.Day, settings().calendarViews.first().mode)
         s.tap("教室"); s.pass(400)
-        settings().calendarViews.first().let { v -> assertEquals(CalendarPick.Chosen, v.pick); assertEquals(setOf("k-me", "k-school"), v.calendars) }
-        s.tap("自分"); s.pass(900)
+        settings().calendarViews.first().let { v -> assertEquals(CalendarPick.Chosen, v.pick); assertEquals("1 つ外すと、残りだけを選んだ形になる", setOf("k-me"), v.calendars) }
+        s.touch(s.all("日ビュー").first().boundsInRoot.center, 40); s.pass(900)
         s.tap("ビューを追加"); s.pass(900)
         assertEquals(3, settings().calendarViews.size)
         s.tap("ビュー 3"); s.pass(900)

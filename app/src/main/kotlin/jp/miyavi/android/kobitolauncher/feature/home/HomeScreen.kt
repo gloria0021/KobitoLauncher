@@ -225,6 +225,7 @@ interface LauncherActions : jp.miyavi.android.kobitolauncher.feature.feed.FeedAc
     val originalFeed: jp.miyavi.android.kobitolauncher.feature.feed.OriginalFeed
     /** ホームの隣のカレンダー（specs/003-calendar-pane）。 */
     val calendarPane: jp.miyavi.android.kobitolauncher.feature.feed.SidePanel
+    fun openCalendarSettings()
 }
 
 /** 長押しのメニューの中身。 */
@@ -1172,7 +1173,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         }
                     }
                     if (calendarVisible || calendarPane.enabled) jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original) {
-                        jp.miyavi.android.kobitolauncher.feature.calendar.CalendarPanel(calendarPane, settings, { secondSide()?.takeIf { it !== calendarPane } }, feedSide)
+                        jp.miyavi.android.kobitolauncher.feature.calendar.CalendarPanel(calendarPane, settings, actions::openCalendarSettings, { secondSide()?.takeIf { it !== calendarPane } }, feedSide)
                     }
                 }
             }

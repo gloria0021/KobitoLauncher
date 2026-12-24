@@ -49,7 +49,7 @@ class DeviceCalendars(context: Context) : CalendarReader {
         if (!granted()) return emptyList()
         val projection = arrayOf(
             Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.CALENDAR_COLOR,
-            Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.IS_PRIMARY, Calendars.OWNER_ACCOUNT,
+            Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.IS_PRIMARY, Calendars.OWNER_ACCOUNT, Calendars.VISIBLE,
         )
         val out = mutableListOf<CalendarInfo>()
         resolver.query(Calendars.CONTENT_URI, projection, "${Calendars.SYNC_EVENTS} = 1", null, null)?.use { c ->
@@ -60,6 +60,7 @@ class DeviceCalendars(context: Context) : CalendarReader {
                 out += CalendarInfo(
                     id = c.getLong(0), name = name, color = c.getInt(2), accountName = account, accountType = type,
                     isPrimary = !c.isNull(5) && c.getInt(5) == 1, key = CalendarKeys.of(type, account, c.getString(6).orEmpty(), name),
+                    visible = c.isNull(7) || c.getInt(7) == 1,
                 )
             }
         }

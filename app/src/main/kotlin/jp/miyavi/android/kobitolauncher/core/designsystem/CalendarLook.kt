@@ -32,8 +32,6 @@ object CalendarDimens {
     val blockGap = 2.dp
     /** 同じ予定をまとめたときに、後ろの面をずらす幅。 */
     val mergeStep = 4.dp
-    val pillItem = 44.dp
-    val pillItemMin = 84.dp
 }
 
 /** 太陽と月の色。絵文字と同じく固有の色で、テーマの色にはしない（Zen カレンダーと同じ値）。 */

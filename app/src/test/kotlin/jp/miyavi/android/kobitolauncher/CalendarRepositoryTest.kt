@@ -20,7 +20,7 @@ class CalendarRepositoryTest {
     private fun load(vararg v: CalendarView, colors: Map<String, Int> = emptyMap()) = runBlocking { CalendarRepository(fake).load(v.toList(), FakeCalendars.DAY, FakeCalendars.ZONE, colors) }
 
     @Test fun `ビューごとに選んだカレンダーだけを、1 回の問い合わせで読む`() {
-        val d = load(own, CalendarView("all"), CalendarView("work", pick = CalendarPick.Chosen, calendars = setOf("k-school")))!!
+        val d = load(own, CalendarView("all", pick = CalendarPick.All), CalendarView("work", pick = CalendarPick.Chosen, calendars = setOf("k-school")))!!
         assertEquals(1, fake.reads)
         assertEquals(5, d.getValue("own").agenda.timed.size)
         assertEquals(11, d.getValue("all").agenda.timed.size)
@@ -28,6 +28,20 @@ class CalendarRepositoryTest {
         assertEquals("次の日の件数", 1, d.getValue("own").nextCount)
         assertTrue("カレンダーが 1 つなら持ち主は出さない", d.getValue("own").names.isEmpty())
         assertEquals("アドレスは @ の前だけ", "me", d.getValue("all").names[1])
+    }
+
+    @Test fun `初めのビューは同じ予定の 2 つの見せ方で、カレンダーのアプリで隠したものは出さない`() {
+        assertEquals(listOf(jp.miyavi.android.kobitolauncher.core.model.CalendarViewMode.Timeline, jp.miyavi.android.kobitolauncher.core.model.CalendarViewMode.Day), LauncherSettings.DEFAULT_CALENDAR_VIEWS.map { it.mode })
+        fake.list[1] = fake.list[1].copy(visible = false)
+        load(*LauncherSettings.DEFAULT_CALENDAR_VIEWS.toTypedArray())!!.values.forEach { assertEquals(5, it.agenda.timed.size) }
+        fake.list[0] = fake.list[0].copy(visible = false)
+        assertEquals("全部隠してあれば、全部出す", 11, load(CalendarView("x"))!!.getValue("x").agenda.timed.size)
+    }
+
+    @Test fun `前の試作で作ったビューは、そのまま読める`() {
+        val old = """{"calendarViews":[{"id":"own","name":"","mode":"Timeline","pick":"Primary"},{"id":"all","name":"","mode":"Day","pick":"All"}]}"""
+        val s = jp.miyavi.android.kobitolauncher.core.store.LauncherJson.decodeFromString<LauncherSettings>(old).sanitized()
+        assertEquals(listOf(CalendarPick.Primary, CalendarPick.All), s.calendarViews.map { it.pick })
     }
 
     @Test fun `許可が無ければ読まない`() {

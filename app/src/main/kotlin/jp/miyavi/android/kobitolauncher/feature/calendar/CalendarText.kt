@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.isSpecified
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.model.CalendarPick
 import jp.miyavi.android.kobitolauncher.core.model.CalendarView
+import jp.miyavi.android.kobitolauncher.core.model.CalendarViewMode
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -37,9 +38,13 @@ internal fun minutesUp(from: Instant, to: Instant): Long = ((Duration.between(fr
 
 internal fun Resources.eventTitle(raw: String): String = raw.ifBlank { getString(R.string.calendar_untitled) }
 
-/** ビューの名前。付けていなければ、出すカレンダーの選び方から。 */
+/** ビューの名前。付けていなければ、見せ方の名前（初めの試作で作ったビューは、選び方の名前のまま）。 */
 internal fun Resources.viewName(view: CalendarView): String = view.name.ifBlank {
-    getString(if (view.pick == CalendarPick.Primary) R.string.calendar_view_own else if (view.pick == CalendarPick.All) R.string.calendar_view_all else R.string.section_calendar)
+    getString(when (view.pick) {
+        CalendarPick.Primary -> R.string.calendar_view_own
+        CalendarPick.All -> R.string.calendar_view_all
+        else -> if (view.mode == CalendarViewMode.Timeline) R.string.calendar_mode_timeline else R.string.calendar_mode_day
+    })
 }
 
 internal fun TextStyle.sized(factor: Float): TextStyle = copy(fontSize = fontSize.by(factor), lineHeight = lineHeight.by(factor))

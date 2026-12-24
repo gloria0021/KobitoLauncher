@@ -207,17 +207,20 @@ enum class FeedEntrance { Rows, Bloom, Edge }
 @Serializable
 enum class CalendarViewMode { Timeline, Day }
 
-/** ビューに出すカレンダーの選び方。初めは自分のものか全部で、設定で 1 つでも触ると [Chosen]。 */
+/**
+ * ビューに出すカレンダーの選び方。初めは [Visible]（カレンダーのアプリで表示にしてあるもの。マスター選択 2026-12-24）で、設定で 1 つでも触ると [Chosen]。
+ * [Primary] と [All] は、初めの試作で作ったビューを読むために残す。
+ */
 @Serializable
-enum class CalendarPick { Primary, All, Chosen }
+enum class CalendarPick { Primary, All, Chosen, Visible }
 
-/** カレンダーのビュー 1 つ（上下のスワイプで切り替える）。[calendars] は CalendarInfo.key。[name] が空なら、選び方の名前を出す。 */
+/** カレンダーのビュー 1 つ（上下のスワイプで切り替える）。[calendars] は CalendarInfo.key。[name] が空なら、見せ方の名前を出す。 */
 @Serializable
 data class CalendarView(
     val id: String,
     val name: String = "",
     val mode: CalendarViewMode = CalendarViewMode.Timeline,
-    val pick: CalendarPick = CalendarPick.All,
+    val pick: CalendarPick = CalendarPick.Visible,
     val calendars: Set<String> = emptySet(),
     val startHour: Int = 8,
     val endHour: Int = 21,
@@ -340,10 +343,10 @@ data class LauncherSettings(
     val gestureDoubleTapLock: Boolean = false,
 ) {
     companion object {
-        /** 初めのビュー。[FRESH_INSTALL] が使うので、それより先に作る。 */
+        /** 初めのビュー。同じ予定を、2 つの見せ方で（名前は見せ方の名前になる）。[FRESH_INSTALL] が使うので、それより先に作る。 */
         val DEFAULT_CALENDAR_VIEWS = listOf(
-            CalendarView("own", mode = CalendarViewMode.Timeline, pick = CalendarPick.Primary),
-            CalendarView("all", mode = CalendarViewMode.Day, pick = CalendarPick.All),
+            CalendarView("timeline", mode = CalendarViewMode.Timeline),
+            CalendarView("day", mode = CalendarViewMode.Day),
         )
         /** Neo Feed を使えるようにするか。オフの間は、前に選んでいた人もオリジナルに読み替える。試験だけがオンにする。 */
         @kotlin.jvm.Volatile var neoFeedOffered = false

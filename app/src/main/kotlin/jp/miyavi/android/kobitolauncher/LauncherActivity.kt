@@ -300,6 +300,10 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_FEED))
     }
 
+    override fun openCalendarSettings() {
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_CALENDAR))
+    }
+
     override fun openAppDetails() {
         runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
     }

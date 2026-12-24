@@ -15,6 +15,8 @@ data class CalendarInfo(
     val accountType: String,
     val isPrimary: Boolean,
     val key: String = id.toString(),
+    /** カレンダーのアプリで表示にしてあるか。 */
+    val visible: Boolean = true,
 )
 
 /** 予定への自分の返事。`CalendarContract.Attendees.ATTENDEE_STATUS_*` に対応する。 */

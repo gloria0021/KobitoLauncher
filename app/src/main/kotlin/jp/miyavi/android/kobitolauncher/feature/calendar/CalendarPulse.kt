@@ -51,6 +51,9 @@ class CalendarPulse {
     }
 }
 
+/** 線が今に着くときの、引き出した割合（タイムラインと日ビューで共通）。 */
+internal const val LINE_ARRIVES = 0.92f
+
 internal fun smooth(from: Float, to: Float, v: Float): Float {
     val t = ((v - from) / (to - from)).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)

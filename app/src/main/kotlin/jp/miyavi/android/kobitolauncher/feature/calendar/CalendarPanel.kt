@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,13 +26,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,36 +52,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp as mix
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -92,7 +88,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.calendar.CalendarDay
 import jp.miyavi.android.kobitolauncher.core.calendar.EventInstance
-import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarDimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
@@ -113,7 +108,6 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand
 import jp.miyavi.android.kobitolauncher.core.model.CalendarViewMode
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
 import jp.miyavi.android.kobitolauncher.feature.feed.SidePanel
-import jp.miyavi.android.kobitolauncher.feature.feed.feedButtonFace
 import jp.miyavi.android.kobitolauncher.feature.feed.feedGround
 import jp.miyavi.android.kobitolauncher.feature.feed.onBackdrop
 import jp.miyavi.android.kobitolauncher.feature.feed.pullPanel
@@ -125,10 +119,12 @@ import jp.miyavi.android.kobitolauncher.feature.home.StackIndicator
 import jp.miyavi.android.kobitolauncher.feature.home.stackOffset
 import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -144,13 +140,13 @@ private class Loaded(val date: LocalDate, val zone: ZoneId, val days: Map<String
 
 /**
  * ホームの隣のカレンダー（specs/003-calendar-pane。モック kobitolauncher-calendar）。引いた分だけ線が今まで伸び、上下のスワイプで
- * ビューを切り替える（ウィジェットのスタックと同じ動き）。予定は端末のカレンダーから読むだけで、手元に残さない。
+ * ビューを切り替える（ウィジェットのスタックと同じ動き。今のビューの名前は右下）。予定は端末のカレンダーから読むだけで、手元に残さない。
  *
  * [outer] は、この左隣の面（フィード）。無ければ null。[side] は引き出す向き。
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, outer: () -> jp.miyavi.android.kobitolauncher.core.feed.FeedSurface?, side: Float) {
+fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () -> Unit, outer: () -> jp.miyavi.android.kobitolauncher.core.feed.FeedSurface?, side: Float) {
     val context = LocalContext.current
     val app = context.launcherApp
     val repo = app.calendar
@@ -228,10 +224,15 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, outer: () -> jp.m
     val lift = remember { Animatable(0f) }
     val dots = remember { Animatable(0f) }
     LaunchedEffect(n) { if (front >= n) { front = 0; pos.snapTo(0f) } }
+    val arriving = remember { arrayOfNulls<Job>(1) }
     fun goTo(target: Float, velocity: Float = 0f) {
+        arriving[0]?.cancel()
         scope.launch {
             val index = Math.floorMod(target.roundToInt(), viewsNow.size)
-            if (index != front) { haptics.detent(); front = index; if (!removed) scope.launch { delay(ARRIVE_MS); pulse.kick(0.8f) } }
+            if (index != front) { haptics.detent(); front = index
+                // 入ってきたビューの線が今に着いたら、今の印が応える
+                if (!removed) arriving[0] = scope.launch { snapshotFlow { abs(pos.value - target) }.first { it < ARRIVED || abs(it - n) < ARRIVED }; pulse.kick(0.8f) }
+            }
             launch { if (removed) lift.snapTo(0f) else lift.animateTo(0f, motion.defaultSpatialSpec()) }
             if (removed) pos.snapTo(target) else pos.animateTo(target, LargeMotionScheme.defaultSpatialSpec(), initialVelocity = velocity)
             pos.snapTo(index.toFloat())
@@ -248,13 +249,18 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, outer: () -> jp.m
     val edge = if (plain) ground else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
     val title = stringResource(R.string.section_calendar)
     val close = stringResource(R.string.calendar_close)
+    val nextView = stringResource(R.string.calendar_next_view)
+    val previousView = stringResource(R.string.calendar_previous_view)
     Box(
         Modifier.fillMaxSize()
             // 閉じている間は、下のホームやフィードの指を取らないように左の外に置き、描かない（FeedPanel と同じ）
             .absoluteOffset { IntOffset(if (pane.progress > 0f) 0 else (-pane.stage.width * side).roundToInt(), 0) }
             .drawWithContent { if (pane.progress > 0f) drawContent() }
             .then(if (plain) Modifier.drawBehind { drawRect(ground, alpha = pane.progress.coerceIn(0f, 1f)) } else Modifier)
-            .semantics { paneTitle = title; customActions = listOf(CustomAccessibilityAction(close) { pane.close(!removed); true }) }
+            .semantics { paneTitle = title; customActions = buildList {
+                    if (n > 1) { add(CustomAccessibilityAction(nextView) { goTo(pos.value.roundToInt() + 1f); true }); add(CustomAccessibilityAction(previousView) { goTo(pos.value.roundToInt() - 1f); true }) }
+                    add(CustomAccessibilityAction(close) { pane.close(!removed); true })
+                } }
             // 横は面の出し入れ、縦はビューの切り替え。向きが決まったら、中の部品から取る
             .pointerInput(pane, side) {
                 val fling = FLING_VELOCITY_DP.dp.toPx()
@@ -311,7 +317,7 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, outer: () -> jp.m
             },
     ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).navigationBarsPadding()) {
-            CalendarHeader(date, today, at, onDay = { offset = (offset + it).coerceIn(-DAYS_MAX, DAYS_MAX) }, onTitle = { if (offset != 0) offset = 0 else CalendarApp.day(context, at) }, Modifier.ridesIn(pane, side))
+            CalendarHeader(date, today, at, onSettings, onTitle = { if (offset != 0) offset = 0 else CalendarApp.day(context, at) }, Modifier.ridesIn(pane, side))
             Box(Modifier.weight(1f).fillMaxWidth().padding(top = Spacing.s).onGloballyPositioned { stage[0] = it.boundsInRoot() }) {
                 // 切り替えの間は、面の形の窓で切り抜く（見出しとピルに重ならない）
                 val shape = MaterialTheme.shapes.extraLarge as androidx.compose.foundation.shape.RoundedCornerShape
@@ -341,13 +347,15 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, outer: () -> jp.m
                             ) {
                                 if (lifted) Box(Modifier.fillMaxSize().padding(horizontal = Spacing.s).graphicsLayer { alpha = lift.value.coerceIn(0f, 1f) }.glassSurface(commonSpec(CommonOpacity.menu, GlassSource.WallpaperOnly), shape, depth = false))
                                 val scale = settings.calendarTextScale / 100f
+                                // 上下で入ってくるビューの線も、見えてきた分だけ始まりから今へ伸びる
+                                val line: () -> Float = { minOf(reveal(), 1f - abs(stackOffset(i, pos.value, n))).coerceIn(0f, 1f) }
                                 Column(Modifier.fillMaxSize()) {
                                     AllDayRow(day.agenda.allDay, ink, reveal)
                                     if (view.mode == CalendarViewMode.Timeline) {
                                         val scroll = rememberScrollState()
                                         LaunchedEffect(scroll) { scrolls[view.id] = scroll }
-                                        TimelineView(day, view, at, today, now, reveal, side, pulse, ink, scale, scroll, Modifier.weight(1f))
-                                    } else DayGridView(day, view, at, today, now, reveal, pulse, ink, scale, settings.calendarCorner.dp, edge, Modifier.weight(1f))
+                                        TimelineView(day, view, at, today, now, reveal, line, side, pulse, ink, scale, scroll, Modifier.weight(1f))
+                                    } else DayGridView(day, view, at, today, now, reveal, line, pulse, ink, scale, settings.calendarCorner.dp, edge, Modifier.weight(1f))
                                 }
                             }
                         }
@@ -356,12 +364,8 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, outer: () -> jp.m
                 }
                 if (n > 1) StackIndicator(n, { pos.value }, { dots.value }, Modifier.align(Alignment.CenterEnd).zIndex(2f))
             }
-            if (n > 1) {
-                val names = LocalResources.current.let { r -> views.map { r.viewName(it) } }
-                ViewPill(names, front, { pos.value }, { i -> goTo(pos.value + stackOffset(i, pos.value, n)) }, Modifier.align(Alignment.CenterHorizontally).padding(top = Spacing.s, bottom = Spacing.m).graphicsLayer {
-                    translationY = (1f - smooth(0.3f, 0.95f, pane.open.value)) * (size.height + 48.dp.toPx())
-                })
-            } else Box(Modifier.height(Spacing.m))
+            val names = LocalResources.current.let { r -> views.map { r.viewName(it) } }
+            CalendarFoot(names, front, { pos.value }, { offset = (offset + it).coerceIn(-DAYS_MAX, DAYS_MAX) }, Modifier.align(Alignment.End).ridesIn(pane, side).padding(start = Spacing.xl, end = Spacing.l, top = Spacing.s, bottom = Spacing.m))
         }
     }
 }
@@ -369,15 +373,15 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, outer: () -> jp.m
 private const val MINUTE = 60_000L
 /** 同期の知らせが続けて届く間、読むのを待つ時間。 */
 private const val SETTLE_MS = 150L
-/** 切り替えたビューが着くころ、今の印が応える。 */
-private const val ARRIVE_MS = 190L
+/** 切り替えたビューが着いたとみなす、残りのずれ（線はもう今にある）。 */
+private const val ARRIVED = 0.06f
 private const val DAYS_MAX = 30
 /** 引き出す間、中身が寄ってくる量。 */
 private val PARALLAX = 46.dp
 
-/** 見出し: 今日・日付と、前後の日へのボタン。見出しを押すと今日へ戻り、今日ならカレンダーのアプリを開く。 */
+/** 見出し: 今日・日付と、設定のボタン（フィードと同じ所）。見出しを押すと今日へ戻り、今日ならカレンダーのアプリを開く。 */
 @Composable
-private fun CalendarHeader(date: LocalDate, today: LocalDate, at: Instant, onDay: (Int) -> Unit, onTitle: () -> Unit, modifier: Modifier) {
+private fun CalendarHeader(date: LocalDate, today: LocalDate, at: Instant, onSettings: () -> Unit, onTitle: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val motion = MaterialTheme.motionScheme
     val band = rememberGlassBand()
@@ -403,16 +407,15 @@ private fun CalendarHeader(date: LocalDate, today: LocalDate, at: Instant, onDay
             ) { Text(it.second, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, shadow = ink.halo), color = ink.text, maxLines = 1, modifier = Modifier.semantics { heading() }) }
             Text(whole, style = MaterialTheme.typography.bodyMedium.copy(shadow = ink.halo), color = ink.text, maxLines = 1)
         }
-        DayButton(R.drawable.ic_huge_chevron_left, stringResource(R.string.calendar_previous_day)) { onDay(-1) }
-        DayButton(R.drawable.ic_huge_chevron_right, stringResource(R.string.calendar_next_day)) { onDay(1) }
+        GlassButton(R.drawable.ic_huge_settings, stringResource(R.string.calendar_settings_cd), CircleShape, onSettings)
     }
 }
 
 @Composable
-private fun DayButton(icon: Int, name: String, onClick: () -> Unit) {
+private fun GlassButton(icon: Int, name: String, shape: RoundedCornerShape, onClick: () -> Unit) {
     val spec = onBackdrop()
     val band = rememberGlassBand()
-    Box(Modifier.size(Dimens.minTouchTarget).glassPanel(spec, CircleShape, band).clip(CircleShape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(Dimens.minTouchTarget).glassPanel(spec, shape, band).clip(shape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         GlassInk(spec, band) { Icon(painterResource(icon), contentDescription = name, modifier = Modifier.size(22.dp)) }
     }
 }
@@ -441,44 +444,38 @@ private fun AllDayRow(events: List<EventInstance>, ink: CalendarInk, reveal: () 
 
 private const val ALL_DAY_SHOWN = 2
 
-/** 下のピル。今のビューの面が、切り替えの動きにそのまま付いてくる。 */
+/** 右下: 今のビューの名前と、前後の日へのボタン。ビューは上下のスワイプで替えるので、選ぶ部品は置かない（マスター指定 2026-12-24）。 */
 @Composable
-private fun ViewPill(names: List<String>, front: Int, pos: () -> Float, onSelect: (Int) -> Unit, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val spec = onBackdrop().let { if (LocalGlass.current.plain) it.copy(tint = feedButtonFace()) else it }
+private fun CalendarFoot(names: List<String>, front: Int, pos: () -> Float, onDay: (Int) -> Unit, modifier: Modifier) {
     val band = rememberGlassBand()
-    val places = remember(names) { Array(names.size) { Rect.Zero } }
-    var placed by remember { mutableIntStateOf(0) }
-    val scroll = rememberScrollState()
-    LaunchedEffect(front, placed) { places.getOrNull(front)?.let { r -> if (scroll.maxValue in 1 until Int.MAX_VALUE) scroll.animateScrollTo((r.center.x - scroll.viewportSize / 2f).roundToInt()) } }
-    Box(modifier.padding(horizontal = Spacing.l).glassPanel(spec, CircleShape, band).clip(CircleShape)) {
-        GlassInk(spec, band) {
-            val ink = LocalContentColor.current
-            Row(
-                Modifier.horizontalScroll(scroll).padding(Spacing.xs).drawBehind {
-                    placed
-                    val k = names.size
-                    val p = pos()
-                    val i = floor(p)
-                    val a = places[Math.floorMod(i.toInt(), k)]
-                    val b = places[Math.floorMod(i.toInt() + 1, k)]
-                    val f = p - i
-                    val l = lerp(a.left, b.left, f)
-                    drawRoundRect(colors.primary, Offset(l, a.top), androidx.compose.ui.geometry.Size(lerp(a.right, b.right, f) - l, a.height), CornerRadius(a.height / 2f))
-                },
-            ) {
-                names.forEachIndexed { i, name ->
-                    val on = i == front
-                    Box(
-                        Modifier.height(CalendarDimens.pillItem).widthIn(min = CalendarDimens.pillItemMin).onPlaced { places[i] = it.boundsInParent(); placed++ }
-                            .clip(CircleShape).clickable(role = Role.Tab) { onSelect(i) }.semantics { selected = on }.padding(horizontal = Spacing.l),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // 色は、面の重なり具合にそのまま付いてくる（動いている途中でも沈まない）
-                        BasicText(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, color = { mix(ink, colors.onPrimary, smooth(0.35f, 0.65f, 1f - abs(stackOffset(i, pos(), names.size)))) })
-                    }
-                }
-            }
+    val ink = rememberCalendarInk(band)
+    Row(modifier.glassBand(band), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        if (names.size > 1) ViewLabel(names, front, pos, ink, Modifier.weight(1f, fill = false))
+        // 2 つで 1 組のボタン（つながった側の角だけ小さい）
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            val outer = Dimens.minTouchTarget / 2
+            GlassButton(R.drawable.ic_huge_chevron_left, stringResource(R.string.calendar_previous_day), RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = Spacing.s, bottomEnd = Spacing.s)) { onDay(-1) }
+            GlassButton(R.drawable.ic_huge_chevron_right, stringResource(R.string.calendar_next_day), RoundedCornerShape(topStart = Spacing.s, bottomStart = Spacing.s, topEnd = outer, bottomEnd = outer)) { onDay(1) }
+        }
+    }
+}
+
+/** 今のビューの名前。切り替えの動きにそのまま付いて、上下に入れ替わる。 */
+@Composable
+private fun ViewLabel(names: List<String>, front: Int, pos: () -> Float, ink: CalendarInk, modifier: Modifier) {
+    val style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, shadow = ink.halo)
+    val now = names.getOrNull(front).orEmpty()
+    Layout(
+        content = { names.forEach { Text(it, style = style, color = ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        modifier = modifier.clearAndSetSemantics { contentDescription = now; liveRegion = LiveRegionMode.Polite },
+    ) { measurables, constraints ->
+        val texts = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val far = texts.indices.map { stackOffset(it, pos(), texts.size) }
+        val near = far.map { (1f - abs(it)).coerceAtLeast(0f) }
+        val h = texts.maxOf { it.height }
+        val w = texts.indices.sumOf { (texts[it].width * near[it]).toDouble() }.roundToInt()
+        layout(w, h) {
+            texts.forEachIndexed { i, p -> if (near[i] > 0f) p.placeWithLayer(w - p.width, 0) { alpha = near[i] * near[i]; translationY = far[i] * h } }
         }
     }
 }

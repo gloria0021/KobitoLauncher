@@ -198,9 +198,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 外から開くページ（SettingsActivity の PAGE_*）。値ではなく、作るたびに別のものとして比べる。 */
+class StartPage(val name: String)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
+fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val app = context.launcherApp
@@ -309,7 +312,7 @@ fun SettingsScreen(onBack: () -> Unit, startWithFeed: Int = 0) {
 
     // 階層（最初の画面は項目の一覧、押すとその項目のページ。非表示のアプリはアプリ一覧の下の 3 階層目。マスター指定 2026-12-18）
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
-    LaunchedEffect(startWithFeed) { if (startWithFeed > 0) page = SettingsPage.Feed }
+    LaunchedEffect(start) { when (start?.name) { SettingsActivity.PAGE_FEED -> page = SettingsPage.Feed; SettingsActivity.PAGE_CALENDAR -> page = SettingsPage.Calendar } }
     val feedRepo = app.feed
     val feedList = androidx.compose.foundation.lazy.rememberLazyListState()
     val haptics = jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics.current

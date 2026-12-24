@@ -22,6 +22,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,12 +80,13 @@ import kotlin.math.sin
 
 /**
  * 日ビュー。時刻の目盛りに予定の帯を置き、今の線を引く（置き方は Zen カレンダーの [DayViewBuilder]）。
- * 帯は始まりの時刻から下へ伸びて現れ、今の線は弦のようにしなって落ち着く。進行中の予定は浮き、題は線をよける。
+ * 今の線は範囲の始まりから今の時刻まで下り、通り過ぎた帯から下へ伸びて現れ、着くと弦のようにしなって落ち着く（マスター指定 2026-12-24）。進行中の予定は浮き、題は線をよける。
+ * [line] は線の下り具合（0〜1）。引き出した割合のほか、上下のスワイプで入ってくる割合にも付く。
  */
 @Composable
 internal fun DayGridView(
     day: CalendarDay, view: CalendarView, at: Instant, today: LocalDate, now: Animatable<Float, *>,
-    reveal: () -> Float, pulse: CalendarPulse, ink: CalendarInk, textScale: Float, corner: Dp, edge: Color, modifier: Modifier = Modifier,
+    reveal: () -> Float, line: () -> Float, pulse: CalendarPulse, ink: CalendarInk, textScale: Float, corner: Dp, edge: Color, modifier: Modifier = Modifier,
 ) {
     val agenda = day.agenda
     val zone = agenda.zone
@@ -113,7 +115,7 @@ internal fun DayGridView(
             fun yOf(minute: Float, unit: Float) = (minute - startMin) / 60f * unit
             val hourPx = with(density) { hourH.toPx() }
             val topPx = with(density) { top.toPx() }
-            fun lineY(): Float = topPx + yOf(now.value, hourPx)
+            fun lineY(): Float = topPx + yOf(now.value, hourPx) * smooth(0f, LINE_ARRIVES, line())
             // 罫線は左から引かれる
             val grid = ink.text.copy(alpha = 0.16f)
             Box(Modifier.fillMaxSize().drawBehind {
@@ -137,16 +139,23 @@ internal fun DayGridView(
             val places = remember(model.blocks, twoLines, hourH) { DayViewBuilder.layout(model.blocks, twoLines / (hourH / 60)) }
             val seen = remember(model.blocks, places) { DayViewBuilder.visibleMinutes(model.blocks, places) }
             val leastH = with(density) { title.lineHeight.toDp() } + Spacing.xs
+            // 過ぎた・進行中の予定は、下りてきた線が始まりを通ったら。これからの予定は、線が今に着くころ上から順に
+            fun appears(start: Int): Boolean {
+                val r = reveal()
+                val far = start / model.totalMinutes.toFloat()
+                val minute = now.targetValue - startMin
+                return if (!inRange) r > 0.16f + 0.5f * far else if (start <= minute) r > 0.04f && minute * smooth(0f, LINE_ARRIVES, r) >= start - 1f else r > 0.4f + 0.5f * far
+            }
             model.blocks.forEachIndexed { i, b ->
                 key(b.slice.instance.eventId, b.startMinute) {
                     Block(
-                        b, places[i], seen[i], hourH, leastH, maxHeight - top, gridW, zone, at, live, now = { lineY() - topPx }, inRange, reveal, model.totalMinutes, ink, title, meta, corner, edge,
+                        b, places[i], seen[i], hourH, leastH, maxHeight - top, gridW, zone, at, live, now = { lineY() - topPx }, inRange, reveal, appears = { appears(b.startMinute) }, ink, title, meta, corner, edge,
                         CalendarLabels.owners(day.names, b.slice.instance.calendarIds, stringResource(R.string.calendar_owners_all)),
                         Modifier.offset(left + CalendarDimens.blockInset + gridW * places[i].left, top + hourH * (b.startMinute / 60f)),
                     )
                 }
             }
-            if (inRange) NowLine(at, zone, { lineY() }, reveal, pulse, ink, hour, left)
+            if (inRange) NowLine(at, zone, { lineY() }, line, pulse, ink, hour, left)
         }
         if (model.afterCount > 0) Text(stringResource(R.string.calendar_after, model.afterCount), style = hour, color = ink.sub, modifier = Modifier.padding(start = labelW + Spacing.s).graphicsLayer { alpha = reveal() })
     }
@@ -158,7 +167,7 @@ private const val GRID_STEP = 2
 @Composable
 private fun Block(
     b: DayBlock, place: BlockPlacement, visible: Int?, hourH: Dp, leastH: Dp, room: Dp, gridW: Dp, zone: ZoneId, at: Instant, live: Boolean, now: () -> Float, inRange: Boolean,
-    reveal: () -> Float, totalMinutes: Int, ink: CalendarInk, title: TextStyle, meta: TextStyle, corner: Dp, edge: Color, owner: String?, modifier: Modifier,
+    reveal: () -> Float, appears: () -> Boolean, ink: CalendarInk, title: TextStyle, meta: TextStyle, corner: Dp, edge: Color, owner: String?, modifier: Modifier,
 ) {
     val context = LocalContext.current
     val res = LocalResources.current
@@ -171,8 +180,8 @@ private fun Block(
     val h = maxOf(minuteH * (b.endMinute - b.startMinute) - CalendarDimens.blockGap, leastH).coerceAtMost((room - minuteH * b.startMinute).coerceAtLeast(leastH))
     val w = (gridW * (place.right - place.left) - if (place.right < 0.999f) CalendarDimens.blockGap else 0.dp).coerceAtLeast(0.dp)
     val ongoing = live && inRange && b.slice.visibleStart <= at && at < b.slice.visibleEnd
-    val far = b.startMinute / totalMinutes.toFloat()
-    val shown by remember(far) { derivedStateOf { reveal() > 0.16f + 0.5f * far } }
+    val rises by rememberUpdatedState(appears)
+    val shown by remember { derivedStateOf { rises() } }
     // 始まりの時刻から下へ伸びる
     val grow by animateFloatAsState(if (shown) 1f else 0f, motion.defaultSpatialSpec(), label = "dayBlock")
     val lift by animateFloatAsState(if (ongoing) 1f else 0f, motion.defaultSpatialSpec(), label = "dayBlockLift")
@@ -246,13 +255,13 @@ private val GLOW = 46.dp
 /** これより細い帯は、時刻をやめて題だけにする。 */
 private val MIN_META = 84.dp
 
-/** 今の線。引いた分だけ左から伸び、開ききった・予定が始まった時に 1 回しなる。 */
+/** 今の線。範囲の始まりで左から引かれ、[line] の分だけ今へ下りる。着いた・予定が始まった時に 1 回しなる。 */
 @Composable
-private fun NowLine(at: Instant, zone: ZoneId, y: () -> Float, reveal: () -> Float, pulse: CalendarPulse, ink: CalendarInk, style: TextStyle, left: Dp) {
+private fun NowLine(at: Instant, zone: ZoneId, y: () -> Float, line: () -> Float, pulse: CalendarPulse, ink: CalendarInk, style: TextStyle, left: Dp) {
     val path = remember { Path() }
     val petal = remember { Path() }
     Box(Modifier.zIndex(2f).fillMaxSize().drawBehind {
-        val e = smooth(0.3f, 1f, reveal())
+        val e = smooth(0f, 0.3f, line())
         if (e <= 0f) return@drawBehind
         val x0 = left.toPx()
         val x1 = size.width
@@ -278,7 +287,7 @@ private fun NowLine(at: Instant, zone: ZoneId, y: () -> Float, reveal: () -> Flo
     }) {
         Text(
             clock(at, zone), style = style.copy(fontWeight = FontWeight.Bold, shadow = null), color = if (ink.night) Color.Black.copy(alpha = 0.85f) else Color.White, maxLines = 1,
-            modifier = Modifier.offset { IntOffset(0, (y() - (style.lineHeight.toPx() + 4.dp.toPx()) / 2f).roundToInt()) }.graphicsLayer { alpha = smooth(0.3f, 0.8f, reveal()) }
+            modifier = Modifier.offset { IntOffset(0, (y() - (style.lineHeight.toPx() + 4.dp.toPx()) / 2f).roundToInt()) }.graphicsLayer { alpha = smooth(0.5f, 0.95f, line()) }
                 .background(ink.now, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }

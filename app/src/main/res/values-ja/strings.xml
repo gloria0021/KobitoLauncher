@@ -446,4 +446,7 @@
     <string name="calendar_color_reset">元の色に戻す</string>
     <string name="calendar_color_custom">ほかの色</string>
     <string name="page_indicator_calendar_cd">右へスワイプでカレンダー</string>
+    <string name="calendar_settings_cd">カレンダーの設定</string>
+    <string name="calendar_next_view">次のビュー</string>
+    <string name="calendar_previous_view">前のビュー</string>
 </resources>

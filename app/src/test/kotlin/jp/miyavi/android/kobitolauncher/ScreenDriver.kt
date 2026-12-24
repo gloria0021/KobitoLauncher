@@ -44,6 +44,11 @@ class ScreenDriver(activity: Activity) {
         n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
     }
 
+    /** 同じ文字のものを全部、上から順に。 */
+    fun all(text: String): List<SemanticsNode> = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.filter { n ->
+        n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
+    }.sortedBy { it.boundsInRoot.top }
+
     /** 読み上げの名前で探す。 */
     fun described(name: String): SemanticsNode? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.firstOrNull { n ->
         n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == name } == true

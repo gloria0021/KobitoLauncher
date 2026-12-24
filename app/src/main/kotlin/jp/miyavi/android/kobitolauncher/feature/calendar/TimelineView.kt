@@ -72,12 +72,13 @@ import kotlin.math.sin
 /**
  * タイムライン。1 日を 1 本の線で結び、通った所は予定の色、今いる所はクッキー形の印（形は Zen カレンダー）。
  * [reveal] は面の出ている割合。線は指で引いた分だけ今の時刻まで伸び、通り過ぎた所から予定が現れる（毎フレーム描く所で読む）。
+ * [line] は線の伸び具合。引き出した割合のほか、上下のスワイプで入ってくる割合にも付く。
  * [now] は今の分（ばねで動く。[minuteOf]）。
  */
 @Composable
 internal fun TimelineView(
     day: CalendarDay, view: CalendarView, at: Instant, today: LocalDate, now: Animatable<Float, *>,
-    reveal: () -> Float, side: Float, pulse: CalendarPulse, ink: CalendarInk, textScale: Float, scroll: ScrollState, modifier: Modifier = Modifier,
+    reveal: () -> Float, line: () -> Float, side: Float, pulse: CalendarPulse, ink: CalendarInk, textScale: Float, scroll: ScrollState, modifier: Modifier = Modifier,
 ) {
     val agenda = day.agenda
     val zone = agenda.zone
@@ -113,7 +114,8 @@ internal fun TimelineView(
         val last = lay.y.last()
         // 今の位置（別の日は、過ぎた日なら下の端、先の日なら上の端）
         fun nowY(): Float = if (live) lay.yOf(now.value) else if (past) last else first
-        fun tip(): Float = lerp(first, nowY(), smooth(0f, 0.92f, reveal()))
+        fun reach(part: Float): Float = lerp(first, nowY(), smooth(0f, LINE_ARRIVES, part))
+        fun tip(): Float = reach(line())
         val inDay = live && now.value > lay.minutes.first() && now.value < lay.minutes.last()
         val colors = MaterialTheme.colorScheme
         val total = with(density) { (lay.total + (CalendarDimens.sun + CalendarDimens.moon).toPx()).toDp() }
@@ -172,7 +174,7 @@ internal fun TimelineView(
                         val far = (y - first) / (last - first).coerceAtLeast(1f)
                         val passed by rememberUpdatedState(!live && past || live && now.targetValue >= lay.minutes[i])
                         // 線が通り過ぎたら現れる。これからの予定は、線が今に着くころ上から順に
-                        val shown by remember(y, far) { derivedStateOf { reveal().let { r -> if (passed && i < rows.lastIndex) r > 0.04f && tip() >= minOf(y, nowY()) - 2f else r > 0.4f + 0.5f * far } } }
+                        val shown by remember(y, far) { derivedStateOf { reveal().let { r -> if (passed && i < rows.lastIndex) r > 0.04f && reach(r) >= minOf(y, nowY()) - 2f else r > 0.4f + 0.5f * far } } }
                         val rise by animateFloatAsState(if (shown) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "timelineRow")
                         val scale = lay.scale[i]
                         val f = lay.font(scale)

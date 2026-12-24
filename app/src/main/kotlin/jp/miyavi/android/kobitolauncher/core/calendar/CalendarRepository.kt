@@ -50,6 +50,7 @@ class CalendarRepository(private val reader: CalendarReader) {
         /** [view] に出すカレンダー。自分のカレンダーが分からない端末では、全部を出す。 */
         fun pick(view: CalendarView, all: List<CalendarInfo>): Set<Long> = when (view.pick) {
             CalendarPick.All -> all
+            CalendarPick.Visible -> all.filter { it.visible }.ifEmpty { all }
             CalendarPick.Primary -> all.filter { it.isPrimary }.ifEmpty { all }
             CalendarPick.Chosen -> all.filter { it.key in view.calendars }
         }.mapTo(LinkedHashSet()) { it.id }
