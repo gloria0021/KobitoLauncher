@@ -8,7 +8,7 @@
 |---|---|
 | `core/calendar/` | 1 日の並び・空き・重なり・縮め方・色の計算（Zen カレンダーの `core/` から移した。試験も）。`CalendarReader` が CalendarContract を読む窓口、`CalendarRepository` がビューごとに 1 日分を組む |
 | `feature/feed/SidePanel.kt` | ホームの隣から引き出す面の土台（元は `OriginalFeed`）。フィードとカレンダーで共通。`SideOrder` が並ぶ順番 |
-| `feature/calendar/` | `CalendarPanel`（見出し・ビューの切り替え・読み込み）、`CalendarBar`（下の 3 つ組）、`TimelineView`、`DayGridView`、`CalendarPulse`（今の印の動きと、クッキー・太陽・月の描き方） |
+| `feature/calendar/` | `CalendarPanel`（見出し・ビューの切り替え・読み込み）、`CalendarDial`（下の操作。ビューの名前と日付のダイヤル）、`TimelineView`、`DayGridView`、`CalendarPulse`（今の印の動きと、クッキー・太陽・月の描き方） |
 | `feature/settings/CalendarSettings.kt` | 許可のカード・ビューの一覧・カレンダーの色 |
 | `core/designsystem/CalendarLook.kt` | 寸法と色 |
 

@@ -49,7 +49,7 @@ class CalendarScreenTest {
     private val fake = FakeCalendars().fill()
     private var controller: org.robolectric.android.controller.ActivityController<LauncherActivity>? = null
     private var time = FakeCalendars.at(13, 12)
-    private val views = listOf(
+    private var views = listOf(
         CalendarView("own", pick = CalendarPick.Primary, startHour = 7, endHour = 22),
         CalendarView("work", "仕事", CalendarViewMode.Day, CalendarPick.Chosen, setOf("k-school")),
     )
@@ -141,6 +141,22 @@ class CalendarScreenTest {
         assertEquals(false to false, a.open())
     }
 
+    /** 名前がどれだけ長くても、ダイヤルの幅は同じ。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.names"]) fun longNamesKeepTheDial() {
+        views = listOf(views[0], views[0].copy(id = "mid", name = "家族の予定"), views[0].copy(id = "long", name = "キッズAIスクールハックの全部の予定"))
+        home(feed = false) { s, _ ->
+            s.right()
+            val rest = s.described("12月24日木曜日")!!.boundsInRoot
+            s.shot("n1_short")
+            s.swipe(s.at(0.5f, 0.75f), s.at(0.5f, 0.25f)); s.pass(1500)
+            assertNotNull(s.described("家族の予定")); assertEquals(rest, s.described("12月24日木曜日")!!.boundsInRoot)
+            s.shot("n2_mid")
+            s.swipe(s.at(0.5f, 0.75f), s.at(0.5f, 0.25f)); s.pass(1500)
+            assertNotNull(s.described("キッズAIスクールハックの全部の予定")); assertEquals(rest, s.described("12月24日木曜日")!!.boundsInRoot)
+            s.shot("n3_long")
+        }
+    }
+
     /** 空きの間は、空きが大きなカードになる。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.free"]) fun freeTimeTakesTheStage() {
         time = FakeCalendars.at(15, 0)
@@ -174,18 +190,24 @@ class CalendarScreenTest {
     @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.cal.glass"]) fun looksOverWallpaper() = home(feed = false, glass = true) { s, a ->
         s.right()
         s.shot("c8_glass_timeline")
-        // 前後の日へ
-        s.touch(s.described("次の日")!!.boundsInRoot.center, 40); s.pass(1500)
+        // ダイヤルの隣の日を押す
+        fun dial(day: String) = s.described(day)!!.boundsInRoot
+        val step = 54 * s.decor.resources.displayMetrics.density
+        val rest = dial("12月24日木曜日")
+        s.touch(rest.center + Offset(step, 0f), 40); s.pass(1500)
         assertNotNull(s.find("明日")); assertNotNull(s.find("買い物")); assertNull(s.find("友人とランチ"))
         s.shot("c9_tomorrow")
+        assertEquals("「今日 ↩」になっても、ダイヤルの幅は変わらない", rest, dial("12月25日金曜日"))
         s.touch(s.described("自分、今日へ戻る")!!.boundsInRoot.center, 40); s.pass(1500)
-        assertNotNull("ビューの名前を押すと今日へ", s.find("友人とランチ"))
-        val name = s.described("自分")!!.boundsInRoot
-        assertTrue("前の日・名前・次の日の並び", s.described("前の日")!!.boundsInRoot.right <= name.left && name.right <= s.described("次の日")!!.boundsInRoot.left)
-        s.touch(name.center, 40); s.pass(900)
-        assertNotNull("今日なら、押しても日は変わらない", s.find("友人とランチ"))
-        s.touch(s.described("前の日")!!.boundsInRoot.center, 40); s.pass(1500)
-        s.tap("昨日"); s.pass(1500)
+        assertNotNull("名前の所を押すと今日へ", s.find("友人とランチ"))
+        assertTrue("名前はダイヤルの左", s.described("自分")!!.boundsInRoot.right <= rest.left)
+        // なぞると日が進み、面は閉じない
+        s.drag(android.os.SystemClock.uptimeMillis(), rest.center + Offset(step, 0f), rest.center - Offset(step * 1.2f, 0f)) { s.pass(120); s.shot("c14_dial"); s.pass(200) }
+        s.pass(1200)
+        assertEquals(true to false, a.open())
+        assertNotNull("2 日先", s.described("12月26日土曜日"))
+        s.touch(rest.center - Offset(step, 0f), 40); s.pass(1500)
+        s.tap("明日"); s.pass(1500)
         assertNotNull("見出しを押しても今日へ", s.find("友人とランチ"))
         s.swipe(s.at(0.5f, 0.75f), s.at(0.5f, 0.25f)); s.pass(1500)
         assertNotNull(s.described("仕事"))

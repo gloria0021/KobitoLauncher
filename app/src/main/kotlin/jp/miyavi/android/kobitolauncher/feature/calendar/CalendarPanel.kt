@@ -137,7 +137,7 @@ private class Loaded(val date: LocalDate, val zone: ZoneId, val days: Map<String
 
 /**
  * ホームの隣のカレンダー（specs/003-calendar-pane。モック kobitolauncher-calendar）。引いた分だけ線が今まで伸び、上下のスワイプで
- * ビューを切り替える（ウィジェットのスタックと同じ動き。今のビューの名前は下の 3 つ組の真ん中）。予定は端末のカレンダーから読むだけで、手元に残さない。
+ * ビューを切り替える（ウィジェットのスタックと同じ動き。今のビューの名前は下の操作の左）。予定は端末のカレンダーから読むだけで、手元に残さない。
  *
  * [outer] は、この左隣の面（フィード）。無ければ null。[side] は引き出す向き。
  */
@@ -239,6 +239,7 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     }
     val scrolls = remember { mutableStateMapOf<String, androidx.compose.foundation.ScrollState>() }
     val stage = remember { arrayOf(Rect.Zero) }
+    val dial = remember { arrayOf(Rect.Zero) }
     val outerNow by rememberUpdatedState(outer)
     val stackOn = rememberUpdatedState(n > 1)
 
@@ -269,6 +270,8 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     // 出し入れの途中は、ホームの方でつかむ
                     if (pane.open.value < 1f || down.isConsumed) return@awaitEachGesture
+                    // 日付のダイヤルをなぞるときは、面を出し入れしない
+                    if (down.position in dial[0]) return@awaitEachGesture
                     val slop = viewConfiguration.touchSlop
                     val caught = pos.isRunning
                     if (caught) scope.launch { pos.stop() }
@@ -367,9 +370,9 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                 if (n > 1) StackIndicator(n, { pos.value }, { dots.value }, Modifier.align(Alignment.CenterEnd).zIndex(2f))
             }
             val names = LocalResources.current.let { r -> views.map { r.viewName(it) } }
-            CalendarBar(
-                names, front, { pos.value }, away = offset != 0, onDay = { offset = (offset + it).coerceIn(-DAYS_MAX, DAYS_MAX) }, onToday = { offset = 0 },
-                Modifier.fillMaxWidth().ridesIn(pane, side).padding(start = Spacing.l, end = Spacing.l, top = Spacing.s, bottom = Spacing.m),
+            CalendarDial(
+                names, front, { pos.value }, today, offset, DAYS_MAX, onDay = { offset = it.coerceIn(-DAYS_MAX, DAYS_MAX) },
+                Modifier.fillMaxWidth().ridesIn(pane, side).padding(start = Spacing.l, end = Spacing.l, top = Spacing.s, bottom = Spacing.m).onGloballyPositioned { dial[0] = it.boundsInRoot() },
             )
         }
     }

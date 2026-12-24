@@ -26,11 +26,11 @@ object CalendarDimens {
     /** 「今」の大きなカード。 */
     val nowCorner = 32.dp
     val nowPad = 20.dp
-    /** 下の 3 つ組（前の日・ビューの名前・次の日）の高さと幅、押したときに広がる幅。 */
-    val barHeight = 64.dp
-    val barSide = 76.dp
-    val barName = 158.dp
-    val barGrow = 28.dp
+    /** 下の操作: 全体の高さ、名前の所の幅（名前の長さで変えない）、ダイヤルの 1 日の幅、選んだ日の印の半径。 */
+    val dialHeight = 72.dp
+    val dialName = 124.dp
+    val dialStep = 54.dp
+    val dialMark = 31.dp
     val dot = 6.dp
     val cookie = 12.dp
     val sun = 38.dp
