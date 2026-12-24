@@ -305,6 +305,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     calendarPane.bind(scope, { hapticsRef.value }, { removed })
     calendarPane.stage.entrance = settings.feedEntrance
     calendarPane.stage.dp = original.stage.dp
+    // 奥の面が覆いきったら、手前の面は仕事を休む
+    original.over = calendarPane.takeIf { !settings.calendarBeforeFeed }
+    calendarPane.over = original.takeIf { settings.calendarBeforeFeed }
     val calendarFirst = rememberUpdatedState(settings.calendarBeforeFeed)
     /** ホームで右へ引くと出る面と、その奥の面（使えるものだけ）。 */
     fun firstSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
@@ -653,7 +656,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     slideLift[0] = { s, at ->
         val item = GridPlacement.findItem(layoutRef.value, s.id)
         // 絵の真ん中が指に付くように持ち上げる
-        if (item != null) startItemDrag(item, null, s.origin, s.bounds.translate(at - if (s.origin is DragOrigin.Dock) s.bounds.center else s.face.center), at, withMenu = false)
+        if (item != null) startItemDrag(item, null, s.origin, s.bounds.translate(at - if (s.origin is DragOrigin.Dock) s.bounds.center else s.face.center), at, withMenu = false).also {
+            // もう引き出した後なので、動かし始めるのを待たない（ここで離しても、この場所に置ける）
+            drag.move(at, 0f)
+        }
         else slide.clear()
     }
     val slideTop = androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
@@ -706,6 +712,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     slide.clear()
+                    drag.cancel()
                     // ウィジェットを押した直後にホームが隠れた: ウィジェットからアプリが開いた
                     if (widgetTapId != null && SystemClock.uptimeMillis() - widgetTapAt < WIDGET_LAUNCH_WINDOW_MS && launchDepth.value == 0f) {
                         launchingWidget = widgetTapId
@@ -904,11 +911,15 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 // ドラッグ中の指: 子より先に見て、ページをまたいでも追い続ける
                 .pointerInput(drag) {
                     awaitPointerEventScope {
+                        // ドラッグしている指。ほかの指が触れても離れても、この指だけを追う
+                        var finger: androidx.compose.ui.input.pointer.PointerId? = null
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            // フォルダの列: 長押しした指をそのまま追う。開いたままの間は、次に触った指も受ける（列の外なら閉じるだけ）
+                            if (!slide.held && !drag.isActive) finger = null
+                            // 小のフォルダを広げた面: 長押しした指をそのまま追う。開いたままの間は、次に触った指も受ける（アプリの無い所なら閉じるだけ）
                             if (slide.held) {
                                 val change = event.changes.firstOrNull() ?: continue
+                                finger = change.id
                                 when {
                                     event.changes.count { it.pressed } > 1 -> slide.fold()
                                     change.pressed -> slide.move(change.position, slop)
@@ -924,14 +935,22 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                 event.changes.forEach { it.consume() }
                                 continue
                             }
+                            // 戻りかけの面も、見えている間は面が受ける
+                            if (event.changes.firstOrNull { it.pressed && !it.previousPressed }?.let { slide.catch(it.position) } == true) {
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
                             if (!drag.isActive || drag.settling) continue
-                            val change = event.changes.firstOrNull() ?: continue
+                            val change = (if (finger == null) event.changes.firstOrNull() else event.changes.firstOrNull { it.id == finger })
+                            if (change == null) { if (finger != null) drag.cancel(); continue }
+                            finger = change.id
                             if (change.pressed) {
                                 drag.move(change.position, slop)
                                 // 持ち上げている間の指はドラッグのもの（アプリ一覧の開閉やページ送りに渡さない）
                                 change.consume()
                             } else {
-                                drag.end()
+                                // 端末に取り上げられた指は、離したことにしない
+                                if (change.isConsumed) drag.cancel() else drag.end()
                                 change.consume()
                             }
                         }
@@ -1325,7 +1344,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 )
             }
 
-            // フォルダの列（小のフォルダの長押し）
+            // 小のフォルダを広げた面（長押し）
             slide.session?.let { s ->
                 val f = GridPlacement.findItem(layout, s.id) as? FolderItem ?: return@let
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (slide.phase == FolderSlide.Phase.Launch) (1f - launchDepth.value * 2f).coerceIn(0f, 1f) else 1f }) {

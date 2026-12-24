@@ -230,11 +230,11 @@ internal fun CalendarColorsList(settings: LauncherSettings, calendars: List<Cale
     val motion = MaterialTheme.motionScheme
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var custom by remember { mutableStateOf<CalendarInfo?>(null) }
-    fun set(c: CalendarInfo, argb: Int?) = commit(settings.copy(calendarColors = if (argb == null) settings.calendarColors - c.key else settings.calendarColors + (c.key to argb)))
-    custom?.let { c -> CustomColorDialog(settings.calendarColors[c.key] ?: c.color, onDismiss = { custom = null }) { custom = null; set(c, it or (0xFF shl 24)) } }
+    fun set(c: CalendarInfo, argb: Int?) = commit(settings.copy(calendarColors = (settings.calendarColors - setOfNotNull(c.key, c.alias)).let { if (argb == null) it else it + (c.key to argb) }))
+    custom?.let { c -> CustomColorDialog(c.colorIn(settings.calendarColors) ?: c.color, onDismiss = { custom = null }) { custom = null; set(c, it or (0xFF shl 24)) } }
     if (calendars.isEmpty()) Note(stringResource(R.string.calendar_none))
     calendars.forEachIndexed { i, c ->
-        val now = settings.calendarColors[c.key] ?: c.color
+        val now = c.colorIn(settings.calendarColors) ?: c.color
         Column(Modifier.padding(horizontal = Spacing.l, vertical = 1.dp).fillMaxWidth().clip(groupShape(i, calendars.size)).background(colors.surfaceContainerHigh)) {
             Row(Modifier.fillMaxWidth().clickable { opened = if (opened == c.key) null else c.key }.heightIn(min = 64.dp).padding(horizontal = Spacing.l, vertical = Spacing.s), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
                 Box(Modifier.size(32.dp).background(Color(now), CircleShape))
@@ -256,7 +256,7 @@ internal fun CalendarColorsList(settings: LauncherSettings, calendars: List<Cale
                     }
                     Row {
                         TextButton({ custom = c }) { Text(stringResource(R.string.calendar_color_custom)) }
-                        if (c.key in settings.calendarColors) TextButton({ set(c, null) }) { Text(stringResource(R.string.calendar_color_reset)) }
+                        if (c.colorIn(settings.calendarColors) != null) TextButton({ set(c, null) }) { Text(stringResource(R.string.calendar_color_reset)) }
                     }
                 }
             }

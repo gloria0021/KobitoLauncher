@@ -75,6 +75,26 @@ class DockDragTest {
         assertEquals(listOf(6L, 5L, 7L), r.layout.dock.take(3).map { it!!.id })
     }
 
+    /** 端末に指を取り上げられた・ホームが隠れた: 候補があっても、待っている候補があっても、どこにも置かない。 */
+    @Test fun takenAwayFingerPlacesNothing() = runTest {
+        for (wait in listOf(0L, 200L, 1_000L)) {
+            val r = Rig(this)
+            r.lift(); r.drag.move(center(1) + Offset(35f, 0f), 8f); advanceTimeBy(wait)
+            r.drag.cancel(); advanceTimeBy(2_000)
+            assertNull(r.committed); assertEquals(listOf(5L, 6L, 7L), r.layout.dock.take(3).map { it!!.id })
+            assertEquals("片付く", false, r.drag.isActive)
+        }
+    }
+
+    /** 引き出して持ち上げたフォルダは、その場で離しても、そこに置ける（もう一度動かすのを待たない）。 */
+    @Test fun liftedByPullingIsAlreadyMoving() = runTest {
+        val r = Rig(this)
+        r.drag.start(app(5), DragOrigin.Dock(0), slot(0), center(0)) {}
+        r.drag.move(center(0), 0f); assertEquals(false, r.drag.pending)
+        r.drag.move(center(1), 8f); r.drag.end(); advanceTimeBy(100)
+        assertEquals(DropTarget.DockSlot(1), r.committed)
+    }
+
     @Test fun neighbourMakesRoomBeforeRelease() = runTest {
         val r = Rig(this)
         r.lift()

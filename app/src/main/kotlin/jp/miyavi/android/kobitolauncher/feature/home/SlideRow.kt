@@ -205,15 +205,23 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         layout()
     }
 
-    /** 開いたままの面を触り直した。指の下のアプリを選び、そこから続ける。面の外なら false。 */
+    /** 今見えている面の中か。戻りかけの小さな面は、もう触れないものとして扱う（下のホームに任せる）。 */
+    fun covers(at: Offset): Boolean = open.x > CATCH && edgeAt(flip(at.x), at.y) <= 0f
+
+    /** 開いたまま・戻りかけの面を触り直した。今見えている指の下のアプリを選び、そこから続ける。アプリの無い所なら、何も変えずに false。 */
     fun touch(at: Offset): Boolean {
-        val x = flip(at.x)
-        if (x < row.left || x > row.right || at.y < row.top - HUMP * dp || at.y > row.bottom + DRIP * dp) return false
-        val i = cells.indices.minByOrNull { hypot(cells[it].at.x - x, cells[it].at.y + (GAP * dp + m.label) / 2f - at.y) } ?: return false
-        finger = x; anchor = x; origin = i; fromFirst = false; near.to = 1f; outside = false; away = 0f
+        if (!covers(at)) return false
+        val i = cells.indices.filter { holds(cells[it], at) }.minByOrNull { hypot(cells[it].x - at.x, cells[it].y - at.y) } ?: return false
+        finger = flip(at.x); anchor = finger; origin = i; fromFirst = false; outside = false; away = 0f
+        open.to = 1f; near.to = 1f; carry.to = 0f
+        cells.forEach { it.delay = 0f; it.fly.to = 1f }
         choose(i)
         return true
     }
+
+    /** [at] が、今描いている [c] のアイコンと名前の範囲か。 */
+    private fun holds(c: Cell, at: Offset): Boolean =
+        abs(at.x - c.x) <= cellWidth / 2f && at.y >= c.y - c.size / 2f - PAD_TOP * dp && at.y <= c.nameY + m.label / 2f + PAD_BOTTOM * dp
 
     /** 指が動いた。[away] と [out] で、外れたかが分かる。[press] は指を置いた高さ。横へは、どれだけ動かしても外れない。 */
     fun move(at: Offset, press: Float) {
@@ -305,6 +313,9 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     /** 今の面（裏返した座標）と角の丸み。 */
     private var plate = Rect.Zero
     private var corner = 0f
+    /** このコマで動いている（選んでいる・戻りかけの）ものの番号と、板をふくらませるもの。輪郭の計算は、これだけを見る。 */
+    private val hot = ArrayList<Int>()
+    private val swell = ArrayList<Cell>()
 
     /** 面が [r] のときの、[i] 番のアイコンの真ん中（何も選んでいないとき）。 */
     private fun home(i: Int, r: Rect) = Offset(
@@ -328,20 +339,22 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         corner = lerp(side * SmallFolderRatio.FLAP_CORNER, CORNER * dp, p.coerceIn(0f, 1f))
 
         val top = plate.center.y - row.height / 2f
-        val homes = List(n) { home(it, plate) }
-        val hot = cells.indices.filter { abs(cells[it].pick.x) > 0.001f }
-        focus = (hot.maxOfOrNull { cells[it].pick.x } ?: 0f).coerceIn(0f, 1f)
+        hot.clear(); swell.clear(); focus = 0f
+        cells.forEachIndexed { i, cell ->
+            if (abs(cell.pick.x) > 0.001f) { hot += i; focus = max(focus, cell.pick.x.coerceIn(0f, 1f)) }
+            if (cell.pick.x > 0f) swell += cell
+        }
         val base = min(m.icon, cellWidth * 0.84f)
         cells.forEachIndexed { i, cell ->
             val s = cell.pick.x.coerceIn(-0.1f, 1.2f)
-            val home = homes[i]
+            val home = home(i, plate)
             val size = base * (1f + PICK_GROW * s)
             var x = home.x; var y = home.y
             // 選んだものは外へ出て、隣は少しよける。一番上の段は、板の上の縁を押し上げる所まで上がる
             if (columns > 1) x += when (i % columns) { 0 -> -OUTWARD; columns - 1 -> OUTWARD; else -> 0f } * dp * s
             y += s * if (line(i) == 0) min(0f, top - (HUMP - RIM) * dp + base * (1f + PICK_GROW) / 2f - (home.y + scroll)) else -RISE * dp
             for (k in hot) if (k != i) {
-                val d = home - homes[k]; val far = d.getDistance()
+                val d = home - home(k, plate); val far = d.getDistance()
                 val push = cells[k].pick.x * YIELD * dp * exp(-(far / (YIELD_FAR * dp)).let { it * it }) / far
                 x += d.x * push; y += d.y * push * 0.6f
             }
@@ -376,8 +389,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         val opened = ((open.x - 0.375f) / 0.625f).coerceIn(0f, 1f)
         if (opened == 0f) return d
         val melt = MELT * dp
-        cells.forEach { c ->
-            if (c.pick.x <= 0f) return@forEach
+        for (c in swell) {
             val shut = ((1f - c.pick.x).coerceAtLeast(0f) * SHUT_PICK + (1f - opened) * SHUT_OPEN) * dp
             val round = (c.wrap - RIM * dp) * 2f * m.round + RIM * dp
             val icon = boxAt(x, y, c.at.x, c.at.y, c.wrap, c.wrap, round) + shut
@@ -421,7 +433,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
             var at = 0f
             while (true) {
                 val o = from + way * at
-                val hot = cells.any { it.pick.x > 0f && (it.at - o).getDistance() < it.wrap * 1.5f + (MELT + COARSE) * dp }
+                val hot = swell.any { (it.at - o).getDistance() < it.wrap * 1.5f + (MELT + COARSE) * dp }
                 at += (if (hot) FINE else if (dripping) DRIP_FINE else COARSE) * dp
                 if (at >= length) break
                 val q = from + way * at
@@ -442,14 +454,15 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     /** 面の縁で切る（送られて隠れた段が、面の外へはみ出さない）。広がる途中は、飛んでいるアイコンを切らない。 */
     val clips: Boolean get() = open.x > 0.9f && open.to > 0.9f && cells.all { it.fly.x > 0.9f }
 
-    /** 見えている番号の範囲（1 段余分に）。この外は組まない。 */
+    /** フォルダの絵に見えている初めの数個が、始めと終わりに要る。 */
+    val showsCover: Boolean get() { tick; return open.x <= 0.98f || open.to < 1f }
+
+    /** 見えている番号の範囲（1 段余分に）。この外は、[showsCover] の数個のほかは組まない。 */
     fun visible(): IntRange {
         tick
         if (seen >= lines) return cells.indices
         val from = ((scroll / cellHeight).toInt() - 1).coerceAtLeast(0) * columns
-        val to = min(cells.lastIndex, ((scroll / cellHeight).toInt() + seen + 2) * columns - 1)
-        // 板に見えている 4 つは、始めと終わりに要る
-        return if (open.x > 0.98f && open.to >= 1f) from..to else 0..max(to, min(FolderSlots.SHOWN, cells.size) - 1)
+        return from..min(cells.lastIndex, ((scroll / cellHeight).toInt() + seen + 2) * columns - 1)
     }
 
     companion object {
@@ -504,6 +517,8 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         private const val STAGGER = 0.05f
         private const val LATE = 0.012f
         private const val LANDED = 0.015f
+        /** 戻りかけの面を、つかみ直せる開き具合の下限。 */
+        private const val CATCH = 0.35f
         /** 輪郭の細かさ（角の点の数、縁の刻み dp）と、縁を探す回数の上限。 */
         private const val ARC = 28
         private const val SEEK = 24

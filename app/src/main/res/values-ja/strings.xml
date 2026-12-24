@@ -434,6 +434,7 @@
     <string name="calendar_view_hours">時刻の範囲</string>
     <string name="calendar_view_hours_value">%1$d:00 〜 %2$d:00</string>
     <string name="calendar_view_count">%1$s・%2$d 個のカレンダー</string>
+    <string name="calendar_failed">予定を読み込めませんでした。カレンダーを閉じて開き直すと、もう一度読み込みます。</string>
     <string name="calendar_none">この端末にカレンダーがありません</string>
     <string name="calendar_section_look">予定の見え方</string>
     <string name="calendar_text_size">文字の大きさ</string>

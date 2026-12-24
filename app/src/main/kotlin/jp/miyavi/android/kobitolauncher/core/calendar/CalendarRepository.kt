@@ -25,13 +25,13 @@ class CalendarRepository(private val reader: CalendarReader) {
 
     suspend fun calendars(): List<CalendarInfo> = withContext(Dispatchers.IO) { runCatching { reader.calendars() }.getOrDefault(emptyList()) }
 
-    /** [date] の、[views] それぞれの予定（鍵はビューの id）。読めなければ null。端末への問い合わせは、ビューの数によらず 1 回。 */
+    /** [date] の、[views] それぞれの予定（鍵はビューの id）。読めなければ null。端末への問い合わせは、ビューの数によらず 1 回。待つのをやめたら、問い合わせも止める。 */
     suspend fun load(views: List<CalendarView>, date: LocalDate, zone: ZoneId, colors: Map<String, Int>): Map<String, CalendarDay>? = withContext(Dispatchers.IO) {
         if (!reader.granted()) return@withContext null
         runCatching {
             val all = reader.calendars()
             val picked = views.associate { it.id to pick(it, all) }
-            val tint = all.mapNotNull { c -> colors[c.key]?.let { c.id to it } }.toMap()
+            val tint = all.mapNotNull { c -> c.colorIn(colors)?.let { c.id to it } }.toMap()
             val (from, _) = AgendaBuilder.queryWindow(date, zone)
             val (_, to) = AgendaBuilder.queryWindow(date.plusDays(1), zone)
             val events = reader.instances(from, to, picked.values.flatten().toSet()).map { e -> if (e.ownColor) e else tint[e.calendarId]?.let { e.copy(color = it) } ?: e }
@@ -47,12 +47,12 @@ class CalendarRepository(private val reader: CalendarReader) {
     }
 
     companion object {
-        /** [view] に出すカレンダー。自分のカレンダーが分からない端末では、全部を出す。 */
+        /** [view] に出すカレンダー。カレンダーのアプリで全部隠していれば、何も出さない（隠した予定を勝手に見せない）。自分のカレンダーが分からない端末では、表示にしてあるもの。 */
         fun pick(view: CalendarView, all: List<CalendarInfo>): Set<Long> = when (view.pick) {
             CalendarPick.All -> all
-            CalendarPick.Visible -> all.filter { it.visible }.ifEmpty { all }
-            CalendarPick.Primary -> all.filter { it.isPrimary }.ifEmpty { all }
-            CalendarPick.Chosen -> all.filter { it.key in view.calendars }
+            CalendarPick.Visible -> all.filter { it.visible }
+            CalendarPick.Primary -> all.filter { it.isPrimary }.ifEmpty { all.filter { it.visible } }
+            CalendarPick.Chosen -> all.filter { it.isIn(view.calendars) }
         }.mapTo(LinkedHashSet()) { it.id }
     }
 }

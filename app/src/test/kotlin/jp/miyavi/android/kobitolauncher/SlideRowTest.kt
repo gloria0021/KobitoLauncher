@@ -149,6 +149,30 @@ class SlideRowTest {
         val c = r.cells[5]
         r.touch(Offset(c.x, c.y)); r.move(Offset(c.x + r.stride * 2, c.y), c.y); assertEquals(7, r.selected)
         assertFalse("面の外", r.touch(Offset(400f, 1300f)))
+        // 面の中でも、アプリの無いマス・丸い角の外・ふくらむかもしれない上の帯では、何も選ばない
+        val s = row(7, 400f).apply { spread(Offset(400f, 900f)); stay(); settle() }
+        assertFalse("最後の段の空き", s.touch(Offset(s.cells[3].x, s.cells[4].y))); assertEquals(-1, s.selected)
+        assertFalse("角の外", s.touch(Offset(s.row.left + 4f, s.row.top + 4f)))
+        assertFalse("上の帯", s.touch(Offset(s.cells[0].x, s.row.top - 20f)))
+    }
+
+    /** 戻りかけの面は、見えている間だけつかみ直せる。つかんだら、今の形から続けて広がる。 */
+    @Test fun canBeCaughtWhileFolding() {
+        val r = row(12, 400f).apply { spread(Offset(400f, 900f)); settle(); fold(); repeat(6) { step(1 / 120f) } }
+        val c = r.cells[1]; val before = Offset(c.x, c.y)
+        assertTrue(r.covers(before)); assertTrue("今見えている場所で当てる", r.touch(before)); assertEquals(1, r.selected)
+        r.step(1 / 120f); assertTrue("飛ばない", (Offset(c.x, c.y) - before).getDistance() < 60f)
+        r.settle(); assertTrue(r.progress > 0.99f)
+        r.fold(); while (r.progress > 0.3f) r.step(1 / 120f)
+        assertFalse("もう小さい", r.covers(Offset(400f, 900f)))
+    }
+
+    /** たくさん入っていて下の段から戻るときも、組むのは見えている段と、フォルダの絵の数個だけ。 */
+    @Test fun composesOnlyWhatIsSeen() {
+        val r = row(40, 400f).apply { spread(Offset(400f, 900f)); settle() }
+        r.drag(400f, 20f); r.settle(); assertEquals(39, r.selected); assertFalse(r.showsCover)
+        r.fold(); r.step(1 / 120f)
+        assertTrue(r.showsCover); assertTrue("${r.visible()}", r.visible().count() <= 28 && 39 in r.visible())
     }
 
     /** 中のアプリが減っても、残りは今の場所から詰まり、選んでいたものが消えたら選択も消える。 */
@@ -273,6 +297,17 @@ class FolderSlideTest {
         // 同じフォルダなら、今の形から続ける
         r.slide.move(Offset(700f, 1020f), 16f); r.slide.release(); wait(40)
         val row = r.slide.session!!.row; r.hold(2, 700f); assertTrue(row === r.slide.session!!.row)
+    }
+
+    /** 戻りかけの面を触ると、面が受けて、また広がる。面の外なら、下のホームに任せる。 */
+    @Test fun catchesTheFoldingOne() = kotlinx.coroutines.test.runTest {
+        val r = Rig(this)
+        r.hold(1, 100f); wait(600); r.slide.move(Offset(130f, 1010f), 16f); r.slide.release(); wait(16)
+        val c = r.slide.session!!.row.cells[0]
+        assertFalse(r.slide.catch(Offset(700f, 1500f)))
+        assertTrue(r.slide.catch(Offset(c.x, c.y))); assertTrue(r.slide.held)
+        wait(500); assertTrue(r.slide.session!!.row.progress > 0.95f)
+        r.slide.release(); assertEquals(listOf(10L), r.opened)
     }
 
     @Test fun liftsWhenPulledFarUnlessLocked() = kotlinx.coroutines.test.runTest {

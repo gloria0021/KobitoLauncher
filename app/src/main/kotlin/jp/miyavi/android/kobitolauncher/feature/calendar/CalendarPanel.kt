@@ -3,6 +3,7 @@ package jp.miyavi.android.kobitolauncher.feature.calendar
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,6 +59,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -69,6 +72,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -162,15 +166,13 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     val today = at.atZone(zone).toLocalDate()
     LaunchedEffect(pane) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { pane.open.value > 0f }.distinctUntilChanged().collectLatest { seen ->
+            snapshotFlow { pane.shown > 0f }.distinctUntilChanged().collectLatest { seen ->
                 at = app.calendarClock()
                 while (seen) { delay(MINUTE - at.toEpochMilli() % MINUTE); at = app.calendarClock() }
             }
         }
     }
     var offset by remember { mutableIntStateOf(0) }
-    // 閉じたら、次は今日から
-    LaunchedEffect(pane) { snapshotFlow { pane.open.value <= 0f }.distinctUntilChanged().filter { it }.collect { offset = 0 } }
     val date = today.plusDays(offset.toLong())
 
     // 予定は、日・設定・端末の知らせが変わったときだけ読む
@@ -179,14 +181,33 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     var stamp by remember { mutableStateOf<Any?>(null) }
     val dayReveal = remember { Animatable(1f) }
     var turns by remember { mutableIntStateOf(0) }
-    LaunchedEffect(repo) { repo.changes().collect { changed++ } }
+    // 読めなかった日（権限が消えた・端末のカレンダーが応えない）。前の日の予定を、その日のものとして残さない
+    var failed by remember { mutableStateOf(false) }
+    val asked = remember { LongArray(1) }
+    // 端末の知らせは、ホームが前にある間だけ受ける。離れていた間の分は、戻ったときに変わったものとして扱う
+    LaunchedEffect(repo) {
+        var first = true
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!first) changed++
+            first = false
+            repo.changes().collect { changed++ }
+        }
+    }
     LaunchedEffect(date, zone, views, settings.calendarColors, changed) {
         val key = listOf(date, zone, views.map { Triple(it.id, it.pick, it.calendars) }, settings.calendarColors, changed)
-        // 同期の間は続けて届くので、落ち着いてから読む
-        if (loaded?.date == date) delay(SETTLE_MS)
+        when {
+            loaded == null -> Unit
+            // 同じ日の読み直しは、見えるときまで待つ（閉じている間の同期のたびには読まない）。見えていれば、同期の知らせが落ち着いてから
+            loaded?.date == date -> if (pane.shown <= 0f) snapshotFlow { pane.shown > 0f }.first { it } else delay(SETTLE_MS)
+            // 日を続けて送っている間は、通り過ぎる日を読まない
+            android.os.SystemClock.uptimeMillis() - asked[0] < TURN_GAP_MS -> delay(SETTLE_MS)
+        }
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (stamp == key) return@repeatOnLifecycle
-            val days = repo.load(views, date, zone, settings.calendarColors) ?: return@repeatOnLifecycle
+            asked[0] = android.os.SystemClock.uptimeMillis()
+            val days = repo.load(views, date, zone, settings.calendarColors)
+            failed = days == null
+            if (days == null) { if (loaded?.date != date) loaded = null; return@repeatOnLifecycle }
             val turned = loaded != null && loaded?.date != date
             if (turned && !removed && pane.open.value > 0f) dayReveal.snapTo(0f)
             loaded = Loaded(date, zone, days)
@@ -195,6 +216,9 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
             if (turned && pane.open.value > LINE_FROM) turns++
         }
     }
+
+    // 閉じたら、次は今日から。読めなかったときは、閉じている間に 1 回読み直しておく
+    LaunchedEffect(pane) { snapshotFlow { pane.open.value <= 0f }.distinctUntilChanged().filter { it }.collect { offset = 0; if (failed) changed++ } }
 
     // 今の位置（分）。変わったときは、ばねで動く
     val minute = minuteOf(at, today, zone)
@@ -233,6 +257,9 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     LaunchedEffect(turns) { if (turns > 0) travel(again = true) }
     // 予定が始まった
     val shownDays = loaded
+    // 日を送った直後は、まだ前の日の予定。薄くして、押せないようにする（別の日の予定を開いたり、違う日に作ったりしない）
+    val stale = shownDays != null && (shownDays.date != date || shownDays.zone != zone)
+    val fresh = animateFloatAsState(if (stale) STALE_ALPHA else 1f, motion.fastEffectsSpec(), label = "calendarStale")
     LaunchedEffect(at) {
         if (removed || pane.open.value < 1f || offset != 0) return@LaunchedEffect
         val began = shownDays?.days?.values?.any { d -> d.agenda.timed.any { it.visibleStart <= at && at.epochSecond - it.visibleStart.epochSecond < 60 } } == true
@@ -350,7 +377,11 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                 val band = rememberGlassBand()
                 val ink = rememberCalendarInk(band)
                 Box(Modifier.fillMaxSize().glassBand(band))
-                Box(Modifier.fillMaxSize().graphicsLayer { clip = lift.value > 0f || abs(pos.value - pos.value.roundToInt()) > SETTLED_EPSILON; this.shape = shape }) { shownDays?.let { data ->
+                if (failed && shownDays == null) BasicText(
+                    stringResource(R.string.calendar_failed), Modifier.align(Alignment.Center).padding(Spacing.xl).ridesIn(pane, side),
+                    style = MaterialTheme.typography.bodyLarge.copy(color = ink.text, shadow = ink.halo, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                )
+                Box(Modifier.fillMaxSize().then(if (stale) Modifier.clearAndSetSemantics { }.swallowTaps() else Modifier).graphicsLayer { alpha = fresh.value; clip = lift.value > 0f || abs(pos.value - pos.value.roundToInt()) > SETTLED_EPSILON; this.shape = shape }) { shownDays?.let { data ->
                     views.forEachIndexed { i, view ->
                         val day = data.days[view.id] ?: return@forEachIndexed
                         key(view.id) {
@@ -393,9 +424,18 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     }
 }
 
+/** 中の部品に、押したことを渡さない（指の動きは外側が先に見ているので、面の出し入れとビューの切り替えはできる）。 */
+private fun Modifier.swallowTaps() = pointerInput(Unit) {
+    awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (it.changedToUp()) it.consume() } }
+}
+
 private const val MINUTE = 60_000L
 /** 同期の知らせが続けて届く間、読むのを待つ時間。 */
 private const val SETTLE_MS = 150L
+/** 前に読み始めてからこれより早く日を送ったら、続けて送っているとみなす。 */
+private const val TURN_GAP_MS = 400L
+/** まだ前の日の予定を見せている間の濃さ。 */
+private const val STALE_ALPHA = 0.3f
 /** 今の線と光が下りる速さ（約 1 秒で今に着く）。 */
 private const val TRAVEL_STIFFNESS = 22f
 private const val DAYS_MAX = 30

@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher
 
+import jp.miyavi.android.kobitolauncher.core.calendar.CalendarInfo
 import jp.miyavi.android.kobitolauncher.core.calendar.CalendarKeys
 import jp.miyavi.android.kobitolauncher.core.calendar.CalendarRepository
 import jp.miyavi.android.kobitolauncher.core.model.CalendarPick
@@ -35,7 +36,7 @@ class CalendarRepositoryTest {
         fake.list[1] = fake.list[1].copy(visible = false)
         load(*LauncherSettings.DEFAULT_CALENDAR_VIEWS.toTypedArray())!!.values.forEach { assertEquals(5, it.agenda.timed.size) }
         fake.list[0] = fake.list[0].copy(visible = false)
-        assertEquals("全部隠してあれば、全部出す", 11, load(CalendarView("x"))!!.getValue("x").agenda.timed.size)
+        assertEquals("全部隠してあれば、何も出さない", 0, load(CalendarView("x"))!!.getValue("x").agenda.timed.size)
     }
 
     @Test fun `前の試作で作ったビューは、そのまま読める`() {
@@ -81,5 +82,27 @@ class CalendarRepositoryTest {
         assertEquals(LauncherSettings.DEFAULT_CALENDAR_VIEWS, LauncherSettings(calendarViews = emptyList()).sanitized().calendarViews)
         assertTrue("初めはフィードの手前", LauncherSettings().calendarBeforeFeed)
         assertFalse(LauncherSettings().calendarEnabled)
+    }
+
+    private fun info(id: Long, key: String, visible: Boolean = true, primary: Boolean = false) = CalendarInfo(id, "c$id", 0, "me", "x", primary, key, visible)
+
+    /** カレンダーのアプリで全部隠していれば、何も出さない。全部を出すのは、そう選んだときだけ。 */
+    @Test fun hiddenCalendarsStayHidden() {
+        val all = listOf(info(1, "a", visible = false), info(2, "b", visible = false))
+        assertEquals(emptySet<Long>(), CalendarRepository.pick(CalendarView("v"), all))
+        assertEquals(emptySet<Long>(), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.Primary), all))
+        assertEquals(setOf(1L, 2L), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.All), all))
+    }
+
+    /** 同じ持ち主のカレンダーが並んでも見分ける。どれのことか決まらない古い値では、どれも出さない。1 つになっても選択は残る。 */
+    @Test fun calendarsOfTheSameOwnerAreDistinct() {
+        val both = CalendarKeys.distinct(listOf(info(1, "same") to "work", info(2, "same") to "home", info(3, "other") to "x"))
+        assertEquals(3, both.map { it.key }.toSet().size); assertEquals("ふつうの値は変えない", "other", both[2].key)
+        assertEquals(setOf(1L), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.Chosen, calendars = setOf(both[0].key)), both))
+        assertEquals(emptySet<Long>(), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.Chosen, calendars = setOf("same")), both))
+        val alone = CalendarKeys.distinct(listOf(info(1, "same") to "work"))
+        assertEquals("same", alone[0].key)
+        assertEquals(setOf(1L), CalendarRepository.pick(CalendarView("v", pick = CalendarPick.Chosen, calendars = setOf(both[0].key)), alone))
+        assertEquals(7, alone[0].colorIn(mapOf(both[0].key to 7)))
     }
 }

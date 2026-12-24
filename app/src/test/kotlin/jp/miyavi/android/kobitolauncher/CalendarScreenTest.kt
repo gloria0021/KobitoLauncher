@@ -89,7 +89,10 @@ class CalendarScreenTest {
     private fun ScreenDriver.left() { swipe(at(0.85f, 0.62f), at(0.15f, 0.62f)); pass(900) }
     private fun LauncherActivity.open() = calendarPane.progress.let { it > 0.99f } to originalFeed.progress.let { it > 0.99f }
 
-    private companion object { const val SCREEN = "ja-w411dp-h914dp-420dpi" }
+    private companion object {
+        const val SCREEN = "ja-w411dp-h914dp-420dpi"
+        const val FAILED = "予定を読み込めませんでした。カレンダーを閉じて開き直すと、もう一度読み込みます。"
+    }
 
     /** ホーム → カレンダー → フィード。戻りは逆。上下でビューが替わる。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.walk"]) fun walksThroughAndSwitchesViews() = home { s, a ->
@@ -180,6 +183,25 @@ class CalendarScreenTest {
     }
 
     /** フィードの奥に置くと、記事の上を右へ引いてもカレンダーへ行ける（長押しで保存に変えたので、ぶつからない）。 */
+    /** 端末の知らせが続いても、閉じている間は読まず、開いたときに 1 回だけ読む。読めない日に、前の日の予定を残さない。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.quiet"]) fun readsOnlyWhenSeen() = home(feed = false) { s, a ->
+        val first = fake.reads
+        fake.add("留守の間の予定", 17.0, 17.5, 1)
+        repeat(4) { fake.changed.tryEmit(Unit); s.pass(400) }
+        assertEquals("閉じている間は読まない", first, fake.reads)
+        s.right(); s.pass(600)
+        assertEquals(first + 1, fake.reads); assertNotNull(s.find("留守の間の予定"))
+        val step = 54 * s.decor.resources.displayMetrics.density
+        fake.broken = true
+        s.touch(s.described("12月24日木曜日")!!.boundsInRoot.center + Offset(step, 0f), 40); s.pass(1500)
+        s.shot("f1_failed")
+        assertNull("前の日の予定を残さない", s.find("友人とランチ")); assertNotNull(s.find(FAILED))
+        fake.broken = false
+        s.left(); s.pass(600); s.right(); s.pass(600)
+        assertNotNull("開き直すと、今日から読み直す", s.find("友人とランチ")); assertNull(s.find(FAILED))
+        s.left(); assertEquals(false to false, a.open())
+    }
+
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.after"]) fun pastTheFeed() = home(before = false) { s, a ->
         s.right()
         assertEquals(false to true, a.open())

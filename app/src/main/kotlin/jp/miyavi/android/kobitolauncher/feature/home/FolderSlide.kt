@@ -123,7 +123,19 @@ class FolderSlide(
         wake()
     }
 
-    /** 開いたままの面を触った。面の外なら閉じる。 */
+    /** 戻りかけの面を触った。今の形から続けて、また広げる（下のホームには渡さない）。もう小さければ false。 */
+    fun catch(at: Offset): Boolean {
+        val s = session?.takeIf { phase == Phase.Fold && it.row.covers(at) } ?: return false
+        stay?.cancel()
+        again = s.row.touch(at)
+        if (!again) s.row.spread(at)
+        phase = Phase.Held; press = at; moved = false; refused = false
+        haptics().detent()
+        wake()
+        return true
+    }
+
+    /** 開いたままの面を触った。アプリの無い所・面の外なら閉じる。 */
     fun touch(at: Offset) {
         val s = session ?: return
         stay?.cancel()
@@ -279,12 +291,14 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
             if (row.clips) clipPath(outline) { this@drawWithContent.drawContent() } else drawContent()
         }) {
             val range by remember(row) { derivedStateOf { row.visible() } }
+            val cover by remember(row) { derivedStateOf { row.showsCover } }
             val style = labelStyle(state.settings.home, shadow = false)
             val strong = remember(style) { style.copy(fontWeight = FontWeight.Bold, fontSize = style.fontSize * PICK_TEXT, lineHeight = style.lineHeight * PICK_TEXT) }
             val leaves = remember(folder.contents) { folder.contents.associateBy { it.id } }
             val cellWidth = with(density) { (row.cellWidth).toDp() }
-            for (i in range) {
-                val cell = row.cells.getOrNull(i) ?: continue
+            for (i in row.cells.indices) {
+                if (i !in range && !(cover && i < jp.miyavi.android.kobitolauncher.core.designsystem.FolderSlots.SHOWN)) continue
+                val cell = row.cells[i]
                 val leaf = leaves[cell.id] ?: continue
                 key(cell.id) { SlideCell(slide, row, cell, leaf, state, spec, style, strong, cellWidth, i >= jp.miyavi.android.kobitolauncher.core.designsystem.FolderSlots.SHOWN) }
             }
