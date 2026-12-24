@@ -68,6 +68,7 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 |---|---|---|
 | 通知へのアクセス（通知リスナー） | 件数（FR-029）。件数だけを数え、中身は持たない | 件数を出さない。ほかの機能はすべて使える（FR-033） |
 | ユーザー補助サービス | ジェスチャー（FR-064）。2 つの操作をシステムに頼むだけで、画面の中身を読まない設定にする（R20） | ジェスチャーが効かない。ほかの機能はすべて使える（FR-067） |
+| カレンダーの読み取り（`READ_CALENDAR`） | ホームの隣のカレンダー（specs/003-calendar-pane）。読むだけで、書かない・保存しない・外へ送らない | カレンダーを出さない。設定の項目は触れない。ほかの機能はすべて使える |
 | ウィジェットを置く許可（`ACTION_APPWIDGET_BIND`） | ウィジェット（FR-020）。システムの標準の確認 | そのウィジェットを置かない |
 
 フォント: 取得は Google Play 開発者サービスのフォントの提供元（ランチャーは通信しない。憲章 IV 2.2.0 の例外）。
@@ -118,11 +119,15 @@ app/
     │   │   │   ├── widgets/                 # LauncherWidgetHost（R7）
     │   │   │   ├── gestures/                # LauncherGestureService（R20）
     │   │   │   ├── shortcuts/               # ShortcutRepository・PinRequestActivity（R16）
+    │   │   │   ├── feed/・ai/               # フィードの通信・記事・翻訳（specs/002-original-feed）
+    │   │   │   ├── calendar/                # 予定の読み取りと 1 日の並びの計算（specs/003-calendar-pane）
     │   │   │   └── store/                   # LauncherStore（配置・非表示・設定）・BackupCodec（R10・R17）
     │   │   └── feature/
     │   │       ├── home/                    # Workspace・GridLayout・Dock・SearchPill・DragController・GridPlacement
     │   │       ├── drawer/                  # AppDrawerSheet・検索結果
-    │   │       ├── folders/                 # FolderIcon・FolderSheet（R18）
+    │   │       ├── folders/                 # FolderSheet・フォルダ設定（R18）。小のフォルダの長押しは home/ の SlideRow・FolderSlide（specs/004-smart-folder）
+    │   │       ├── feed/                    # フィード（002）と、隣から引き出す面の土台 SidePanel（002・003 で共通）
+    │   │       ├── calendar/                # カレンダー（003）
     │   │       ├── widgets/                 # WidgetPicker・WidgetFrame（台とリサイズ）
     │   │       └── settings/                # SettingsActivity・設定の各画面・非表示の管理
     │   ├── res/drawable/ic_huge_*.xml       # Hugeicons Stroke Rounded（必要なものだけ）
@@ -160,7 +165,7 @@ benchmark/
 
 ## Complexity Tracking
 
-憲章からの逸脱は無い。許可を求める 3 つ（通知へのアクセス・ユーザー補助サービス・バブル用の通知の送信）は、憲章 IV の「機能に欠かせないものだけ、plan に理由を書く」に従う（2026-12-18 改訂。以前は全ファイルへのアクセスも求めていたが、決済アプリが開かなかったので外した）。
+憲章からの逸脱は無い。許可を求める 4 つ（通知へのアクセス・ユーザー補助サービス・バブル用の通知の送信・カレンダーの読み取り）は、憲章 IV の「機能に欠かせないものだけ、plan に理由を書く」に従う（2026-12-18 改訂。以前は全ファイルへのアクセスも求めていたが、決済アプリが開かなかったので外した）。
 
 ### アプリのバブル（2026-12-18）
 アプリ長押しの「バブル」は通知バブルの明示的な PendingIntent で同一ユーザーのアプリを直接開く。試作で直接・中継とも実機成功の報告があり、直接方式を採用。通知の保持に POST_NOTIFICATIONS が必要なため初回利用時のみ案内し、通知へのアクセスは不要。OS のバブル許可も確認する。通常通知になった場合は取り消す。対象によっては全画面で開く。通知用ショートカットは本ランチャーのメニューから除外する。

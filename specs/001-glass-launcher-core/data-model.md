@@ -65,11 +65,28 @@
 | `gestureNotifications` / `gestureDoubleTapLock` | Boolean（FR-064〜067。ユーザー補助サービスの許可が要る） | false / false |
 | `layoutLocked` | Boolean（FR-052） | false |
 | `haptics` | 種類ごとの Boolean。設定では全部まとめてオン・オフする（FR-046） | すべて true |
-| `feed*` | 左端のフィード（表示・サイト・表示方法・演出・画像の補完・翻訳・ミュート。specs/002-original-feed） | 表示しない |
+| `feed*` | 左端のフィード（表示・サイト・表示方法・画像の補完・翻訳・ミュート。specs/002-original-feed） | 表示しない |
+| `feedEntrance` | `Rows`（標準）/ `Bloom`（クッキー）/ `Edge`（流体）。ホームから隣の面への出方で、フィードにもカレンダーにも効く（002 の FR-031・003 の FR-026） | `Rows` |
+| `calendarEnabled` / `calendarBeforeFeed` | Boolean / Boolean（フィードの手前に出すか。specs/003-calendar-pane） | false / true |
+| `calendarViews` | List<CalendarView>（下。1〜6 個） | タイムラインと日ビューの 2 つ |
+| `calendarTextScale` / `calendarCorner` | 予定の文字 80〜130% / 日ビューの角丸 0〜12dp | 100 / 6 |
+| `calendarColors` | カレンダーの鍵 → 変えた色 | 空 |
 
 使っていないが、古い保存を読むために残すもの: `glassOpacity`・`dock`（ItemAppearance）・`drawerSurface`・`wallpaperDim`・`dimOnlyInDark`・`feedSource`（いつも `Original` として読む）。
 
 値の既定は仮。`AGENTS.md` と実機で決め、コード（`core/designsystem`）を正とする。
+
+### CalendarView（カレンダーのビュー 1 つ。specs/003-calendar-pane）
+
+| 項目 | 値 |
+|---|---|
+| `id` / `name` | 見分ける値 / 名前（20 字まで。空なら見せ方の名前を出す） |
+| `mode` | `Timeline` / `Day` |
+| `pick` / `calendars` | `Visible`（既定。カレンダーのアプリで表示にしてあるもの）/ `Chosen`（`calendars` に選んだもの）。`Primary`・`All` は古い保存を読むために残す |
+| `startHour` / `endHour` | 0〜23 / 始まりより後〜24（既定 8 / 21） |
+| `gridHours` | 日ビューの時刻と罫線の間 1〜3 時間（既定 2） |
+
+カレンダーの鍵は、アカウントのアドレスを混ぜて短くした値（アドレスは残さない）。予定そのものは保存しない。
 
 ### ItemAppearance（アイコンと名前の大きさ。`home` の 1 組を共通で使う）
 
