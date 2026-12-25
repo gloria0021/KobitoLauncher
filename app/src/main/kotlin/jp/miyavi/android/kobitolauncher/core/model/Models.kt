@@ -329,6 +329,8 @@ data class LauncherSettings(
     /** フィードに画像が無い記事を、記事のページの共有用の画像と説明で補う（マスター指定 2026-12-23）。 */
     val feedFillImages: Boolean = true,
     val feedMutedWords: List<String> = emptyList(),
+    /** 読んだ記事を一覧に出さない（フィードの目のボタン。既定オフ。マスター指定 2026-12-25）。保存した記事だけを見ているときは効かない。 */
+    val feedHideRead: Boolean = false,
     /** 端末の言語でない記事を、端末の中の AI で訳す（対応機種だけ。既定オフ。マスター指定 2026-12-24）。 */
     val feedTranslate: Boolean = false,
     /** ホームの隣にカレンダーを出すか（既定オフ。端末の許可が無ければ、オンでも出ない）。 */

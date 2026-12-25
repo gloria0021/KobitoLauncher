@@ -300,6 +300,8 @@
     <string name="feed_source_cd">記事のサイト: %s</string>
     <string name="feed_source_next">次のサイト</string>
     <string name="feed_source_previous">前のサイト</string>
+    <string name="feed_hide_read">既読の記事を非表示</string>
+    <string name="feed_empty_unread">未読の記事はありません</string>
     <string name="feed_empty_saved">保存した記事はありません</string>
     <string name="feed_empty">新しい記事はありません</string>
     <string name="feed_new_count">新着 %d 件</string>

@@ -305,6 +305,8 @@
     <string name="feed_source_cd">Site: %s</string>
     <string name="feed_source_next">Next site</string>
     <string name="feed_source_previous">Previous site</string>
+    <string name="feed_hide_read">Hide read articles</string>
+    <string name="feed_empty_unread">No unread articles</string>
     <string name="feed_empty_saved">No saved articles</string>
     <string name="feed_empty">No new articles</string>
     <string name="feed_new_count">%d new</string>

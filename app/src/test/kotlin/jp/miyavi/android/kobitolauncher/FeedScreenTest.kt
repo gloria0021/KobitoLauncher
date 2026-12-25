@@ -21,6 +21,7 @@ import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
 import jp.miyavi.android.kobitolauncher.core.model.Page
 import jp.miyavi.android.kobitolauncher.core.store.LauncherJson
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -127,6 +128,32 @@ class FeedScreenTest {
         // 左へ払うとホームへ
         s.swipe(s.at(0.85f, 0.5f), s.at(0.15f, 0.5f)); s.pass(700)
         assertEquals(0f, a.originalFeed.progress, 0.001f)
+    }
+
+    /** 目のボタンをオンにすると、読んだ記事が一覧から消える。開いた記事は、戻ってから抜ける。もう一度押すと全部戻る。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.unread"]) fun hidesReadArticles() = home(count = 5, layout = FeedLayout.List) { s, a ->
+        fun eye() = s.described("既読の記事を非表示")!!.boundsInRoot
+        fun seen() = (0 until 5).filter { n -> s.reads(if (n == 3) "短い見出し" else "記事 $n ") }
+        fun read(y: Float) { s.touch(s.at(0.4f, y), 40); s.pass(700); assertNotNull(s.find("サイトで読む")); s.swipe(s.at(0.5f, 0.3f), s.at(0.5f, 0.6f)); s.pass(1500); assertNull(s.find("サイトで読む")) }
+        s.openFeed(a); s.shot("r1_all")
+        assertTrue("設定ボタンの左", eye().right <= s.described("フィードの設定")!!.boundsInRoot.left)
+        read(0.17f)
+        assertEquals("オフの間は、読んでも残る", listOf(0, 1, 2, 3, 4), seen())
+        s.touch(eye().center, 40); s.pass(1000); s.shot("r2_hidden")
+        assertEquals(listOf(1, 2, 3, 4), seen())
+        assertTrue(runBlocking { app.store.settings.first() }.feedHideRead)
+        read(0.17f); s.shot("r3_next")
+        assertEquals("読み終えて戻ると抜ける", listOf(2, 3, 4), seen())
+        // 保存した記事だけを見ているときは、読んだ記事も出す
+        runBlocking { app.feed.setSaved(app.feed.cache.value!!.articles.first { it.read }, true) }; s.pass(1000); s.shot("r4_three_buttons")
+        s.touch(s.described("保存した記事だけを表示")!!.boundsInRoot.center, 40); s.pass(1000); s.shot("r5_saved")
+        assertEquals(1, seen().size); assertTrue(seen()[0] in 0..1)
+        s.touch(s.described("保存した記事だけを表示")!!.boundsInRoot.center, 40); s.pass(1000)
+        repeat(3) { read(0.17f) }
+        assertEquals(emptyList<Int>(), seen()); assertNotNull(s.find("未読の記事はありません")); s.shot("r6_empty")
+        s.touch(eye().center, 40); s.pass(1200); s.shot("r7_back")
+        assertEquals(listOf(0, 1, 2, 3, 4), seen())
+        assertNull("戻った記事を、新しい記事と数えない", s.find("新しい記事 5 件"))
     }
 
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.save"]) fun longPressSavesAndTabsFilter() = home(layout = FeedLayout.List) { s, a ->

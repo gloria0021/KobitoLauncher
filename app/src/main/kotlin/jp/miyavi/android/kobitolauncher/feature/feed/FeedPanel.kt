@@ -3,6 +3,7 @@ package jp.miyavi.android.kobitolauncher.feature.feed
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -189,6 +190,8 @@ private const val NEAR = 4
 private const val FULLY = 0.999f
 /** 画像の場所が閉じきるまで。 */
 private const val SHUT_MS = 700L
+/** 読み終えた記事が元のカードへ戻ってから、一覧から抜けるまで。 */
+private const val READ_LEAVES_MS = 250L
 private const val KEY_FOOT = "foot"
 
 /** 一覧に並べる 1 つ。 */
@@ -254,7 +257,14 @@ fun FeedPanel(
         }.conflate().flowOn(Dispatchers.Default).collect { value = it }
     }
     val articles = remember(cache) { cache?.articles.orEmpty().associateBy { it.id } }
-    val list = ordered?.get(tab)
+    // 読んだ記事を隠す。今開いている記事は、元のカードへ戻るまで残す
+    val hideRead = settings.feedHideRead && tab != TAB_SAVED
+    var reading by remember { mutableStateOf<String?>(null) }
+    // 読んだ記事が抜けていく間だけ、薄れて消す（サイトの切り替えでは重ねない）
+    var folding by remember { mutableStateOf(false) }
+    LaunchedEffect(folding) { if (folding) { kotlinx.coroutines.delay(SHUT_MS); folding = false } }
+    val inOrder = ordered?.get(tab)
+    val list = remember(inOrder, articles, hideRead, reading) { if (hideRead) inOrder?.filter { it == reading || articles[it]?.read != true } else inOrder }
     // 一度に出す件数ずつ増やす（FR-015）。並びが変わっても、見えていた記事は消さない
     var limit by remember(tab) { mutableIntStateOf(PAGE_SIZE) }
     var lastShown by remember(tab) { mutableStateOf<String?>(null) }
@@ -297,7 +307,9 @@ fun FeedPanel(
     LaunchedEffect(shown.lastOrNull()?.id) { lastShown = shown.lastOrNull()?.id ?: lastShown }
     val more = list != null && list.size > limit
     // 一度出したカードの形は、画像の結果で変えない。上に新しい記事が入ったら、並びごと決め直す
-    val kept = remember(tab, settings.feedLayout, shown.firstOrNull()?.id) { HashMap<String, FeedOrder.Kind>() }
+    val kept = remember(tab, settings.feedLayout, hideRead) { HashMap<String, FeedOrder.Kind>() }
+    // 一番上が抜けただけ（次の記事はもう出ていた）なら、ほかのカードの形は変えない
+    if (shown.firstOrNull()?.id.let { it != null && it !in kept }) kept.clear()
     val templates = remember(cache?.status) { cache?.status.orEmpty().filterValues { it.template }.keys }
     val entries = remember(shown, settings.feedLayout, settings.feedFillImages, sites, templates, kept) { entriesOf(context, shown, settings, templates, kept) }
     // 画像が無かった場所が閉じる間は、下のカードをその動きにぴったり付ける（別のばねで追わせると、間が空いて見える）
@@ -365,8 +377,8 @@ fun FeedPanel(
 
     // 引いて新しい記事が入った・上に積まれた数
     var fresh by remember { mutableStateOf(emptySet<String>()) }
-    var known by remember(tab) { mutableStateOf<Set<String>?>(null) }
-    var above by remember(tab) { mutableIntStateOf(0) }
+    var known by remember(tab, hideRead) { mutableStateOf<Set<String>?>(null) }
+    var above by remember(tab, hideRead) { mutableIntStateOf(0) }
     LaunchedEffect(shown) {
         val ids = shown.mapTo(LinkedHashSet()) { it.id }
         val before = known
@@ -380,6 +392,8 @@ fun FeedPanel(
     LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 }.distinctUntilChanged().filter { it }.collect { above = 0 } }
 
     var open by remember { mutableStateOf<OpenArticle?>(null) }
+    // 読み終えて元のカードへ戻ってから、一覧から抜く
+    LaunchedEffect(open == null) { if (open == null && reading != null) { kotlinx.coroutines.delay(READ_LEAVES_MS); folding = true; reading = null } }
     // ステータスバーの印の明暗は、開いている記事の写真に合わせる
     val colors = MaterialTheme.colorScheme
     val openBack = open?.takeIf { !it.closing }?.let { o -> o.picture?.let(repo.pictures::peek)?.let { Color(it.top) } ?: colors.surfaceContainer }
@@ -414,6 +428,7 @@ fun FeedPanel(
     }
     fun save(a: FeedArticle, on: Boolean) { scope.launch { repo.setSaved(a, on) } }
     fun openArticle(card: Entry.Card, from: Rect) {
+        reading = card.article.id
         scope.launch { repo.markRead(card.article.id) }
         open = OpenArticle(card.article, card.kind, card.picture, card.waiting, from)
     }
@@ -497,7 +512,7 @@ fun FeedPanel(
                     }
                     items(entries, key = { it.key }, contentType = { if (it is Entry.Card) it.kind else 0 }) { e ->
                         // サイトを切り替えたときは、前の記事と重ねずに入れ替える
-                        val place = if (sliding) Modifier else Modifier.animateItem(motion.defaultEffectsSpec(), if (shut || shutting) null else motion.defaultSpatialSpec(), null)
+                        val place = if (sliding) Modifier else Modifier.animateItem(motion.defaultEffectsSpec(), if (shut || shutting) null else motion.defaultSpatialSpec(), if (folding) motion.fastEffectsSpec() else null)
                         when (e) {
                             is Entry.Day -> FeedDay(e.label, state, e.key, place.ridesIn(feed, side))
                             is Entry.Card -> FeedCard(
@@ -516,14 +531,15 @@ fun FeedPanel(
                         }
                     }
                     item(key = KEY_FOOT) {
-                        FeedFoot(loading = more || list == null || shown.isEmpty() && pull.busy, empty = shown.isEmpty(), saved = tab == TAB_SAVED, modifier = Modifier.ridesIn(feed, side).fillMaxWidth().padding(vertical = Spacing.xl))
+                        FeedFoot(loading = more || list == null || shown.isEmpty() && pull.busy, empty = shown.isEmpty(), saved = tab == TAB_SAVED, unread = hideRead, modifier = Modifier.ridesIn(feed, side).fillMaxWidth().padding(vertical = Spacing.xl))
                     }
                 }
                 val tone = rememberCardTone(entries, state, bar)
                 LaunchedEffect(tone) { feed.cardTone = tone }
                 SaveFlightLayer(flights, scope)
                 PullMark(pull, bar, with(density) { FEED_PULL_THRESHOLD.toPx() }, Modifier.ridesIn(feed, side))
-                FeedHeader(entries, state, pull, statusTop, feed, saved = (tab == TAB_SAVED).takeIf { showsSaved }, flights = flights, onSaved = { on -> haptics.toggle(on); if (on) { before = tab; tab = TAB_SAVED } else tab = known(before) }, actions::openFeedSettings, Modifier.ridesIn(feed, side))
+                FeedHeader(entries, state, pull, statusTop, feed, saved = (tab == TAB_SAVED).takeIf { showsSaved }, flights = flights, onSaved = { on -> haptics.toggle(on); if (on) { before = tab; tab = TAB_SAVED } else tab = known(before) },
+                    hideRead = settings.feedHideRead, onHideRead = { on -> haptics.toggle(on); folding = true; updateSettings { it.copy(feedHideRead = on) } }, actions::openFeedSettings, Modifier.ridesIn(feed, side))
                 if (sites.size > 1) {
                     val all = stringResource(R.string.feed_tab_all)
                     val sources = remember(sites, icons, all) { listOf(FeedSource(all, null, R.drawable.ic_huge_layers)) + sites.map { FeedSource(it.name, icons[it.url], R.drawable.ic_huge_news) } }
@@ -687,7 +703,7 @@ private fun FeedDay(label: String, list: LazyListState, key: String, modifier: M
  * [saved] は、保存した記事だけに絞っているか（保存が 1 つも無ければ null で、ボタンを出さない）。
  */
 @Composable
-private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull, statusTop: androidx.compose.ui.unit.Dp, feed: OriginalFeed, saved: Boolean?, flights: SaveFlights, onSaved: (Boolean) -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull, statusTop: androidx.compose.ui.unit.Dp, feed: OriginalFeed, saved: Boolean?, flights: SaveFlights, onSaved: (Boolean) -> Unit, hideRead: Boolean, onHideRead: (Boolean) -> Unit, onSettings: () -> Unit, modifier: Modifier) {
     val haptics = LocalLauncherHaptics.current
     val motion = MaterialTheme.motionScheme
     val days = rememberUpdatedState(remember(entries) { entries.filterIsInstance<Entry.Card>().associate { it.key to it.day } })
@@ -707,7 +723,7 @@ private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull
     val context = LocalContext.current
     val date = remember(label) { DateUtils.formatDateTime(context, System.currentTimeMillis(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR or DateUtils.FORMAT_SHOW_WEEKDAY) }
     Box(modifier.fillMaxWidth().padding(top = statusTop).glassBand(band)) {
-        Column(Modifier.padding(start = Spacing.xl, top = Spacing.xs, end = Spacing.l + Dimens.minTouchTarget * if (saved != null) 2 else 1)) {
+        Column(Modifier.padding(start = Spacing.xl, top = Spacing.xs, end = Spacing.l + (Dimens.minTouchTarget + Spacing.xs) * if (saved != null) 3 else 2)) {
             AnimatedContent(
                 label,
                 Modifier.graphicsLayer {
@@ -721,7 +737,7 @@ private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull
                     (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec())) togetherWith (slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec()))
                 },
                 label = "feedDay",
-            ) { Text(it, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, shadow = halo), color = ink, maxLines = 1, modifier = Modifier.semantics { heading() }) }
+            ) { Text(it, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, shadow = halo), color = ink, maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = MaterialTheme.typography.titleLarge.fontSize, maxFontSize = MaterialTheme.typography.displaySmall.fontSize), modifier = Modifier.semantics { heading() }) }
             Text(date, style = MaterialTheme.typography.bodyMedium.copy(shadow = halo), color = ink, modifier = Modifier.graphicsLayer {
                 alpha = (1f - list.headShift() / 32.dp.toPx()).coerceIn(0f, 1f)
                 translationY = pull.shown.value * 0.28f
@@ -732,10 +748,12 @@ private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull
         val density = LocalDensity.current
         val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         Row(Modifier.align(Alignment.TopEnd).padding(end = Spacing.l), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        // 保存した記事だけを見ている間は効かないので、薄くして触れない
+        FeedToggle(hideRead, if (hideRead) R.drawable.ic_huge_view_off else R.drawable.ic_huge_view, stringResource(R.string.feed_hide_read), enabled = saved != true, onHideRead)
         AnimatedVisibility(
             saved != null, enter = scaleIn(motion.defaultSpatialSpec(), 0.4f) + fadeIn(motion.defaultEffectsSpec()),
             exit = scaleOut(motion.fastSpatialSpec(), 0.4f) + fadeOut(motion.fastEffectsSpec()), label = "feedSavedButton",
-        ) { Box(Modifier.graphicsLayer { val s = 1f + 0.9f * flights.bump.value; scaleX = s; scaleY = s; rotationZ = flights.bump.value * 60f }) { FeedSavedButton(saved == true, onSaved) } }
+        ) { Box(Modifier.graphicsLayer { val s = 1f + 0.9f * flights.bump.value; scaleX = s; scaleY = s; rotationZ = flights.bump.value * 60f }) { FeedToggle(saved == true, R.drawable.ic_huge_bookmark, stringResource(R.string.feed_tab_saved), enabled = true, onSaved) } }
         Box(
             Modifier.size(Dimens.minTouchTarget).onGloballyPositioned { c ->
                 // 保存ボタンは、設定の隣（読む向きの手前）に出る
@@ -749,29 +767,31 @@ private fun FeedHeader(entries: List<Entry>, list: LazyListState, pull: FeedPull
 }
 
 /**
- * 保存した記事だけに絞るボタン（設定ボタンの左。カードの保存の印と同じ絵。マスター指定 2026-12-24）。
- * 絞っている間はテーマの強い色の角丸の四角になる（色だけでなく形でも分かる。M3 Expressive のトグルと同じ）。
+ * 見出しの右の切り替えボタン: 読んだ記事を隠す（目。マスター指定 2026-12-25）・保存した記事だけに絞る（カードの保存の印と同じ絵。マスター指定 2026-12-24）。
+ * オンの間はテーマの強い色の角丸の四角になる（色だけでなく形でも分かる。M3 Expressive のトグルと同じ）。
  */
 @Composable
-private fun FeedSavedButton(on: Boolean, onChange: (Boolean) -> Unit) {
+private fun FeedToggle(on: Boolean, image: Int, label: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
-    val corner by animateDpAsState(if (on || pressed) SAVED_ON_CORNER else Dimens.minTouchTarget / 2, MaterialTheme.motionScheme.fastSpatialSpec(), label = "feedSavedCorner")
+    val corner by animateDpAsState(if (on || pressed) SAVED_ON_CORNER else Dimens.minTouchTarget / 2, MaterialTheme.motionScheme.fastSpatialSpec(), label = "feedToggleCorner")
+    val shown by animateFloatAsState(if (enabled) 1f else DISABLED, MaterialTheme.motionScheme.fastEffectsSpec(), label = "feedToggleShown")
     val shape = RoundedCornerShape(corner.coerceIn(0.dp, Dimens.minTouchTarget / 2))
     val spec = onBackdrop()
     val band = rememberGlassBand()
-    val icon = @Composable { tint: Color -> Icon(painterResource(R.drawable.ic_huge_bookmark), contentDescription = stringResource(R.string.feed_tab_saved), tint = tint, modifier = Modifier.size(22.dp)) }
+    val icon = @Composable { tint: Color -> Icon(painterResource(image), contentDescription = label, tint = tint, modifier = Modifier.size(22.dp)) }
     Box(
-        Modifier.size(Dimens.minTouchTarget)
+        Modifier.size(Dimens.minTouchTarget).graphicsLayer { alpha = shown }
             .then(if (on) Modifier.background(colors.primary, shape).glassBand(band) else Modifier.glassPanel(spec, shape, band))
             .clip(shape)
-            .toggleable(on, touch, LocalIndication.current, role = Role.Switch, onValueChange = onChange),
+            .toggleable(on, touch, LocalIndication.current, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         contentAlignment = Alignment.Center,
     ) { if (on) icon(colors.onPrimary) else GlassInk(spec, band) { icon(androidx.compose.material3.LocalContentColor.current) } }
 }
 
 private val SAVED_ON_CORNER = 14.dp
+private const val DISABLED = 0.38f
 
 /** 保存と設定のボタンのガラス。壁紙だけを映す。 */
 @Composable
@@ -828,10 +848,10 @@ internal fun FeedGlass(feed: OriginalFeed, tone: WallpaperTone? = null, content:
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FeedFoot(loading: Boolean, empty: Boolean, saved: Boolean, modifier: Modifier) {
+private fun FeedFoot(loading: Boolean, empty: Boolean, saved: Boolean, unread: Boolean, modifier: Modifier) {
     val band = rememberGlassBand()
     val more = stringResource(R.string.feed_more_cd)
-    val text = if (empty) stringResource(if (saved) R.string.feed_empty_saved else R.string.feed_empty) else if (saved) null else stringResource(R.string.feed_end)
+    val text = if (empty) stringResource(if (saved) R.string.feed_empty_saved else if (unread) R.string.feed_empty_unread else R.string.feed_empty) else if (saved) null else stringResource(R.string.feed_end)
     Box(modifier.glassBand(band), contentAlignment = Alignment.Center) {
         if (loading) LoadingIndicator(Modifier.size(Dimens.feedLoader).semantics { contentDescription = more })
         else if (text != null) {
