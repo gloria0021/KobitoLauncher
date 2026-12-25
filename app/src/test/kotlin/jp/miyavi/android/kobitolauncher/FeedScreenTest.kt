@@ -134,12 +134,20 @@ class FeedScreenTest {
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.unread"]) fun hidesReadArticles() = home(count = 5, layout = FeedLayout.List) { s, a ->
         fun eye() = s.described("既読の記事を非表示")!!.boundsInRoot
         fun seen() = (0 until 5).filter { n -> s.reads(if (n == 3) "短い見出し" else "記事 $n ") }
-        fun read(y: Float) { s.touch(s.at(0.4f, y), 40); s.pass(700); assertNotNull(s.find("サイトで読む")); s.swipe(s.at(0.5f, 0.3f), s.at(0.5f, 0.6f)); s.pass(1500); assertNull(s.find("サイトで読む")) }
+        fun read(y: Float) { s.touch(s.at(0.4f, y), 40); s.pass(700); assertNotNull(s.find("サイトで読む")); s.swipe(s.at(0.5f, 0.3f), s.at(0.5f, 0.6f)); s.pass(2600); assertNull(s.find("サイトで読む")) }
         s.openFeed(a); s.shot("r1_all")
         assertTrue("設定ボタンの左", eye().right <= s.described("フィードの設定")!!.boundsInRoot.left)
         read(0.17f)
         assertEquals("オフの間は、読んでも残る", listOf(0, 1, 2, 3, 4), seen())
-        s.touch(eye().center, 40); s.pass(1000); s.shot("r2_hidden")
+        // その場で縮み、縮んだ分だけ下の記事が寄る。行き過ぎてから戻って止まる
+        fun top(n: Int) = s.topOf { it.startsWith("記事 $n ") }
+        val before = top(1)!!; val first = top(0)!!
+        s.tapFast(eye().center); val tops = mutableListOf<Float>()
+        repeat(70) { i -> s.pass(16); if (i in listOf(4, 8, 12, 18)) s.shot("r2_fold$i"); top(1)?.let { tops += it } }
+        assertTrue("途中の高さを通る $tops", tops.any { it < before - 20f && it > first + 60f })
+        assertTrue("行き過ぎる ${tops.min()} $first", tops.min() < first - 8f)
+        s.pass(500); s.shot("r2_hidden")
+        assertEquals("元の先頭の場所で止まる", first, top(1)!!, 2f)
         assertEquals(listOf(1, 2, 3, 4), seen())
         assertTrue(runBlocking { app.store.settings.first() }.feedHideRead)
         read(0.17f); s.shot("r3_next")
@@ -151,9 +159,12 @@ class FeedScreenTest {
         s.touch(s.described("保存した記事だけを表示")!!.boundsInRoot.center, 40); s.pass(1000)
         repeat(3) { read(0.17f) }
         assertEquals(emptyList<Int>(), seen()); assertNotNull(s.find("未読の記事はありません")); s.shot("r6_empty")
-        s.touch(eye().center, 40); s.pass(1200); s.shot("r7_back")
+        s.touch(eye().center, 40); s.pass(60); s.shot("r7_opening"); s.pass(1800); s.shot("r7_back")
         assertEquals(listOf(0, 1, 2, 3, 4), seen())
         assertNull("戻った記事を、新しい記事と数えない", s.find("新しい記事 5 件"))
+        // 消えていく途中でもう一度押すと、今の大きさから戻る
+        s.tapFast(eye().center); s.pass(120); s.tapFast(eye().center); s.pass(1800); s.shot("r8_turned")
+        assertEquals(listOf(0, 1, 2, 3, 4), seen()); assertEquals(first, top(0)!!, 2f); assertEquals(before, top(1)!!, 2f)
     }
 
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.save"]) fun longPressSavesAndTabsFilter() = home(layout = FeedLayout.List) { s, a ->

@@ -191,14 +191,18 @@ private const val FULLY = 0.999f
 /** 画像の場所が閉じきるまで。 */
 private const val SHUT_MS = 700L
 /** 読み終えた記事が元のカードへ戻ってから、一覧から抜けるまで。 */
-private const val READ_LEAVES_MS = 250L
+private const val READ_LEAVES_MS = 180L
+/** 一度に広がって戻る記事の数（画面に入る分）。 */
+private const val RETURNS_MAX = 8
+/** 縮むカードは、この大きさから薄れる。 */
+private const val FOLD_FADE = 0.3f
 private const val KEY_FOOT = "foot"
 
 /** 一覧に並べる 1 つ。 */
 private sealed interface Entry {
     val key: String
-    class Day(val label: String) : Entry { override val key = "day:$label" }
-    class Card(val article: FeedArticle, val kind: FeedOrder.Kind, val picture: String?, val waiting: Boolean, val top: Boolean, val bottom: Boolean, val day: String) : Entry { override val key = article.id }
+    class Day(val label: String, val rank: Int) : Entry { override val key = "day:$label" }
+    class Card(val article: FeedArticle, val kind: FeedOrder.Kind, val picture: String?, val waiting: Boolean, val top: Boolean, val bottom: Boolean, val day: String, val rank: Int) : Entry { override val key = article.id }
 }
 
 /**
@@ -260,11 +264,12 @@ fun FeedPanel(
     // 読んだ記事を隠す。今開いている記事は、元のカードへ戻るまで残す
     val hideRead = settings.feedHideRead && tab != TAB_SAVED
     var reading by remember { mutableStateOf<String?>(null) }
-    // 読んだ記事が抜けていく間だけ、薄れて消す（サイトの切り替えでは重ねない）
-    var folding by remember { mutableStateOf(false) }
-    LaunchedEffect(folding) { if (folding) { kotlinx.coroutines.delay(SHUT_MS); folding = false } }
+    // 縮んで消える・広がって戻る途中の記事は、終わるまで一覧に残す（FeedFold.kt）
+    val folds = remember { FeedFolds(scope) }
+    val folding = folds.ids
+    val hidesNow = rememberUpdatedState(settings.feedHideRead)
     val inOrder = ordered?.get(tab)
-    val list = remember(inOrder, articles, hideRead, reading) { if (hideRead) inOrder?.filter { it == reading || articles[it]?.read != true } else inOrder }
+    val list = remember(inOrder, articles, hideRead, reading, folding) { if (hideRead) inOrder?.filter { it == reading || it in folding || articles[it]?.read != true } else inOrder }
     // 一度に出す件数ずつ増やす（FR-015）。並びが変わっても、見えていた記事は消さない
     var limit by remember(tab) { mutableIntStateOf(PAGE_SIZE) }
     var lastShown by remember(tab) { mutableStateOf<String?>(null) }
@@ -307,11 +312,14 @@ fun FeedPanel(
     LaunchedEffect(shown.lastOrNull()?.id) { lastShown = shown.lastOrNull()?.id ?: lastShown }
     val more = list != null && list.size > limit
     // 一度出したカードの形は、画像の結果で変えない。上に新しい記事が入ったら、並びごと決め直す
-    val kept = remember(tab, settings.feedLayout, hideRead) { HashMap<String, FeedOrder.Kind>() }
+    val kept = remember(tab, settings.feedLayout) { HashMap<String, FeedOrder.Kind>() }
     // 一番上が抜けただけ（次の記事はもう出ていた）なら、ほかのカードの形は変えない
     if (shown.firstOrNull()?.id.let { it != null && it !in kept }) kept.clear()
     val templates = remember(cache?.status) { cache?.status.orEmpty().filterValues { it.template }.keys }
-    val entries = remember(shown, settings.feedLayout, settings.feedFillImages, sites, templates, kept) { entriesOf(context, shown, settings, templates, kept) }
+    val leaving = folding.filterTo(HashSet()) { folds.leaves(it) }
+    val entries = remember(shown, settings.feedLayout, settings.feedFillImages, sites, templates, kept, leaving) { entriesOf(context, shown, settings, templates, kept, leaving) }
+    val ranks = rememberUpdatedState(remember(entries) { entries.filterIsInstance<Entry.Card>().associate { it.key to it.rank } })
+    fun pulled(rank: Int) = if (folds.busy) folds.pull(rank, density) { ranks.value[it] } else 0f
     // 画像が無かった場所が閉じる間は、下のカードをその動きにぴったり付ける（別のばねで追わせると、間が空いて見える）
     val waited = remember(tab) { HashSet<String>() }
     val shut = remember(entries) {
@@ -377,15 +385,15 @@ fun FeedPanel(
 
     // 引いて新しい記事が入った・上に積まれた数
     var fresh by remember { mutableStateOf(emptySet<String>()) }
-    var known by remember(tab, hideRead) { mutableStateOf<Set<String>?>(null) }
-    var above by remember(tab, hideRead) { mutableIntStateOf(0) }
+    var known by remember(tab) { mutableStateOf<Set<String>?>(null) }
+    var above by remember(tab) { mutableIntStateOf(0) }
     LaunchedEffect(shown) {
         val ids = shown.mapTo(LinkedHashSet()) { it.id }
         val before = known
         if (ids.isEmpty()) return@LaunchedEffect
         known = ids
         if (before == null) return@LaunchedEffect
-        val news = shown.takeWhile { it.id !in before }.map { it.id }
+        val news = shown.takeWhile { it.id !in before && !it.read }.map { it.id }
         if (news.isEmpty()) return@LaunchedEffect
         if (state.firstVisibleItemIndex > 0) above += news.size else { fresh = news.toSet() }
     }
@@ -393,7 +401,21 @@ fun FeedPanel(
 
     var open by remember { mutableStateOf<OpenArticle?>(null) }
     // 読み終えて元のカードへ戻ってから、一覧から抜く
-    LaunchedEffect(open == null) { if (open == null && reading != null) { kotlinx.coroutines.delay(READ_LEAVES_MS); folding = true; reading = null } }
+    LaunchedEffect(open == null) { if (open == null && reading != null) { kotlinx.coroutines.delay(READ_LEAVES_MS); reading?.let { if (hideRead && !removed && it in ids) folds.shut(listOf(it)) }; reading = null } }
+    /** 目のボタン。見えている読んだ記事だけを動かし、外のものはそのまま抜く・戻す。 */
+    fun showRead(show: Boolean) {
+        val seen = state.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
+        val order = ordered?.get(tab).orEmpty()
+        fun read(id: String) = articlesNow.value[id]?.read == true
+        if (!removed && !show) folds.shut(order.filter { it in seen && read(it) }) { snapshotFlow { hidesNow.value }.first { it } }
+        if (!removed && show) {
+            val from = if (KEY_HEAD in seen) 0 else order.indexOfFirst { it in seen }.coerceAtLeast(0)
+            val to = if (KEY_FOOT in seen) order.lastIndex else order.indexOfLast { it in seen }
+            folds.open(order.filterIndexed { i, id -> i in from..to && read(id) }.take(RETURNS_MAX))
+        }
+        updateSettings { it.copy(feedHideRead = !show) }
+    }
+
     // ステータスバーの印の明暗は、開いている記事の写真に合わせる
     val colors = MaterialTheme.colorScheme
     val openBack = open?.takeIf { !it.closing }?.let { o -> o.picture?.let(repo.pictures::peek)?.let { Color(it.top) } ?: colors.surfaceContainer }
@@ -428,6 +450,7 @@ fun FeedPanel(
     }
     fun save(a: FeedArticle, on: Boolean) { scope.launch { repo.setSaved(a, on) } }
     fun openArticle(card: Entry.Card, from: Rect) {
+        if (folds.leaves(card.article.id)) return
         reading = card.article.id
         scope.launch { repo.markRead(card.article.id) }
         open = OpenArticle(card.article, card.kind, card.picture, card.waiting, from)
@@ -512,26 +535,32 @@ fun FeedPanel(
                     }
                     items(entries, key = { it.key }, contentType = { if (it is Entry.Card) it.kind else 0 }) { e ->
                         // サイトを切り替えたときは、前の記事と重ねずに入れ替える
-                        val place = if (sliding) Modifier else Modifier.animateItem(motion.defaultEffectsSpec(), if (shut || shutting) null else motion.defaultSpatialSpec(), if (folding) motion.fastEffectsSpec() else null)
+                        val place = if (sliding) Modifier else Modifier.animateItem(motion.defaultEffectsSpec(), if (shut || shutting || folds.busy) null else motion.defaultSpatialSpec(), null)
                         when (e) {
-                            is Entry.Day -> FeedDay(e.label, state, e.key, place.ridesIn(feed, side))
-                            is Entry.Card -> FeedCard(
+                            is Entry.Day -> FeedDay(e.label, state, e.key, place.ridesIn(feed, side).graphicsLayer { translationY = pulled(e.rank) })
+                            is Entry.Card -> {
+                            val fold = folds.of(e.key)
+                            val below = animateDpAsState(if (e.bottom) Spacing.m else 3.dp, motion.defaultSpatialSpec(), label = "feedBelow")
+                            FeedCard(
                                 article = e.article.translated(wordsOf(e.article)), kind = e.kind, picture = e.picture, waiting = e.waiting,
-                                sink = Modifier.feedSink(state, e, feed, pull, fresh, { fresh = fresh - e.key }, removed, side, with(density) { bar.toPx() }),
+                                sink = Modifier.feedSink(state, e, feed, pull, fresh, { fresh = fresh - e.key }, removed, side, with(density) { bar.toPx() }, fold),
                                 onOpen = { openArticle(e, it) },
                                 onSave = { save(e.article, !e.article.saved) }, flights = flights,
                                 extraActions = listOf(stringResource(R.string.feed_share) to { actions.shareLink(e.article.title, e.article.link) }, stringResource(R.string.feed_open_site) to { actions.openLink(e.article.link, Rect.Zero) }),
-                                modifier = place.padding(horizontal = Dimens.feedSide).padding(bottom = if (e.bottom) Spacing.m else 3.dp)
+                                modifier = place.foldable(fold, below).padding(horizontal = Dimens.feedSide)
                                     // 開いた記事は、開いた面がそのカード自身なので、元の場所には出さない
                                     .graphicsLayer {
-                                        alpha = if (open?.article?.id == e.key) 0f else 1f
-                                        translationY = flights.nudge.value * nudgeOf(e.key) * Spacing.s.toPx()
+                                        val s = fold?.scale ?: 1f
+                                        alpha = if (open?.article?.id == e.key) 0f else (s / FOLD_FADE).coerceIn(0f, 1f)
+                                        scaleX = s; scaleY = s
+                                        translationY = flights.nudge.value * nudgeOf(e.key) * Spacing.s.toPx() + pulled(e.rank)
                                     },
                             )
+                            }
                         }
                     }
                     item(key = KEY_FOOT) {
-                        FeedFoot(loading = more || list == null || shown.isEmpty() && pull.busy, empty = shown.isEmpty(), saved = tab == TAB_SAVED, unread = hideRead, modifier = Modifier.ridesIn(feed, side).fillMaxWidth().padding(vertical = Spacing.xl))
+                        FeedFoot(loading = more || list == null || shown.isEmpty() && pull.busy, empty = shown.isEmpty(), saved = tab == TAB_SAVED, unread = hideRead, modifier = Modifier.ridesIn(feed, side).graphicsLayer { translationY = pulled(Int.MAX_VALUE) }.fillMaxWidth().padding(vertical = Spacing.xl))
                     }
                 }
                 val tone = rememberCardTone(entries, state, bar)
@@ -539,7 +568,7 @@ fun FeedPanel(
                 SaveFlightLayer(flights, scope)
                 PullMark(pull, bar, with(density) { FEED_PULL_THRESHOLD.toPx() }, Modifier.ridesIn(feed, side))
                 FeedHeader(entries, state, pull, statusTop, feed, saved = (tab == TAB_SAVED).takeIf { showsSaved }, flights = flights, onSaved = { on -> haptics.toggle(on); if (on) { before = tab; tab = TAB_SAVED } else tab = known(before) },
-                    hideRead = settings.feedHideRead, onHideRead = { on -> haptics.toggle(on); folding = true; updateSettings { it.copy(feedHideRead = on) } }, actions::openFeedSettings, Modifier.ridesIn(feed, side))
+                    hideRead = settings.feedHideRead, onHideRead = { on -> haptics.toggle(on); showRead(!on) }, actions::openFeedSettings, Modifier.ridesIn(feed, side))
                 if (sites.size > 1) {
                     val all = stringResource(R.string.feed_tab_all)
                     val sources = remember(sites, icons, all) { listOf(FeedSource(all, null, R.drawable.ic_huge_layers)) + sites.map { FeedSource(it.name, icons[it.url], R.drawable.ic_huge_news) } }
@@ -599,7 +628,7 @@ private val NobodyWorks = kotlinx.coroutines.flow.MutableStateFlow(emptySet<Stri
 private val NoWords = kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, jp.miyavi.android.kobitolauncher.core.feed.FeedTranslation>())
 
 /** 記事の並びを、日の区切りとカードにする。 */
-private fun entriesOf(context: Context, shown: List<FeedArticle>, settings: LauncherSettings, templates: Set<String>, kept: HashMap<String, FeedOrder.Kind>): List<Entry> {
+private fun entriesOf(context: Context, shown: List<FeedArticle>, settings: LauncherSettings, templates: Set<String>, kept: HashMap<String, FeedOrder.Kind>, leaving: Set<String>): List<Entry> {
     // 画像が届くはずの記事（画像の場所を取って待つ）
     fun waits(a: FeedArticle) = a.picture == null && a.site !in templates && (a.feedImage != null || settings.feedFillImages)
     fun picture(a: FeedArticle) = a.picture?.takeIf { it.key != null && (settings.feedFillImages || !it.fromPage) }?.key
@@ -614,11 +643,13 @@ private fun entriesOf(context: Context, shown: List<FeedArticle>, settings: Laun
                 today.minusDays(1) -> context.getString(R.string.feed_yesterday)
                 else -> DateUtils.formatDateTime(context, a.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY)
             }
-            if (days[i] != today && (i == 0 || days[i - 1] != days[i])) add(Entry.Day(label))
+            if (days[i] != today && (i == 0 || days[i - 1] != days[i])) add(Entry.Day(label, i))
             // 続く小さい行だけを 1 つのまとまりに見せる（外の角は大きく、中の角は小さく）。大きいカードと色の面は離して見せ場にする
             // （つなげるとマガジンらしさが薄れた。マスター指摘 2026-12-23）
             fun joined(j: Int) = j in shown.indices && days[j] == days[i] && kinds[j] == FeedOrder.Kind.Row && kinds[i] == FeedOrder.Kind.Row
-            add(Entry.Card(a, kinds[i], picture(a), waits(a), top = !joined(i - 1), bottom = !joined(i + 1), day = label))
+            // 消えていく記事は飛ばして、その向こうの記事とつなぐ
+            fun next(step: Int): Int { var j = i + step; if (a.id !in leaving) while (j in shown.indices && shown[j].id in leaving) j += step; return j }
+            add(Entry.Card(a, kinds[i], picture(a), waits(a), top = !joined(next(-1)), bottom = !joined(next(1)), day = label, rank = i))
         }
     }
 }
@@ -631,7 +662,7 @@ private fun LazyListState.headShift(): Float = layoutInfo.visibleItemsInfo.first
  * 重なる側のカードは、前のカードが沈むほど上の角が丸く育ち、影が落ちる。引き出すとき・下へ引くときの間の開きもここで付ける。
  */
 @Composable
-private fun Modifier.feedSink(list: LazyListState, card: Entry.Card, feed: OriginalFeed, pull: FeedPull, fresh: Set<String>, onArrived: () -> Unit, removed: Boolean, side: Float, bar: Float): Modifier {
+private fun Modifier.feedSink(list: LazyListState, card: Entry.Card, feed: OriginalFeed, pull: FeedPull, fresh: Set<String>, onArrived: () -> Unit, removed: Boolean, side: Float, bar: Float, fold: FeedFolds.Fold?): Modifier {
     val scrim = MaterialTheme.colorScheme.scrim
     val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val isFresh = card.key in fresh
@@ -639,6 +670,9 @@ private fun Modifier.feedSink(list: LazyListState, card: Entry.Card, feed: Origi
     val pop = remember(card.key) { Animatable(if (isFresh && !removed) 0.6f else 1f) }
     LaunchedEffect(isFresh) { if (isFresh) { pop.animateTo(1f, spec); onArrived() } }
     var depth by remember { mutableFloatStateOf(0f) }
+    // つながりが変わったら、角もばねで変わる
+    val topEnd by animateFloatAsState(if (card.top) 1f else 0f, spec, label = "feedTopCorner")
+    val bottomEnd by animateFloatAsState(if (card.bottom) 1f else 0f, spec, label = "feedBottomCorner")
     return this
         .graphicsLayer {
             val items = list.layoutInfo.visibleItemsInfo
@@ -652,8 +686,10 @@ private fun Modifier.feedSink(list: LazyListState, card: Entry.Card, feed: Origi
             val cover = if (prev == null) 0f else (-prev.offset / max(1f, prev.size * 0.6f)).coerceIn(0f, 1f)
             val outer = FEED_CORNER.toPx(); val inner = FEED_CORNER_INNER.toPx()
             val sunk = (d * 3f).coerceAtMost(1f)
-            val topCorner = lerp(if (card.top) outer else inner, outer, max(cover, sunk))
-            val bottomCorner = lerp(if (card.bottom) outer else inner, outer, sunk)
+            // 縮むほど、角が丸く育つ
+            val small = ((1f - (fold?.scale ?: 1f)) / 0.45f).coerceIn(0f, 1f)
+            val topCorner = lerp(lerp(inner, outer, topEnd).coerceAtLeast(0f), outer, maxOf(cover, sunk, small))
+            val bottomCorner = lerp(lerp(inner, outer, bottomEnd).coerceAtLeast(0f), outer, max(sunk, small))
             // 次のカードより下は切る（背の高いカードの裾が、下から覗かない）
             val next = if (d > 0f) items.getOrNull(i + 1)?.offset?.toFloat()?.coerceAtLeast(0f) else null
             val cut = if (next == null) h else (next + 40.dp.toPx()).coerceIn(1f, h)

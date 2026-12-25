@@ -59,6 +59,14 @@ class ScreenDriver(activity: Activity) {
         n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith(start) } == true
     }
 
+    /** 読み上げの名前が [match] に合う最初のものの、上の端。 */
+    fun topOf(match: (String) -> Boolean): Float? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.firstOrNull { n ->
+        n.config.getOrNull(SemanticsProperties.ContentDescription)?.any(match) == true
+    }?.positionInRoot?.y
+
+    /** 押してすぐ離す（その後の時間を進めない）。 */
+    fun tapFast(at: Offset) { val down = SystemClock.uptimeMillis(); send(down, MotionEvent.ACTION_DOWN, at); pass(32); send(down, MotionEvent.ACTION_UP, at) }
+
     /** [title] という名前で開いている面の中の、読み上げの名前が [name] のもの。面が開いていなければ null。 */
     fun inPane(title: String, name: String): SemanticsNode? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }
         .filter { it.config.getOrNull(SemanticsProperties.PaneTitle) == title }.flatMap(::all)

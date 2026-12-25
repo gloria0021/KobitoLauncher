@@ -136,3 +136,15 @@ val LocalAnimationsRemoved = compositionLocalOf { false }
 
 @Composable
 fun rememberAnimationsRemoved(): Boolean = LocalAnimationsRemoved.current
+
+/**
+ * 読んだ記事を隠す・戻す動き（FeedFold.kt。ばねの強め。マスター選択 2026-12-25）。カードは [FEED_FOLD_KICK]（倍/秒）で一瞬ふくらんでから縮み、
+ * 隙間は弾みの大きいばねで詰まる。続けて消えるものは [FEED_FOLD_STAGGER_MS] ずつ遅らせる。
+ */
+const val FEED_FOLD_KICK = 5f
+const val FEED_FOLD_CARD_STIFFNESS = 520f
+const val FEED_FOLD_CARD_DAMPING = 0.9f
+const val FEED_FOLD_STIFFNESS = 380f
+const val FEED_FOLD_GAP_DAMPING = 0.42f
+const val FEED_FOLD_OPEN_DAMPING = 0.52f
+const val FEED_FOLD_STAGGER_MS = 45L
