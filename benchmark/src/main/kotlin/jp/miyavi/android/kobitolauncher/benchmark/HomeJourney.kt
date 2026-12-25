@@ -33,7 +33,9 @@ fun MacrobenchmarkScope.openHome() {
 }
 
 /** 2 面で出る広さか（specs/005-foldable FR-001）。 */
-val MacrobenchmarkScope.wide: Boolean get() = device.displaySizeDp.let { it.x >= 600 && it.y >= 480 }
+val MacrobenchmarkScope.wide: Boolean get() = device.wide
+
+val androidx.test.uiautomator.UiDevice.wide: Boolean get() = displaySizeDp.let { it.x >= 600 && it.y >= 480 }
 
 /** 横の 1 払い。広い画面では面 1 つ分だけ。[toRight] は指が右へ動く。 */
 private fun MacrobenchmarkScope.sideSwipe(toRight: Boolean) {

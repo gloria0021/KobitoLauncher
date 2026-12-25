@@ -51,7 +51,12 @@ class HomeBenchmark {
         measureBlock = action,
     )
 
-    @Test fun pages() = measureHome { swipePages() }
+    /** 2 面では計測用の 2 ページが両方見えていて送り先が無いので、対象外にする。 */
+    @Test fun pages() {
+        val device = androidx.test.uiautomator.UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+        org.junit.Assume.assumeFalse("2 面ではページ送りを測らない", device.wide)
+        measureHome { swipePages() }
+    }
 
     @Test fun drawer() = measureHome { openAndScrollDrawer() }
 
