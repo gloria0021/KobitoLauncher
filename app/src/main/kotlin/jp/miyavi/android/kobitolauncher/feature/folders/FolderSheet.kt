@@ -126,6 +126,8 @@ fun FolderSheet(
     canResize: Boolean = false,
     /** 大きさを選んだ。変えられるなら true（フォルダを閉じてから、ホームの上で変わる）。 */
     onSize: (Boolean) -> Boolean = { false },
+    /** 高さの無い所（卓上の形の、折り目の下）。横に広く並べて、段を減らす。 */
+    low: Boolean = false,
 ) {
     val motion = MaterialTheme.motionScheme
     val removed = rememberAnimationsRemoved()
@@ -147,7 +149,7 @@ fun FolderSheet(
     }
     val shape = MaterialTheme.shapes.extraLarge as? RoundedCornerShape ?: RoundedCornerShape(28.dp)
     // 1 ページ 12 個。超えたら横へめくる（マスター指定 2026-12-18）。9 個までは 3 列、それより多ければ 4 列 × 3 行
-    val cols = if (folder.contents.size > 9) 4 else 3
+    val cols = if (low) folder.contents.size.coerceIn(4, 6) else if (folder.contents.size > 9) 4 else 3
     // 並べ替えの途中は、持ち上げたアイコンを置こうとしている所へ移した並びで見せる（離すと同じ並びで確定する）
     val shown = remember(folder.contents, hiddenLeafId, dropIndex) {
         val from = folder.contents.indexOfFirst { it.id == hiddenLeafId }
@@ -174,11 +176,11 @@ fun FolderSheet(
                 .pointerInput(Unit) { detectTapGestures { onRename(name); onDismiss() } },
         )
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val panelW = (maxWidth - 48.dp).coerceAtMost(360.dp)
+            val panelW = (maxWidth - 48.dp).coerceAtMost(if (low) 640.dp else 360.dp)
             // 高さは一番多いページ（最初のページ）に合わせ、ページを送っても変えない
             val rows = (pages.first().size + cols - 1) / cols
             val dots = if (pages.size > 1) FOLDER_DOTS_HEIGHT else 0.dp
-            val panelH = (FOLDER_HEADER + Spacing.l + cellH * rows.coerceAtLeast(1) + dots + Spacing.l * 2).coerceAtMost(maxHeight - 96.dp)
+            val panelH = (FOLDER_HEADER + Spacing.l + cellH * rows.coerceAtLeast(1) + dots + Spacing.l * 2).coerceAtMost(maxHeight - if (low) 32.dp else 96.dp)
             val settingsH = FOLDER_HEADER + Spacing.l * 2 + if (canResize) FOLDER_SETTINGS_FULL else FOLDER_SETTINGS_NAME
             val fullW = with(density) { panelW.toPx() }
             val gridPx = with(density) { panelH.toPx() }

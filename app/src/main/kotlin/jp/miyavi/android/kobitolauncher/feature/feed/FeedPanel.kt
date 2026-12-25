@@ -51,7 +51,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -222,6 +224,8 @@ fun FeedPanel(
     notify: (String, (() -> Unit)?) -> Unit,
     /** この左隣にある面（カレンダーをフィードの奥に置いたとき）。無ければ null。 */
     outer: () -> SidePanel? = { null },
+    /** 広い画面なら、面 1 つの幅（px）。記事は隣の面で開き、一覧は残る。 */
+    pane: Float? = null,
 ) {
     val context = LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
@@ -408,6 +412,9 @@ fun FeedPanel(
     LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 }.distinctUntilChanged().filter { it }.collect { above = 0 } }
 
     var open by remember { mutableStateOf<OpenArticle?>(null) }
+    // 広い画面で別の記事を押したとき、前の記事は新しい記事が覆うまで下に残す
+    var under by remember { mutableStateOf<OpenArticle?>(null) }
+    LaunchedEffect(open == null) { feed.reading = open != null }
     // 読み終えて元のカードへ戻ってから、一覧から抜く
     // 待っている間に目のボタンを押した・一覧を替えたら、新しい様子で決め直す
     LaunchedEffect(open == null, hideRead, folds) {
@@ -475,6 +482,7 @@ fun FeedPanel(
         reading?.let { if (it != id && hideRead && !removed && it in ids) folds.shut(listOf(it)) }
         reading = id
         scope.launch { repo.markRead(card.article.id) }
+        under = open?.takeIf { pane != null && !it.closing }
         open = OpenArticle(card.article, card.kind, card.picture, card.waiting, from.value, from.laidWidth) { if (state.layoutInfo.visibleItemsInfo.any { it.key == id }) from.value else Rect.Zero }
     }
     val plain = LocalGlass.current.plain
@@ -514,11 +522,13 @@ fun FeedPanel(
                     val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over -> change.consume(); x = over } ?: return@awaitEachGesture
                     // 右へ引いたら、この左隣の面（カレンダー）を引き出す。無ければ何もしないが、動きは取る
                     // （取らないと、カードが「押した」「長押しした」とみなし、払っただけで記事が開いた・保存された）
+                    val next = outer()
                     if (x * side > 0f) {
-                        val next = outer()
                         if (next != null) pullPanel(next, first.id, x, down.position.y, side) else horizontalDrag(first.id) { it.consume() }
                         return@awaitEachGesture
                     }
+                    // 広い画面で奥の面が出ていれば、先にそちらが戻る
+                    if (pane != null && next != null && next.progress > 0f) { pullPanel(next, first.id, x, down.position.y, side); return@awaitEachGesture }
                     val tracker = VelocityTracker()
                     feed.grabAt(down.position.y)
                     feed.startScroll()
@@ -565,15 +575,17 @@ fun FeedPanel(
                             val below = animateDpAsState(if (e.bottom) Spacing.m else 3.dp, motion.defaultSpatialSpec(), label = "feedBelow")
                             FeedCard(
                                 article = e.article.translated(wordsOf(e.article)), kind = e.kind, picture = e.picture, waiting = e.waiting,
-                                sink = Modifier.feedSink(state, e, feed, pull, fresh, { fresh = fresh - e.key }, removed, side, with(density) { bar.toPx() }, fold),
+                                sink = Modifier.feedSink(state, e, feed, pull, fresh, { fresh = fresh - e.key }, removed, side, with(density) { bar.toPx() }, fold, chosen = pane != null && open?.let { it.article.id == e.key && !it.closing } == true),
                                 onOpen = { openArticle(e, it) },
                                 onSave = { save(e.article, !e.article.saved) }, flights = flights,
                                 extraActions = listOf(stringResource(R.string.feed_share) to { actions.shareLink(e.article.title, e.article.link) }, stringResource(R.string.feed_open_site) to { actions.openLink(e.article.link, Rect.Zero) }),
                                 modifier = place.foldable(fold, below).padding(horizontal = Dimens.feedSide)
+                                    // 一覧と本文が並ぶときは、読んでいる記事を縁で示す
+                                    .then(if (pane != null && open?.let { it.article.id == e.key && !it.closing } == true) Modifier.border(3.dp, colors.primary, androidx.compose.foundation.shape.RoundedCornerShape(FEED_CORNER)) else Modifier)
                                     // 開いた記事は、開いた面がそのカード自身なので、元の場所には出さない
                                     .graphicsLayer {
                                         val s = fold?.scale ?: 1f
-                                        alpha = if (open?.article?.id == e.key) 0f else (s / FOLD_FADE).coerceIn(0f, 1f)
+                                        alpha = if (open?.article?.id == e.key && pane == null) 0f else (s / FOLD_FADE).coerceIn(0f, 1f)
                                         scaleX = s; scaleY = s
                                         translationY = flights.nudge.value * nudgeOf(e.key) * Spacing.s.toPx() + pulled(e.rank)
                                     },
@@ -614,7 +626,12 @@ fun FeedPanel(
         }
 
         // 記事は 1 枚の面なので、開いたままホームボタンで閉じるときは丸ごと動く
-        open?.let { o -> Box(Modifier.fillMaxSize().ridesIn(feed, side)) {
+        listOfNotNull(under, open).forEach { o -> androidx.compose.runtime.key(o) { Box(
+            if (pane == null) Modifier.fillMaxSize().ridesIn(feed, side)
+            // 広い画面では、一覧の隣の面に浮かべる（一覧が右にあるときは左）
+            else Modifier.fillMaxSize().absoluteOffset { IntOffset((if ((outer()?.progress ?: 0f) > 0.5f) -pane * side else pane * side).roundToInt(), 0) }
+                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).navigationBarsPadding().padding(horizontal = Dimens.feedSide).padding(bottom = Spacing.s),
+        ) {
             // 開いた後に届いた画像と説明を、開いたまま入れる
             LaunchedEffect(o, entries) {
                 val now = entries.firstOrNull { it.key == o.article.id } as? Entry.Card ?: return@LaunchedEffect
@@ -640,9 +657,11 @@ fun FeedPanel(
                 onSite = { actions.openLink(o.article.link, it) },
                 onShare = { actions.shareLink(o.article.title, o.article.link) },
                 onSave = { save(o.article, cache?.articles?.firstOrNull { it.id == o.article.id }?.saved != true) },
-                onClosed = { if (open === o) open = null },
+                onClosed = { if (open === o) { open = null; under = null } },
+                floating = pane != null,
+                onOpened = { if (open === o) under = null },
             )
-        } }
+        } } }
     } } }
 }
 
@@ -684,7 +703,7 @@ private fun LazyListState.headShift(): Float = layoutInfo.visibleItemsInfo.first
  * 重なる側のカードは、前のカードが沈むほど上の角が丸く育ち、影が落ちる。引き出すとき・下へ引くときの間の開きもここで付ける。
  */
 @Composable
-private fun Modifier.feedSink(list: LazyListState, card: Entry.Card, feed: OriginalFeed, pull: FeedPull, fresh: Set<String>, onArrived: () -> Unit, removed: Boolean, side: Float, bar: Float, fold: FeedFolds.Fold?): Modifier {
+private fun Modifier.feedSink(list: LazyListState, card: Entry.Card, feed: OriginalFeed, pull: FeedPull, fresh: Set<String>, onArrived: () -> Unit, removed: Boolean, side: Float, bar: Float, fold: FeedFolds.Fold?, chosen: Boolean = false): Modifier {
     val scrim = MaterialTheme.colorScheme.scrim
     val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val isFresh = card.key in fresh
@@ -694,6 +713,7 @@ private fun Modifier.feedSink(list: LazyListState, card: Entry.Card, feed: Origi
     var depth by remember { mutableFloatStateOf(0f) }
     // つながりが変わったら、角もばねで変わる
     val topEnd by animateFloatAsState(if (card.top) 1f else 0f, spec, label = "feedTopCorner")
+    val round by animateFloatAsState(if (chosen) 1f else 0f, spec, label = "feedChosen")
     val bottomEnd by animateFloatAsState(if (card.bottom) 1f else 0f, spec, label = "feedBottomCorner")
     return this
         .graphicsLayer {
@@ -709,7 +729,7 @@ private fun Modifier.feedSink(list: LazyListState, card: Entry.Card, feed: Origi
             val outer = FEED_CORNER.toPx(); val inner = FEED_CORNER_INNER.toPx()
             val sunk = (d * 3f).coerceAtMost(1f)
             // 縮むほど、角が丸く育つ
-            val small = ((1f - (fold?.scale ?: 1f)) / 0.45f).coerceIn(0f, 1f)
+            val small = maxOf(round, ((1f - (fold?.scale ?: 1f)) / 0.45f).coerceIn(0f, 1f))
             val topCorner = lerp(lerp(inner, outer, topEnd).coerceAtLeast(0f), outer, maxOf(cover, sunk, small))
             val bottomCorner = lerp(lerp(inner, outer, bottomEnd).coerceAtLeast(0f), outer, max(sunk, small))
             // 次のカードより下は切る（背の高いカードの裾が、下から覗かない）

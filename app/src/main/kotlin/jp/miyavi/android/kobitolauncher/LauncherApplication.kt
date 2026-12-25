@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher
 
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.app.Application
 import android.app.UiModeManager
 import jp.miyavi.android.kobitolauncher.core.model.DarkMode
@@ -55,6 +58,15 @@ class LauncherApplication : Application() {
 
     /** 今の時刻。試験で止める。 */
     internal var calendarClock: () -> java.time.Instant = { java.time.Instant.now() }
+
+    /** 折り目が横で、半分開いて置いてあるときの折り目の範囲（窓の座標。px）。試験で差し替える。 */
+    internal var tabletopFold: (android.content.Context) -> kotlinx.coroutines.flow.Flow<androidx.compose.ui.geometry.Rect?> = { context ->
+        androidx.window.layout.WindowInfoTracker.getOrCreate(context).windowLayoutInfo(context).map { info ->
+            info.displayFeatures.filterIsInstance<androidx.window.layout.FoldingFeature>()
+                .firstOrNull { it.state == androidx.window.layout.FoldingFeature.State.HALF_OPENED && it.orientation == androidx.window.layout.FoldingFeature.Orientation.HORIZONTAL }
+                ?.bounds?.let { androidx.compose.ui.geometry.Rect(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) }
+        }.distinctUntilChanged().catch { emit(null) }
+    }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

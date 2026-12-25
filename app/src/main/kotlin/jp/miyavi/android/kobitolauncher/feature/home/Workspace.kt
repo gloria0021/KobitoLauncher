@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
+import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperRect
+import androidx.compose.ui.graphics.drawscope.clipRect
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved
 import jp.miyavi.android.kobitolauncher.core.model.Cell
 import jp.miyavi.android.kobitolauncher.core.model.HomeItem
@@ -79,16 +81,14 @@ fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Bo
     }
     Spacer(
         modifier.fillMaxSize().drawWithCache {
-            fun ImageBitmap.drawWidth() = width * (size.height / height)
             val maxRadius = kotlin.math.hypot(size.width, size.height) / 2f
             val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
             val layerPaint = androidx.compose.ui.graphics.Paint()
             onDrawBehind {
                 val fraction = wallpaperFraction(pager, scroll)
                 fun drawWallpaper(img: ImageBitmap, alpha: Float = 1f) {
-                    val drawW = img.drawWidth()
-                    val dx = if (drawW > size.width) -(drawW - size.width) * fraction else (size.width - drawW) / 2f
-                    drawImage(img, dstOffset = IntOffset(dx.roundToInt(), 0), dstSize = IntSize(drawW.roundToInt(), size.height.roundToInt()), alpha = alpha)
+                    val r = wallpaperRect(img.width, img.height, size, fraction)
+                    drawImage(img, dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()), dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()), alpha = alpha)
                 }
                 drawWallpaper(base)
                 val next = incoming
@@ -116,6 +116,49 @@ fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Bo
     )
 }
 
+/** 広い画面で、壁紙がぼけている所（横の範囲・濃さ）。[soft] は折り目の側の端（-1 は左、1 は右、0 は無し）で、そこへ向かって晴れる。 */
+class DepthZone(val from: Float, val to: Float, val alpha: Float, val soft: Int)
+
+/** 広い画面の、面ごとのぼけた壁紙（[WallpaperDepthLayer] の、画面の一部だけの版）。[image] が無ければ [scrimAlpha] の濃さで暗くする。 */
+@Composable
+fun PaneDepthLayer(image: ImageBitmap?, pager: PagerState, scroll: Boolean, dim: Float, scrimAlpha: Float, zones: () -> List<DepthZone>, modifier: Modifier = Modifier) {
+    val scrim = MaterialTheme.colorScheme.scrim
+    Spacer(
+        modifier.fillMaxSize().drawWithCache {
+            val paint = androidx.compose.ui.graphics.Paint()
+            val fade = CREASE_FADE.toPx()
+            onDrawBehind {
+                for (z in zones()) {
+                    if (z.alpha <= 0f || z.to - z.from < 1f) continue
+                    val area = androidx.compose.ui.geometry.Rect(z.from, 0f, z.to, size.height)
+                    paint.alpha = z.alpha.coerceIn(0f, 1f)
+                    drawContext.canvas.saveLayer(area, paint)
+                    clipRect(area.left, area.top, area.right, area.bottom) {
+                        if (image != null) {
+                            val r = wallpaperRect(image.width, image.height, size, wallpaperFraction(pager, scroll))
+                            drawImage(image, dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()), dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()))
+                            if (dim > 0f) drawRect(scrim.copy(alpha = dim))
+                        } else drawRect(scrim.copy(alpha = scrimAlpha))
+                        // 折り目へ向かって晴れていく（面の境目に、まっすぐな線を出さない）
+                        if (z.soft != 0) {
+                            val edge = if (z.soft > 0) area.right else area.left
+                            val inner = edge - z.soft * fade.coerceAtMost(area.width)
+                            drawRect(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(0f to androidx.compose.ui.graphics.Color.Black, 0.5f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.65f), 1f to androidx.compose.ui.graphics.Color.Transparent, startX = inner, endX = edge),
+                                topLeft = area.topLeft, size = area.size, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                            )
+                        }
+                    }
+                    drawContext.canvas.restore()
+                }
+            }
+        },
+    )
+}
+
+/** ぼけた面が、折り目へ向かって晴れる幅。 */
+private val CREASE_FADE = 72.dp
+
 /** 新しい壁紙が濃くなる速さ（広がる割合に対する倍率）と、円の縁の柔らかい所・広げきる大きさ（縁のぼけの分だけ大きく）。 */
 private const val REVEAL_FADE_SPEED = 1.6f
 private const val REVEAL_SOFT_EDGE = 0.8f
@@ -130,17 +173,14 @@ fun WallpaperDepthLayer(image: ImageBitmap, pager: PagerState, scroll: Boolean, 
     val scrim = MaterialTheme.colorScheme.scrim
     Spacer(
         modifier.fillMaxSize().drawWithCache {
-            val scale = size.height / image.height
-            val drawW = image.width * scale
             onDrawBehind {
                 val p = progress()
                 if (p <= 0f) return@onDrawBehind
-                val fraction = wallpaperFraction(pager, scroll)
-                val dx = if (drawW > size.width) -(drawW - size.width) * fraction else (size.width - drawW) / 2f
+                val r = wallpaperRect(image.width, image.height, size, wallpaperFraction(pager, scroll))
                 drawImage(
                     image,
-                    dstOffset = IntOffset(dx.roundToInt(), 0),
-                    dstSize = IntSize(drawW.roundToInt(), size.height.roundToInt()),
+                    dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()),
+                    dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()),
                     alpha = p,
                 )
                 // 下の壁紙と同じ暗さを保つ
@@ -158,9 +198,12 @@ const val WALLPAPER_CENTER = 0.5f
 
 /** ページ送りの割合（0〜1）。システムの壁紙と同じ規則（1 ページなら 0）。 */
 fun pagerFraction(pager: PagerState): Float {
-    val count = pager.pageCount
-    if (count <= 1) return 0f
-    return ((pager.currentPage + pager.currentPageOffsetFraction) / (count - 1)).coerceIn(0f, 1f)
+    // 一度に見えている分は送れない（広い画面では 2 ページ）
+    val info = pager.layoutInfo
+    val shown = if (info.pageSize > 0) (info.viewportSize.width / info.pageSize).coerceAtLeast(1) else 1
+    val steps = pager.pageCount - shown
+    if (steps <= 0) return 0f
+    return ((pager.currentPage + pager.currentPageOffsetFraction) / steps).coerceIn(0f, 1f)
 }
 
 /**

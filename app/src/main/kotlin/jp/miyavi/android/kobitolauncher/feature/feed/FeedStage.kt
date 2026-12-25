@@ -39,6 +39,20 @@ class FeedStage(private val wave: FeedWave, private val open: () -> Float) {
     var height = 1f
     var dp = 1f
 
+    /** 広い画面を開いたとき、折り目から出てくる割合（1 で出きった）。 */
+    var reveal: () -> Float = { 1f }
+
+    /** 高さ [y] の物を、折り目の側へ寄せておく量。真ん中の高さから先に出る。 */
+    private fun toCrease(y: Float): Float {
+        val r = reveal()
+        if (r >= 1f) return 0f
+        val late = kotlin.math.abs(y / height - 0.5f) * CREASE_LATE
+        return (1f - smooth(late, late + 1f - CREASE_LATE / 2f, r)) * width * CREASE_FROM
+    }
+
+    /** 高さ [y] で、この面がホームを押す量（広い画面。面の幅まで）。 */
+    fun push(y: Float): Float { wave.watch(); return wave.at(y / height, open()) * width }
+
     /** 形で切り抜くか（切り抜く面は、自分の後ろにぼけた壁紙を敷く）。 */
     val masked: Boolean get() = entrance != FeedEntrance.Rows
     private val q: Float get() = open().coerceIn(0f, 1f)
@@ -47,7 +61,7 @@ class FeedStage(private val wave: FeedWave, private val open: () -> Float) {
     fun feedShift(y: Float): Float {
         wave.watch()
         return when (entrance) {
-            FeedEntrance.Rows -> (wave.at(y / height, open()) - 1f) * width
+            FeedEntrance.Rows -> (wave.at(y / height, open()) - 1f) * width + toCrease(y)
             FeedEntrance.Bloom -> -(1f - smooth(0.42f, 0.85f, q)) * 40f * dp
             FeedEntrance.Edge -> (edge(y) - width).coerceAtMost(0f)
         }
@@ -182,6 +196,9 @@ class FeedStage(private val wave: FeedWave, private val open: () -> Float) {
     }
 
     private companion object {
+        /** 折り目から出てくるときの、上下の端の遅れと、始まりの場所（面の幅に対する割合）。 */
+        const val CREASE_LATE = 0.6f
+        const val CREASE_FROM = 0.5f
         const val PETALS = 9
         const val BLOOM_POINTS = 96
         /** 開ききったときの半径（画面の対角線の半分に対する倍率）。 */

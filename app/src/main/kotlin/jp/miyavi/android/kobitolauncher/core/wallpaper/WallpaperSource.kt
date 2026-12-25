@@ -125,6 +125,8 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
             val bounds = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
             val screenW = bounds.width()
             val screenH = bounds.height()
+            // 折りたたみは、表紙と内側で画面の形が大きく違う。どちらでも足りるように、正方形に近い広さまで残す
+            val folds = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
             val source = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 // 大きすぎる写真は、読みながら縮める（画面の高さ以上は要らない）
@@ -133,7 +135,7 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
             }
             val scale = maxOf(screenH.toFloat() / source.height, screenW.toFloat() / source.width)
             val scaledW = (source.width * scale).roundToInt()
-            val outW = scaledW.coerceIn(screenW, (screenW * PARALLAX_WIDTH).roundToInt())
+            val outW = scaledW.coerceIn(screenW, maxOf((screenW * PARALLAX_WIDTH).roundToInt(), if (folds) screenH else 0))
             val out = Bitmap.createBitmap(outW, screenH, Bitmap.Config.ARGB_8888)
             val dx = (outW - scaledW) / 2f
             val dy = (screenH - source.height * scale) / 2f

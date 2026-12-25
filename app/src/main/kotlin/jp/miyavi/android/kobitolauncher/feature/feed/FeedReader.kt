@@ -58,6 +58,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -119,6 +121,10 @@ internal fun FeedReader(
     onShare: () -> Unit,
     onSave: () -> Unit,
     onClosed: () -> Unit,
+    /** 広い画面で、一覧の隣の面に浮かべている（角を丸く残し、後ろの一覧は触れるまま）。 */
+    floating: Boolean = false,
+    /** 広がりきった。 */
+    onOpened: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalLauncherHaptics.current
@@ -132,7 +138,8 @@ internal fun FeedReader(
     val spec = LargeMotionScheme.defaultSpatialSpec<Float>()
     val closed by rememberUpdatedState(onClosed)
     val site by rememberUpdatedState(onSite)
-    LaunchedEffect(open) { if (!removed) t.animateTo(1f, spec) }
+    LaunchedEffect(open) { if (!removed) t.animateTo(1f, spec); onOpened() }
+    val origin = remember { arrayOf(Offset.Zero) }
 
     fun close(velocity: Float = 0f) {
         if (open.closing) return
@@ -209,14 +216,17 @@ internal fun FeedReader(
     }
 
     // 後ろの一覧は触れない
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = t.value.coerceIn(0f, 1f) * BACKDROP }.background(colors.scrim).pointerInput(Unit) { detectTapGestures { } })
+    if (!floating) Box(Modifier.fillMaxSize().graphicsLayer { alpha = t.value.coerceIn(0f, 1f) * BACKDROP }.background(colors.scrim).pointerInput(Unit) { detectTapGestures { } })
     Box(
         Modifier
             .fillMaxSize()
+            // カードの場所は画面の座標なので、この面の置き場所からに直す
+            .onPlaced { origin[0] = if (floating) it.positionInRoot() else Offset.Zero }
             .graphicsLayer {
                 size = this.size
                 val v = t.value
-                val from = open.place()
+                val from = open.place().translate(-origin[0])
+                val rest = if (floating) FEED_CORNER.toPx() else 0f
                 // 戻る先のカードが無ければ、縮みながら薄れる
                 alpha = if (open.lost && open.closing) (v * 2.5f).coerceIn(0f, 1f) else 1f
                 val back = (drop.value / (closeAt * 3.5f)).coerceIn(0f, 1f)
@@ -227,7 +237,7 @@ internal fun FeedReader(
                 translationX = lerp(from.left, 0f, v) + this.size.width * 0.07f * back
                 translationY = lerp(from.top, 0f, v) + drop.value * 0.62f
                 val h = lerp(from.height, this.size.height, v) - this.size.height * 0.12f * back
-                shape = CutShape((h / s).coerceAtLeast(1f), (lerp(FEED_CORNER.toPx(), 0f, v) + 44.dp.toPx() * back) / s)
+                shape = CutShape((h / s).coerceAtLeast(1f), (lerp(FEED_CORNER.toPx(), rest, v) + 44.dp.toPx() * back) / s)
                 clip = true
             }
             .background(colors.surfaceContainer)

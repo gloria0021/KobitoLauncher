@@ -60,10 +60,10 @@ internal class SpringValue(var x: Float) {
  */
 class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) {
     /**
-     * [width] と [height] は画面、[face] はフォルダの絵（アイコンの大きさの正方形）、[top] は面が越えてはいけない上の端、[icon] は面のアイコンの大きさ、
+     * [left] から [width] の幅と [height] の高さは、面を出してよい範囲（画面。2 面なら、フォルダのある面。折り目をまたがない）、[face] はフォルダの絵（アイコンの大きさの正方形）、[top] は面が越えてはいけない上の端、[icon] は面のアイコンの大きさ、
      * [label] は名前の行の高さ、[dp] は 1dp の px、[round] はアイコンの形の角の丸み（大きさに対する割合。0.5 で丸）。
      */
-    class Metrics(val width: Float, val height: Float, val top: Float, val face: Rect, val icon: Float, val label: Float, val dp: Float, val rtl: Boolean, val round: Float = 0.5f)
+    class Metrics(val width: Float, val height: Float, val top: Float, val face: Rect, val icon: Float, val label: Float, val dp: Float, val rtl: Boolean, val round: Float = 0.5f, val left: Float = 0f)
     class Laws(val fast: SpringLaw, val normal: SpringLaw)
 
     /** 面の 1 つ。[x]〜[size] は、今描くアイコンの真ん中と大きさ。 */
@@ -142,8 +142,8 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
 
     fun watch() { tick }
 
-    private fun flip(x: Float) = if (m.rtl) m.width - x else x
-    private fun flip(r: Rect) = if (m.rtl) Rect(m.width - r.right, r.top, m.width - r.left, r.bottom) else r
+    private fun flip(x: Float) = if (m.rtl) m.left * 2 + m.width - x else x
+    private fun flip(r: Rect) = if (m.rtl) Rect(flip(r.right), r.top, flip(r.left), r.bottom) else r
     private fun line(i: Int) = i / columns
 
     private fun place(): Rect {
@@ -157,7 +157,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
         seen = if (lines <= LINES_MAX && lines * cellHeight <= room) lines
         else ((room - PEEK * dp) / cellHeight).toInt().coerceIn(min(LINES_MIN, lines), min(LINES_MAX, lines))
         val h = seen * cellHeight + SIDE * 2 * dp + if (seen < lines) PEEK * dp else 0f
-        val left = (face.center.x - w / 2f).coerceIn(EDGE * dp, max(EDGE * dp, m.width - EDGE * dp - w))
+        val left = (face.center.x - w / 2f).coerceIn(m.left + EDGE * dp, m.left + max(EDGE * dp, m.width - EDGE * dp - w))
         // 上に場所が無ければ、画面の中に収まる所まで下げる
         val top = max(m.top + HUMP * dp, face.center.y - (FINGER + DRIP) * dp - h)
         return Rect(left, top, left + w, top + h)
@@ -190,7 +190,7 @@ class SlideRow(private val m: Metrics, ids: List<Long>, private val laws: Laws) 
     fun spread(at: Offset) {
         finger = flip(at.x); fingerY = at.y; outside = false; away = 0f
         // 画面の端に近いフォルダでも、端の列・段まで指が届く所へ寄せる
-        corner0 = Offset(within(finger - (columns - 1) / 2f * padX, columns, padX, m.width), within(at.y - (seen - 1) / 2f * padY, lines, padY, m.height))
+        corner0 = Offset(m.left + within(finger - m.left - (columns - 1) / 2f * padX, columns, padX, m.width), within(at.y - (seen - 1) / 2f * padY, lines, padY, m.height))
         rest = corner0.y
         reveal(0); if (open.x <= 0.01f) scroll = scrollTo
         open.to = 1f; near.to = 1f; carry.to = 0f

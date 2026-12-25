@@ -404,6 +404,7 @@
     <string name="calendar_range">%1$s–%2$s</string>
     <string name="calendar_sub_ongoing">%1$s–%2$s / now, %3$s left</string>
     <string name="calendar_left">%s left</string>
+    <string name="tabletop_until">Starts in %s</string>
     <string name="calendar_start">Start</string>
     <string name="calendar_end">End</string>
     <string name="calendar_morning">Good morning</string>

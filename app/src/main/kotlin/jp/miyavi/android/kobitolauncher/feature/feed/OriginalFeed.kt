@@ -11,5 +11,7 @@ class OriginalFeed : SidePanel() {
     /** 記事の上に浮く面（メニュー・お知らせ）の後ろに、今見えている色。 */
     var cardTone by mutableStateOf<jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone?>(null)
     /** 開いている記事の、上の端の色（ステータスバーの印の明暗を決める）。開いていなければ null。 */
+    /** 記事を開いているか。 */
+    var reading by mutableStateOf(false)
     var statusBack by mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
 }

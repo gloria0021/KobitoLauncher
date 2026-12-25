@@ -248,6 +248,10 @@ fun AppDrawerSheet(
     onArrived: () -> Unit = {},
     /** 見えている（開いている・開きかけ）か。閉じている間も組んだまま画面の下に置くので、透過効果の面はこの間だけ作る。 */
     active: Boolean = true,
+    /** スクロールバーを始まりの側の端に出す（広い画面で、折り目の側に出さない）。 */
+    scrollerAtStart: Boolean = false,
+    /** 横に並べる数。 */
+    columns: Int = state.settings.columns,
 ) {
     val settings = state.settings
     var query by remember { mutableStateOf("") }
@@ -399,7 +403,6 @@ fun AppDrawerSheet(
                 )
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val columns = settings.columns
                 val cellW = maxWidth / columns
                 val style = labelStyle(settings.home, shadow = shadowLabels)
                 val labelH = labelHeightFor(style)
@@ -447,9 +450,9 @@ fun AppDrawerSheet(
                             }
                         }
                         // ピン留めの棚（上端の消え方の中に描く）
-                        .pinnedTray(gridState, pinnedCount, columns, tray, start = Spacing.s, top = DRAWER_TOP_FADE),
+                        .pinnedTray(gridState, pinnedCount, columns, tray, start = if (scrollerAtStart) Dimens.fastScrollerWidth else Spacing.s, top = DRAWER_TOP_FADE),
                     // 止まっているときは 1 行目が薄くならないよう、消える幅だけ上を空ける
-                    contentPadding = PaddingValues(start = Spacing.s, top = DRAWER_TOP_FADE, end = Dimens.fastScrollerWidth, bottom = Spacing.xxl),
+                    contentPadding = PaddingValues(start = if (scrollerAtStart) Dimens.fastScrollerWidth else Spacing.s, top = DRAWER_TOP_FADE, end = if (scrollerAtStart) Spacing.s else Dimens.fastScrollerWidth, bottom = Spacing.xxl),
                 ) {
                     if (pinnedCount > 0) {
                         // ピン留めの段（並び替えるとばねでずれる）。段の下で改行して、50 音順と分ける
@@ -494,7 +497,7 @@ fun AppDrawerSheet(
                 }
                 if (query.isBlank()) {
                     val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { Dimens.drawerPinnedGap.toPx() }
-                    FastScroller(state.drawerApps, pinnedCount, gapPx, columns, gridState, Modifier.align(Alignment.CenterEnd))
+                    FastScroller(state.drawerApps, pinnedCount, gapPx, columns, gridState, Modifier.align(if (scrollerAtStart) Alignment.CenterStart else Alignment.CenterEnd), atStart = scrollerAtStart)
                 }
             }
         }
@@ -697,7 +700,7 @@ private fun hueShift(color: Color, degrees: Float): Color {
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FastScroller(apps: List<AppEntry>, pinned: Int, gapPx: Float, columns: Int, grid: LazyGridState, modifier: Modifier = Modifier) {
+private fun FastScroller(apps: List<AppEntry>, pinned: Int, gapPx: Float, columns: Int, grid: LazyGridState, modifier: Modifier = Modifier, atStart: Boolean = false) {
     // 頭文字と、その先頭の格子の番号。ピン留めの段は先頭のピンの印（段の下の改行の分、後ろの番号が 1 つずれる）
     val letters = remember(apps, pinned) {
         val firsts = LinkedHashMap<String, Int>()
@@ -797,7 +800,7 @@ private fun FastScroller(apps: List<AppEntry>, pinned: Int, gapPx: Float, column
                 val y = fraction() * (size.height - h)
                 drawRoundRect(
                     color = androidx.compose.ui.graphics.lerp(idleInk, colors.primary, g).let { it.copy(alpha = it.alpha * shown) },
-                    topLeft = Offset(size.width - Spacing.xs.toPx() - w, y),
+                    topLeft = Offset(if (atStart == (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl)) size.width - Spacing.xs.toPx() - w else Spacing.xs.toPx(), y),
                     size = androidx.compose.ui.geometry.Size(w, h),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2f),
                 )
@@ -809,7 +812,7 @@ private fun FastScroller(apps: List<AppEntry>, pinned: Int, gapPx: Float, column
                 .offset {
                     val h = thumbLength(this)
                     val y = fraction() * (heightPx - h) + h / 2f - Dimens.fastScrollerBubble.toPx() / 2f
-                    IntOffset(-(Dimens.fastScrollerBubble + Spacing.xs).roundToPx(), y.toInt())
+                    IntOffset(if (atStart) (Dimens.fastScrollerWidth + Spacing.xs).roundToPx() else -(Dimens.fastScrollerBubble + Spacing.xs).roundToPx(), y.toInt())
                 }
                 // 列（幅 24dp）の外へはみ出して描く。列の幅に詰められると、幅だけ縮んで縦長に潰れた（マスター指摘 2026-12-21）
                 .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -820,7 +823,7 @@ private fun FastScroller(apps: List<AppEntry>, pinned: Int, gapPx: Float, column
                     scaleX = scale
                     scaleY = scale
                     rotationZ = (1f - grab) * -FAST_SCROLLER_TURN
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (atStart) 0f else 1f, 0.5f)
                 },
             contentAlignment = Alignment.Center,
         ) {

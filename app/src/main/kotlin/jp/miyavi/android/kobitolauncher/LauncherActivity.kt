@@ -90,6 +90,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { true },
         )
         super.onCreate(savedInstanceState)
+        followScreen(resources.configuration)
         // ウィジェットの許可・設定の画面に出ている間にランチャーが作り直されても、結果を受け取れるようにする
         savedInstanceState?.let(::restorePending)
         // 左端のフィード。オフの間はつながない
@@ -197,7 +198,17 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        followScreen(newConfig)
         feed.attach()
+    }
+
+    /**
+     * スマホの大きさでは縦向き、広い画面（折りたたみの内側・タブレット）では端末の向きに従う。Android 17 からは広い画面で縦の固定が
+     * 効かないので、前の版でも同じにそろえる（卓上の形は、横に持ち替えて使う）。
+     */
+    private fun followScreen(config: android.content.res.Configuration) {
+        val wanted = if (config.smallestScreenWidthDp >= WIDE_SCREEN_DP) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (requestedOrientation != wanted) requestedOrientation = wanted
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -208,7 +219,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             // 検索欄に入力中（キーボードが出ている）だとフォーカスも外れていて、アプリ一覧が閉じなかった（マスター指摘 2026-12-20）。
             // 別のアプリから戻ってきたときは、ランチャーは止まっている（onStop の後）ので、ここには入らない
             // フィードから開いた記事を見ているときのホームは、フィードではなくホームへ戻る（「戻る」ならフィードのまま）
-            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit) else { feed.close(animate = false); originalFeed.close(animate = false); calendarPane.close(animate = false) }
+            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit) else { feed.close(animate = false); originalFeed.rest(animate = false); calendarPane.rest(animate = false) }
         }
     }
 
@@ -421,6 +432,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     }
 
     private companion object {
+        const val WIDE_SCREEN_DP = 600
         const val STATE_PENDING_ID = "pendingWidgetId"
         const val STATE_PENDING_PROVIDER = "pendingWidgetProvider"
         const val STATE_PENDING_W = "pendingWidgetW"

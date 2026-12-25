@@ -348,7 +348,8 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
                         if (abs(total.x) > slop && abs(total.x) > abs(total.y)) {
                             if (caught) goTo(pos.value.roundToInt().toFloat())
                             // 閉じる向きならこの面、反対なら奥の面（フィード）を指に付ける
-                            val panel = if (total.x * side < 0f) pane else outerNow() ?: return@awaitEachGesture
+                            // 広い画面で奥の面が出ていれば、先にそちらが戻る
+                            val panel = if (total.x * side < 0f) outerNow()?.takeIf { it.progress > 0f } ?: pane else outerNow() ?: return@awaitEachGesture
                             c.consume()
                             pullPanel(panel, down.id, total.x - slop * sign(total.x), down.position.y, side)
                             return@awaitEachGesture

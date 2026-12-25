@@ -9,6 +9,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -41,6 +42,30 @@ import kotlin.math.hypot
 class HomeGeometry {
     var workspace by mutableStateOf(Rect.Zero)
     var dock by mutableStateOf(Rect.Zero)
+    /** 始まりの側の面の格子（1 面なら [workspace] と同じ）。 */
+    var base by mutableStateOf(Rect.Zero)
+    /** 2 面のとき（[Faces]）の、見えているページ。1 面なら null。 */
+    var slots: (() -> List<PageSlot>)? = null
+    /** 2 面のとき、[workspace] が指しているページ。 */
+    var page by mutableIntStateOf(0)
+        private set
+
+    /** 2 面のとき、[point] の面のページを [workspace] にする。ホームのページの上でなければ false。1 面ならいつも true。 */
+    fun focusAt(point: Offset): Boolean {
+        val shown = slots?.invoke() ?: return true
+        return focus(shown.firstOrNull { point.x >= it.from && point.x < it.to })
+    }
+
+    /** 2 面のとき、[target] のページを [workspace] にする。見えていなければ false。 */
+    fun focusOn(target: Int): Boolean = focus(slots?.invoke()?.firstOrNull { it.page == target })
+
+    private fun focus(slot: PageSlot?): Boolean {
+        slot ?: return false
+        if (page != slot.page) page = slot.page
+        if (workspace != slot.grid) workspace = slot.grid
+        return true
+    }
+
     var cols by mutableStateOf(4)
     var rows by mutableStateOf(6)
     var dockSize by mutableStateOf(4)
@@ -63,6 +88,13 @@ class HomeGeometry {
 
     /** 大のフォルダの前の板の 2×2 の区画の範囲（2×2 のセルの左上から。描いた大のフォルダが知らせる。まだなければ空）。 */
     var largeFolderSlots by mutableStateOf(Rect.Zero)
+
+    /** ページを送る端を見る範囲。2 面なら、見えている面を合わせた範囲（折り目では送らない）。 */
+    fun edges(): Rect {
+        slots ?: return workspace
+        return Rect(0f, workspace.top, screenWidth, workspace.bottom)
+    }
+    var screenWidth = 0f
 
     val cellSize: Size get() = Size(workspace.width / cols, workspace.height / rows)
 
@@ -143,6 +175,8 @@ data class PinGeometry(val key: String, val fromIndex: Int, val count: Int, val 
     /** 指の下の位置（段より上は先頭の行、端の外は端の列へ寄せる）。段より下へ出ていたら null。 */
     fun indexAt(point: Offset): Int? {
         if (from.isEmpty) return null
+        // 2 面では、一覧の横にホームがある。横へ出たら持ち出し
+        if (point.x < first.x - from.width || point.x > first.x + (columns + 1) * from.width) return null
         if (point.y > first.y + (rows + LEAVE_FRACTION) * from.height) return null
         val col = floor((point.x - first.x) / from.width).toInt().coerceIn(0, columns - 1)
         val row = floor((point.y - first.y) / from.height).toInt().coerceIn(0, rows - 1)
@@ -216,6 +250,8 @@ class DragController(
     private val onAbsorb: (item: HomeItem) -> Unit = {},
     /** フォルダの中から外へ持ち出した。 */
     private val onTakeOut: (folderId: Long) -> Unit = {},
+    /** 2 面のとき、画面の端で隣へ送る（-1 / 1）。送れたら true。 */
+    private val turn: suspend (Int) -> Boolean = { false },
 ) {
     var item by mutableStateOf<HomeItem?>(null)
         private set
@@ -280,6 +316,9 @@ class DragController(
     private var onMoveBeyondSlop: (() -> Unit)? = null
 
     val isActive: Boolean get() = item != null
+
+    /** 今、置き先にしているページ。 */
+    private val pageNow: Int get() = if (geometry.slots == null) pager.currentPage else geometry.page
 
     /**
      * 長押しで持ち上げる。[visual] は元の見た目の位置（ルートの座標）、[pointer] は指の位置。
@@ -376,6 +415,7 @@ class DragController(
             target = DropTarget.Invalid
             onLeavePins()
         }
+        val onHome = g.focusAt(pointer - grab + Offset(visualSize.width / 2, visualSize.height / 2))
         val fromFolder = origin as? DragOrigin.Folder
         // 大のフォルダから持ち上げた中のアイコンを、そのフォルダの上で動かす: フォルダの中の並べ替え（マスター指摘 2026-12-19）
         if (fromFolder != null && g.folder == null) {
@@ -413,7 +453,9 @@ class DragController(
             cancelHover()
             return
         }
-        val page = pager.currentPage
+        // 2 面で、ホームでない面（カレンダー・フィード・アプリ一覧）の上
+        if (!onHome) { cancelHover(); target = DropTarget.Invalid; return }
+        val page = pageNow
         val pageItems = layout().pages.getOrNull(page)?.items.orEmpty()
         // 重ねてフォルダ（1×1 の要素の中心の近くで少し待つ）。指ではなく、持ち上げた絵の中心で見る（端を持っても、絵を重ねれば台になる）。
         // 台は今見えている位置で探す（並べ替えで隣へずれたアイコンにも重ねられる。マスター指摘 2026-12-18: 重ねてもフォルダが作れない）
@@ -594,7 +636,7 @@ class DragController(
     /** 今のページの大のフォルダ [folderId] の上なら、そのフォルダの前の板の区画（左上 0〜右下 3）と、その区画の場所。 */
     private fun largeFolderSlot(folderId: Long, pointer: Offset): Pair<Rect, Int>? {
         val g = geometry
-        val page = pager.currentPage
+        val page = pageNow
         val f = layout().pages.getOrNull(page)?.items?.firstOrNull { it.id == folderId } as? FolderItem ?: return null
         if (!f.large) return null
         val shown = displacedFor(page)[f.id] ?: f.cell
@@ -654,8 +696,8 @@ class DragController(
     }
 
     private fun updateEdgeFlip(pointer: Offset) {
-        val ws = geometry.workspace
-        val zone = EDGE_ZONE_FRACTION * ws.width
+        val ws = geometry.edges()
+        val zone = EDGE_ZONE_FRACTION * geometry.workspace.width
         val direction = when {
             ws.isEmpty || pointer.y > ws.bottom || pointer.y < ws.top -> 0
             pointer.x < ws.left + zone -> -1
@@ -670,7 +712,9 @@ class DragController(
         flipJob = scope.launch {
             delay(PAGE_FLIP_DELAY_MS)
             val next = pager.currentPage + direction
-            if (next in 0 until pager.pageCount) {
+            if (geometry.slots != null) {
+                if (turn(direction)) { haptics().detent(); item?.let { updateTarget(it, lastPointer) } }
+            } else if (next in 0 until pager.pageCount) {
                 haptics().detent()
                 pager.animateScrollToPage(next)
                 item?.let { updateTarget(it, pointer) }
@@ -732,7 +776,7 @@ class DragController(
             // 上端の置き場へ落とした: どの置き場でも、その真ん中へ吸い込まれて消える（× とキャンセルだけで、ピン留め・非表示などは
             // その場で消えていた。レビュー 2026-12-22）
             accepted && goal is DropTarget.Action -> geometry.actionTargets[goal.action]?.let { Landing(slotTopLeft(it), scale = 0f) }
-            from is DragOrigin.Page && from.page == pager.currentPage -> cellLanding(from.cell, current)
+            from is DragOrigin.Page && (if (geometry.slots == null) from.page == pager.currentPage else geometry.focusOn(from.page)) -> cellLanding(from.cell, current)
             from is DragOrigin.Dock -> dockLanding(from.index)
             else -> null
         }
