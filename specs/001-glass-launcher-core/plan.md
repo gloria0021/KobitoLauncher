@@ -25,6 +25,7 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 - UI: Compose BOM 2026.09.00、material3 1.5.0-alpha22（Expressive）
 - 素材表現: Haze 2.1.0（haze / haze-blur / haze-glass / haze-glass-material3）
 - 保存と状態: DataStore 1.3.0、kotlinx.serialization 1.13.0、lifecycle 2.11.0
+- 折り目の向きと半開き: Jetpack WindowManager 1.5.1（specs/005-foldable）
 - 計測: Macrobenchmark
 
 **Storage**: Preferences DataStore（ホームの配置・非表示・見た目の設定を、それぞれ JSON の 1 つの値で持つ）。アイコンの絵はキャッシュのフォルダ（R5・R10）
@@ -42,7 +43,7 @@ Pixel Launcher の代わりに使うホームアプリを、Kotlin ＋ Jetpack C
 - 公開 API だけを使い、リフレクションは使わない（憲章 III）
 - `INTERNET` はフィードのためだけに使う（憲章 IV 3.0.0。specs/002-original-feed。2026-12-23 改訂。以前は使わなかった）
 - 壁紙は画面の大きさで 1 枚だけ持つ（憲章 V）
-- 縦向き固定
+- スマホの大きさでは縦向き固定。広い画面では端末の向きに従う（specs/005-foldable。2026-12-25 改訂。以前は縦向き固定だけ）
 
 **Scale/Scope**:
 
@@ -123,7 +124,7 @@ app/
     │   │   │   ├── calendar/                # 予定の読み取りと 1 日の並びの計算（specs/003-calendar-pane）
     │   │   │   └── store/                   # LauncherStore（配置・非表示・設定）・BackupCodec（R10・R17）
     │   │   └── feature/
-    │   │       ├── home/                    # Workspace・GridLayout・Dock・SearchPill・DragController・GridPlacement
+    │   │       ├── home/                    # Workspace・GridLayout・Dock・SearchPill・DragController・GridPlacement。広い画面の 2 面は Faces・Tabletop（specs/005-foldable）
     │   │       ├── drawer/                  # AppDrawerSheet・検索結果
     │   │       ├── folders/                 # FolderSheet・フォルダ設定（R18）。小のフォルダの長押しは home/ の SlideRow・FolderSlide（specs/004-smart-folder）
     │   │       ├── feed/                    # フィード（002）と、隣から引き出す面の土台 SidePanel（002・003 で共通）

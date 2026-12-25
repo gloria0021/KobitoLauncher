@@ -6,7 +6,7 @@
 
 - **決めたこと（2026-12-18。案 A、マスター選択）**:
   - システムの壁紙の絵は読まない。Android 14 から `getDrawable()` は「すべてのファイルへのアクセス」（`MANAGE_EXTERNAL_STORAGE`）か、システムアプリだけの `READ_WALLPAPER_INTERNAL` が無いと `SecurityException`（SDK 37 の `WallpaperManager` で確認）。前者があると決済アプリ（PayPay）が開かなかった。
-  - ランチャーで壁紙を選ぶ。写真の選択画面（`PickVisualMedia`。許可は要らない）で画像を選び、設定する場所（ホーム画面／ホーム画面とロック画面）を聞いて、画面の高さに縮め横は画面の 1.5 倍までに切った絵を `filesDir/wallpaper/home.jpg` に保存し、同じ絵を `WallpaperManager.setBitmap`（`SET_WALLPAPER`。インストール時に自動で与えられる）でシステムの壁紙にもする。そのときのシステムの壁紙の ID を一緒に保存する。
+  - ランチャーで壁紙を選ぶ。写真の選択画面（`PickVisualMedia`。許可は要らない）で画像を選び、設定する場所（ホーム画面／ホーム画面とロック画面）を聞いて、画面の高さに縮め横は画面の 1.5 倍まで（折りたたみでは、内側の画面でも足りるよう画面の高さと同じ幅まで。2026-12-25）に切った絵を `filesDir/wallpaper/home.jpg` に保存し、同じ絵を `WallpaperManager.setBitmap`（`SET_WALLPAPER`。インストール時に自動で与えられる）でシステムの壁紙にもする。そのときのシステムの壁紙の ID を一緒に保存する。
   - 手元の絵を使うのは、保存した ID がシステムの今の壁紙の ID と同じで、ライブ壁紙でないときだけ（`WallpaperRules.decide`）。ID は `addOnColorsChangedListener` と、ホームが前面に戻る `onStart` で見る。違えば「ランチャーの外で変わった」として描くのをやめ、設定で選び直しを勧める。
   - 手元の絵を使えないときは、ウィンドウは `windowShowWallpaper=true` のままシステムの壁紙を透かし、ぼかしは OS のウィンドウぼかし（窓の背景のぼかし `setBackgroundBlurRadius`）で作る（`core/designsystem/WindowBlur.kt`。2026-12-20 改訂。以前は `FLAG_BLUR_BEHIND` で、アプリの切り替えのときに角のとがった四角のぼかしが残った）。OS がぼかしを描けるかは `isCrossWindowBlurEnabled` で見て、切れていれば暗くする。
   - 設定の見本の背景は、手元の絵があればそれ、無ければ `getWallpaperColors`（許可は要らない）の色で描いた代わり。
