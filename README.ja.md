@@ -27,6 +27,8 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
 フォルダを長押しするとそのままジェスチャーでアプリが選択できます。
 
+https://github.com/user-attachments/assets/9d43f3fe-e24c-4bf4-964a-eaba4a35d67d
+
 ### ウィジェットのスタック
 
 同じ大きさのウィジェットは重ねるとスタックできます。上下にスワイプして切り替えが可能。長押しの「スタックを編集」でカードに広げて、並べ替え・削除・ホームへ戻すができます。
