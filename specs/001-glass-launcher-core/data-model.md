@@ -65,7 +65,7 @@
 | `gestureNotifications` / `gestureDoubleTapLock` | Boolean（FR-064〜067。ユーザー補助サービスの許可が要る） | false / false |
 | `layoutLocked` | Boolean（FR-052） | false |
 | `haptics` | 種類ごとの Boolean。設定では全部まとめてオン・オフする（FR-046） | すべて true |
-| `feed*` | 左端のフィード（表示・サイト・表示方法・画像の補完・翻訳・ミュート。specs/002-original-feed） | 表示しない |
+| `feed*` | 左端のフィード（表示・サイト・表示方法・画像の補完・翻訳・ミュート・読んだ記事を隠すか。specs/002-original-feed） | 表示しない |
 | `feedEntrance` | `Rows`（標準）/ `Bloom`（クッキー）/ `Edge`（流体）。ホームから隣の面への出方で、フィードにもカレンダーにも効く（002 の FR-031・003 の FR-026） | `Rows` |
 | `calendarEnabled` / `calendarBeforeFeed` | Boolean / Boolean（フィードの手前に出すか。specs/003-calendar-pane） | false / true |
 | `calendarViews` | List<CalendarView>（下。1〜6 個） | タイムラインと日ビューの 2 つ |

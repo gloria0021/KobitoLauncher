@@ -31,7 +31,7 @@
 | `core/feed/FeedTranslator.kt`・`core/ai/LocalModel.kt` | 翻訳（言語の見分け・訳の保存 `files/feed-words.json`・モデルの取得）と、端末の中の AI の口 |
 | `core/feed/FeedRepository.kt` | 更新・画像の用意・保存（`files/feed.json`）・サイト探し・許可 |
 | `core/feed/FeedCatalog.kt` | おすすめ（29 サイト。2026-12-24 に全部読めることを確かめた）と、はじめの 3 つ |
-| `feature/feed/*` | 面・カード・記事・始め方。`OriginalFeed` は開き具合、`FeedStage`・`FeedWave` は演出、`FeedSources` は下のピル、`TranslatingText` は訳の演出 |
+| `feature/feed/*` | 面・カード・記事・始め方。`OriginalFeed` は開き具合、`FeedStage`・`FeedWave` は演出、`FeedSources` は下のピル、`FeedFold` は読んだ記事が消える・戻る動き、`TranslatingText` は訳の演出 |
 | `feature/settings/FeedSettings.kt` | サイト・追加・ミュート・取り込み・モデルの取得のカード |
 
 `FeedSurface` を、オリジナルと Neo Feed の共通の口にする（Neo Feed は `LauncherSettings.neoFeedOffered` で止めてあり、設定からは選べない。2026-12-24）。設定は `LauncherSettings`（`feedSites` など）、許可は `LauncherStore.feedConsent`。
@@ -41,6 +41,7 @@
 - **文字を先に出し、画像は届いた順に**（2026-12-24 改訂。以前は用意が済むまで記事ごと出さず、6 秒で打ち切った）: 1 件 25 秒で打ち切る。続きの 10 件は画像を待たずに足し、画像は見えている所とその少し先だけを取る（待ち列は 1 つで、枠が空くたびに今見えている所から選ぶ）。カードの形は出したときに決めて覚え（`FeedOrder.kinds` の `kept`）、画像の結果で変えない。見出しだけの画像かは同じサイトの 3 枚で見分けるので、3 枚そろうか、そのサイトの分が全部済むまでは待つ
 - **演出は 1 つの値から**: 引いた割合と指の高さだけで形を決める。標準は高さごとの遅れをばねで追いかけ（`FeedWave`）、カードもホームの物も同じ高さなら同じ値を読む
 - **サイトごとの並びは先に全部作る**: なぞると次々に切り替わるので、切り替えの瞬間に計算しない
+- **読んだ記事は、並びを作った後に抜く**: 並び（混ぜ方・重複の見分け）は読んだかで変えない。消える途中の記事は縮みきるまで一覧に残し（`FeedFolds.ids`）、場所の高さとカードの大きさを別々のばねで動かす。行き過ぎた分は、下の記事をずらして見せる。動かすのは見えている記事だけで、画面の外のものはそのまま抜く
 - **並びと画像を分ける**: 並びは記事の id だけで作り、画像が届いても作り直さない（`FeedOrder.sameOrder`）
 - **モデルの選び方**: 試験版 → 安定版 → 版を指定しない既定の順に、すぐ使えるものを取る（Gerbil と同じ）
 - **見出しだけの画像**: 同じサイトの画像 3 枚以上で、縁の差が 12 未満・中身は違う・縁が 1 色でない、が過半なら使わない
