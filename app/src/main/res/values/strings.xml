@@ -112,6 +112,8 @@
     <string name="section_gestures">Gestures</string>
     <string name="section_hidden">Hidden apps</string>
     <string name="section_other">Other</string>
+    <string name="rate_title">Rate on Google Play</string>
+    <string name="rate_summary">Opens the store page</string>
     <string name="licenses_title">Open source licenses</string>
     <string name="licenses_summary">Libraries and icons included in this app</string>
     <string name="licenses_load_failed">Couldn\'t read the licenses.</string>

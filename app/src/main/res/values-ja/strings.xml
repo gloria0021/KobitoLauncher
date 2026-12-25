@@ -109,6 +109,8 @@
     <string name="section_gestures">ジェスチャー</string>
     <string name="section_hidden">非表示アプリ</string>
     <string name="section_other">その他</string>
+    <string name="rate_title">Google Play で評価する</string>
+    <string name="rate_summary">ストアのページを開きます</string>
     <string name="licenses_title">オープンソースのライセンス</string>
     <string name="licenses_summary">このアプリに含まれるライブラリとアイコン</string>
     <string name="licenses_load_failed">ライセンスを読み込めませんでした。</string>

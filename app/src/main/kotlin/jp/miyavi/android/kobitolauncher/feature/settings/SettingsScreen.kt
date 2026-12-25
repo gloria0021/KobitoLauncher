@@ -456,6 +456,9 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                             onImport = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                         )
                     }
+                    // ストアのページを開くだけ。評価したかは分からないので、押した後も消さない（マスター指定 2026-12-25）
+                    item { Spacer(Modifier.height(Spacing.s)) }
+                    item { ActionRow(R.drawable.ic_huge_star, stringResource(R.string.rate_title), stringResource(R.string.rate_summary), external = true) { openStorePage(context) } }
                     // 同梱したライブラリ・アイコンのライセンス（Apache 2.0・MIT などの表示の義務。端末内の文だけを使う）
                     item { Spacer(Modifier.height(Spacing.s)) }
                     item {
@@ -1338,6 +1341,13 @@ private fun IconPackRow(packageName: String?, title: String, selected: Boolean, 
 /** アイコンパックの行のアイコンの絵の大きさ（px）と、Play ストアでパックを探す検索。 */
 private const val ICON_PACK_ROW_ICON_PX = 120
 private const val ICON_PACK_STORE_SEARCH = "market://search?q=icon%20pack&c=apps"
+
+/** このアプリのストアのページを開く。Play ストアが無ければブラウザで。デバッグ版でも、公開しているアプリのページにする。 */
+private fun openStorePage(context: android.content.Context) {
+    val id = context.packageName.removeSuffix(".debug")
+    fun open(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    if (!open(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id")).setPackage("com.android.vending"))) open(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$id")))
+}
 
 /** 選んでいないフォントの行の角。 */
 private val FONT_ROW_CORNER = 12.dp
