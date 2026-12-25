@@ -84,12 +84,15 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
-/** 折り目が横で、半分開いて置いてある（卓上の形）ときの、折り目の範囲（窓の座標）。そうでなければ null。 */
+/** 折り目が横で、半分開いて置いてある（卓上の形）ときの、折り目の範囲（窓の座標）。そうでなければ null。広い画面（[wide]）で、ホームが見えている間だけ見る。 */
 @Composable
-internal fun rememberTabletopFold(): Rect? {
+internal fun rememberTabletopFold(wide: Boolean): Rect? {
     val context = LocalContext.current
-    val fold by produceState<Rect?>(null, context) { context.launcherApp.tabletopFold(context).collect { value = it } }
-    return fold
+    val owner = LocalLifecycleOwner.current
+    val fold by produceState<Rect?>(null, context, owner, wide) {
+        if (wide) owner.repeatOnLifecycle(Lifecycle.State.STARTED) { context.launcherApp.tabletopFold(context).collect { value = it } } else value = null
+    }
+    return fold.takeIf { wide }
 }
 
 /**

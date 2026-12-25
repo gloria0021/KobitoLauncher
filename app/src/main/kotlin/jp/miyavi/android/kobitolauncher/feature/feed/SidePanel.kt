@@ -32,8 +32,10 @@ open class SidePanel : FeedSurface {
     override val progress: Float get() = open.value
     /** この上に重なって開く面（無ければ null）。 */
     var over by mutableStateOf<SidePanel?>(null)
-    /** 目に見えている開き具合。上の面が覆いきったら 0。通信・翻訳・時計など、見えている間だけの仕事はこれで決める（憲章 V）。 */
-    val shown: Float get() = if ((over?.open?.value ?: 0f) >= 1f) 0f else open.value
+    /** 重なる面のほかに、覆いきられて見えないか（広い画面の卓上の形・アプリ一覧）。 */
+    var covered: () -> Boolean = { false }
+    /** 目に見えている開き具合。覆いきられたら 0。通信・翻訳・時計など、見えている間だけの仕事はこれで決める（憲章 V）。 */
+    val shown: Float get() = if ((over?.open?.value ?: 0f) >= 1f || open.value > 0f && covered()) 0f else open.value
     val isOpenOrOpening: Boolean get() = open.targetValue > 0f
 
     private val wave = FeedWave()

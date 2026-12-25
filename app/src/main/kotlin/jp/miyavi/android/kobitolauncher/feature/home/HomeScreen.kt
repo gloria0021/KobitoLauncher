@@ -291,11 +291,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val screen = LocalWindowInfo.current.containerSize
     val two = with(density) { Faces.two(screen.width.toDp(), screen.height.toDp()) }
     val twoRef = rememberUpdatedState(two)
+    // 右から左へ書く言語では、左右が入れ替わる
+    val feedSide = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
+    val feedSideRef = rememberUpdatedState(feedSide)
     val paneW = if (two) screen.width / 2f else screen.width.toFloat()
     val paneRef = rememberUpdatedState(paneW)
     val paneDp = with(density) { paneW.toDp() }
     // 卓上の形（折り目が横で半開き）。[stand] は入れ替わった割合、[table] は消えていく間も形を覚えておく
-    val fold = rememberTabletopFold()?.takeIf { two && it.top > screen.height * 0.25f && it.bottom < screen.height * 0.75f }
+    val fold = rememberTabletopFold(two)?.takeIf { it.top > screen.height * 0.25f && it.bottom < screen.height * 0.75f }
     val standing = rememberUpdatedState(fold != null)
     val stand = remember { Animatable(0f) }
     var table by remember { mutableStateOf<Rect?>(null) }
@@ -320,7 +323,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val usesOriginal = settings.feedSource == jp.miyavi.android.kobitolauncher.core.model.FeedSource.Original
     val feed: jp.miyavi.android.kobitolauncher.core.feed.FeedSurface = if (usesOriginal) original else actions.feed
     val feedRef = rememberUpdatedState(feed)
-    val feedDirection = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
+    val feedDirection = feedSide
     // オリジナルのフィードを引き出す間、ホームの物が 1 つずつ場所を譲る（「フィード/カレンダーのアニメーション」。マスター選択 2026-12-24）
     val entrance = settings.feedEntrance
     original.stage.entrance = entrance
@@ -349,6 +352,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     fun openSides(): Int = listOfNotNull(near(), far()).count { it.progress > 0.5f }
     /** アプリ一覧を終わりの側（右）に出すか。いつもはドックの無い側。 */
     var drawerAtEnd by remember { mutableStateOf(false) }
+    // 広い画面で、卓上の形・アプリ一覧に覆いきられている間も休む
+    for (pane in listOf(original, calendarPane)) pane.covered = { twoRef.value && (stand.value >= 1f || !drawerAtEnd && drawer.progress.value >= 1f && openSides() < 2) }
     /** 折り目から一度だけ広がる弾み。 */
     val crease = remember { CreaseWave() }
     /** 始まりの側から数えた横の位置（右から左へ書く言語では裏返す）。 */
@@ -543,6 +548,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 val large = (GridPlacement.findItem(layoutRef.value, id) as? FolderItem)?.large == true
                 fxRef[0]?.gulp(id, FolderFx.GULP_OUT * if (large) FolderFx.LARGE_FACTOR else 1f)
             },
+            forward = { feedSideRef.value },
             // 広い画面の端: 次のページへ。隣の面が並んでいるときは、それが退いて次のページが出る
             turn = { direction ->
                 val side = near()?.takeIf { it.progress > 0.5f }
@@ -636,6 +642,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         val pages = layoutRef.value.pages.size
         val before = wasTwo[0]
         wasTwo[0] = two
+        // 出てくる途中で閉じた・面が増減したときも、途中の形を残さない
+        reveal.snapTo(1f)
         when {
             two && before == false -> {
                 val face = seen[0] ?: sides
@@ -644,8 +652,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 show(left, sides)
                 // 隠れていた面が、折り目から出てくる。出きったら、弾みが両側へ一度だけ走る
                 if (!removed) {
-                    if (left < sides) { reveal.snapTo(0f); reveal.animateTo(1f, LargeMotionScheme.slowSpatialSpec()) }
-                    scope.launch { crease.run() }
+                    if (left < sides) reveal.snapTo(0f)
+                    // 待たずに、下の見張りを始める
+                    launch { reveal.animateTo(1f, LargeMotionScheme.slowSpatialSpec()); scope.launch { crease.run() } }
                 }
             }
             !two && before == true -> {
@@ -827,6 +836,19 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             }
         }
     }
+    // 開く・閉じる・向きの変化で大きさが変わったら、前の画面の場所を持つ物は片付ける（見えないまま指を取る。フォルダは打った名前を残して、その場で閉じる）
+    val sized = remember { arrayOf(screen) }
+    LaunchedEffect(screen) {
+        if (sized[0] == screen) return@LaunchedEffect
+        sized[0] = screen
+        if (drag.isActive) drag.cancel()
+        slide.clear()
+        if (menu != null) dismissMenu()
+        folder?.let { f ->
+            geometry.folder = null
+            folder = f.copy(origin = Rect(Offset(paneW / 2f, screen.height / 2f), f.origin.width.coerceAtMost(paneW) / 2f), open = false)
+        }
+    }
     // 中のアプリが変わったら、列も合わせる
     slide.folderId?.let { id ->
         val live = GridPlacement.findItem(layout, id) as? FolderItem
@@ -953,27 +975,26 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.swipePagesOutside(id: androidx.compose.ui.input.pointer.PointerId, first: Float, start: androidx.compose.ui.input.pointer.PointerInputChange) {
         val tracker = VelocityTracker()
         tracker.addPosition(start.uptimeMillis, start.position)
-        pager.dispatchRawDelta(-first)
+        // 右から左へ書く言語では、ページも逆に並ぶ
+        val way = feedSideRef.value
+        pager.dispatchRawDelta(-first * way)
         while (true) {
             val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
             change.consume()
             if (!change.pressed) break
             tracker.addPosition(change.uptimeMillis, change.position)
-            pager.dispatchRawDelta(-change.positionChangeIgnoreConsumed().x)
+            pager.dispatchRawDelta(-change.positionChangeIgnoreConsumed().x * way)
         }
-        val v = tracker.calculateVelocity().x
+        val v = tracker.calculateVelocity().x * way
         val position = pager.currentPage + pager.currentPageOffsetFraction
         val target = when {
             v < -flingPx -> kotlin.math.floor(position).toInt() + 1
             v > flingPx -> kotlin.math.ceil(position).toInt() - 1
             else -> kotlin.math.round(position).toInt()
-        }.coerceIn(0, (pager.pageCount - if (two) 2 else 1).coerceAtLeast(0))
+        }.coerceIn(0, (pager.pageCount - if (twoRef.value) 2 else 1).coerceAtLeast(0))
         scope.launch { if (removed) pager.scrollToPage(target) else pager.animateScrollToPage(target, animationSpec = pageSettleSpec) }
     }
 
-    // 右から左へ書く言語では、左右が入れ替わる
-    val feedSide = feedDirection
-    val feedSideRef = rememberUpdatedState(feedSide)
 
     /** 1 ページ目で止まっていて、[dx] が隣の面（カレンダー・フィード）を引き出す向きなら、その面。 */
     fun pulls(dx: Float): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
@@ -1124,6 +1145,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             // 開く・閉じる途中の面は、どこを触ってもその場でつかめる（FR-030）。両方が動いていれば、手前に見えている奥の面から
                             val moving = listOfNotNull(secondSide(), firstSide()).firstOrNull { it is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel && it.progress > 0f && it.progress < 1f }
                             if (moving != null) { down.consume(); pullPanel(moving, down.id, 0f, down.position.y, feedSideRef.value); return@awaitEachGesture }
+                            // 広い画面で記事を開いている間は、一覧と記事で両方の面が埋まっている（記事のスクロールを、アプリ一覧や通知に取らない）
+                            if (twoRef.value && original.reading) return@awaitEachGesture
                             // 広い画面では、隣の面の上はその面に任せ、ホームの上はホームで受ける
                             if (!twoRef.value || (if (fromStart(down.position.x) < paneRef.value) 1 else 2) <= openSides()) return@awaitEachGesture
                         }
@@ -1520,7 +1543,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     sidePane(Modifier).then(if (calendarVisible && !standing.value) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }).yieldsTo(original.takeIf { settings.calendarBeforeFeed }, feedSide, two),
                 ) {
                     val backCloses by remember { derivedStateOf { calendarPane.isOpenOrOpening } }
-                    PredictiveBackHandler(enabled = backCloses && !besideOpen) { events ->
+                    // 記事が隣に開いていれば、先に記事が閉じる
+                    PredictiveBackHandler(enabled = backCloses && !besideOpen && !(two && original.reading)) { events ->
                         try {
                             events.collect { e -> calendarPane.peek(1f - e.progress * 0.15f) }
                             calendarPane.close(animate = !removed)

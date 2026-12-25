@@ -232,16 +232,24 @@ private fun Block(
         val over = covers.map { OwnerSpot.Area((gridW * it.left).value, (minuteH * it.top).value, (gridW * it.right).value, (minuteH * it.bottom).value) }
         fun spot(taken: List<OwnerSpot.Area>) = if (owner == null) null else OwnerSpot.find(inside.value, bottom.value, ownerW.value, ownerH.value, over + taken)
         val roomForMeta = inner >= line + metaLine + Spacing.xs && w > MIN_META
-        val normal = remember(name, left ?: range, over, inner, inside, bottom, ownerW, ownerH, roomForMeta, titleStyle, metaStyle) {
+        // 今の線が題や時刻に重なる間は、文字がよける。[room] は文字に使える高さ
+        val lineAt = if (ongoing) (minuteH.value * (minuteOf(at, b.slice.visibleStart.atZone(zone).toLocalDate(), zone) - minuteOf(b.slice.visibleStart, b.slice.visibleStart.atZone(zone).toLocalDate(), zone))).dp else null
+        fun under(room: Dp, need: Dp) = lineAt != null && lineAt < line + Spacing.xs && room - lineAt >= need + Spacing.xs
+        fun split(room: Dp) = lineAt != null && lineAt >= line - Spacing.xxs && lineAt < line + metaLine + Spacing.xs && room - lineAt >= metaLine + Spacing.xxs
+        val fullUnder = under(inner, line + if (roomForMeta) metaLine else 0.dp)
+        val fullSplit = !fullUnder && roomForMeta && split(inner)
+        val down = if (fullUnder) lineAt!! + 3.dp else 0.dp
+        val downMeta = if (fullSplit) lineAt!! + 2.dp - line else 0.dp
+        val normal = remember(name, left ?: range, over, inner, inside, bottom, ownerW, ownerH, roomForMeta, titleStyle, metaStyle, down, downMeta) {
             with(density) {
                 val textW = (w - padX * 2).roundToPx().coerceAtLeast(1)
-                val lines = ((inner - (if (roomForMeta) metaLine else 0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4)
+                val lines = ((inner - (if (roomForMeta) metaLine else 0.dp) - down - Spacing.xs) / line).toInt().coerceIn(1, 4)
                 val t = measurer.measure(name, titleStyle, TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(maxWidth = textW))
-                val titleEnd = Spacing.xxs + line * t.lineCount
+                val titleEnd = down + Spacing.xxs + line * t.lineCount
                 val metaW = if (roomForMeta) measurer.measure(left ?: range, metaStyle, maxLines = 1, softWrap = false).size.width.toDp() + padX * 2 else 0.dp
                 spot(listOfNotNull(
                     OwnerSpot.Area(0f, 0f, (t.size.width.toDp() + padX * 2).value, titleEnd.value),
-                    if (roomForMeta) OwnerSpot.Area(0f, titleEnd.value, metaW.value, (titleEnd + metaLine).value) else null,
+                    if (roomForMeta) OwnerSpot.Area(0f, (titleEnd + downMeta).value, metaW.value, (titleEnd + downMeta + metaLine).value) else null,
                 ))
             }
         }
@@ -250,11 +258,10 @@ private fun Block(
         val titleRoom = if (tight) inner - ownerH else inner
         val ownerAt = normal ?: if (tight) spot(listOf(OwnerSpot.Area(0f, 0f, inside.value, titleRoom.value))) else null
         val showMeta = roomForMeta && !(tight && ownerAt != null)
-        // 今の線が題や時刻に重なる間は、文字がよける
-        val lineAt = if (ongoing) (minuteH.value * (minuteOf(at, b.slice.visibleStart.atZone(zone).toLocalDate(), zone) - minuteOf(b.slice.visibleStart, b.slice.visibleStart.atZone(zone).toLocalDate(), zone))).dp else null
-        val need = line + if (showMeta) metaLine else 0.dp
-        val under = lineAt != null && lineAt < line + Spacing.xs && inner - lineAt >= need + Spacing.xs
-        val split = lineAt != null && !under && showMeta && lineAt >= line - Spacing.xxs && lineAt < need + Spacing.xs && inner - lineAt >= metaLine + Spacing.xxs
+        // 詰めたときは、名前の分を引いた高さの中だけでよける
+        val packed = tight && ownerAt != null
+        val under = if (packed) under(titleRoom, line * TIGHT_TITLE) else fullUnder
+        val split = !packed && fullSplit
         val slide by animateFloatAsState(if (under) lineAt!!.value + 3f else 0f, motion.defaultSpatialSpec(), label = "dayTitleDodge")
         val slideMeta by animateFloatAsState(if (split) lineAt!!.value + 2f - line.value else 0f, motion.defaultSpatialSpec(), label = "dayMetaDodge")
         val face = if (open) Modifier.background(edge.copy(alpha = 0.6f), shape).border(2.dp, Color(tone.accent), shape)
@@ -278,8 +285,8 @@ private fun Block(
         ) {
             Column(Modifier.size(w, (if (ownerAt != null) titleRoom else inner).coerceAtLeast(1.dp)).padding(horizontal = padX, vertical = Spacing.xxs)) {
                 Text(
-                    name, color = text, style = if (tight && ownerAt != null) titleStyle.copy(lineHeight = 1.2.em) else titleStyle, overflow = TextOverflow.Ellipsis,
-                    maxLines = if (tight && ownerAt != null) ((titleRoom - Spacing.xs) / (line * TIGHT_TITLE)).toInt().coerceIn(1, 4) else ((inner - (if (showMeta) metaLine else 0.dp) - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4),
+                    name, color = text, style = if (packed) titleStyle.copy(lineHeight = 1.2.em) else titleStyle, overflow = TextOverflow.Ellipsis,
+                    maxLines = if (packed) ((titleRoom - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / (line * TIGHT_TITLE)).toInt().coerceIn(1, 4) else ((inner - (if (showMeta) metaLine else 0.dp) - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4),
                     autoSize = TextAutoSize.StepBased(minFontSize = title.fontSize * FIT_LEAST, maxFontSize = title.fontSize, stepSize = 0.5.sp),
                     modifier = Modifier.weight(1f, fill = false).graphicsLayer { translationY = slide.dp.toPx() },
                 )

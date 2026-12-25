@@ -206,6 +206,50 @@ class FoldableScreenTest {
         assertEquals(false to false, a.sides()); assertTrue("ホーム 2 は右に残る", s.xOf("天気") > s.half())
     }
 
+    /** 隣の面に開いた記事の上を払っても、アプリ一覧は出ない。「戻る」では、並んだ面より先に記事が閉じる（奥にカレンダーがあっても）。 */
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.article"]) fun articleKeepsItsGestures() = home { s, a ->
+        runBlocking { app.store.updateSettings { it.copy(calendarBeforeFeed = false) } }; s.pass(600)
+        s.pullSide(); assertEquals("手前がフィード", false to true, a.sides())
+        s.touch(Offset(s.half() / 2, s.decor.height * 0.3f), 40); s.pass(900); assertTrue(a.originalFeed.reading)
+        s.swipe(s.on(1, 0.5f, 0.75f), s.on(1, 0.5f, 0.25f)); s.pass(900); s.shot("w1_scrolled")
+        assertTrue("記事のまま", a.originalFeed.reading)
+        assertTrue("アプリ一覧は出ない", s.described("ドラッグ ハンドル")?.boundsInRoot?.top.let { it == null || it > s.decor.height * 0.9f })
+        a.onBackPressedDispatcher.onBackPressed(); s.pass(900); assertTrue(!a.originalFeed.reading)
+        // カレンダーも並べてから
+        s.pullSide(); assertEquals(true to true, a.sides())
+        s.touch(s.on(1, 0.4f, 0.3f), 40); s.pass(900); assertTrue(a.originalFeed.reading)
+        a.onBackPressedDispatcher.onBackPressed(); s.pass(900)
+        assertTrue("記事が先に閉じる", !a.originalFeed.reading); assertEquals("面は残る", true to true, a.sides())
+    }
+
+    /** 開く演出の途中で閉じても、途中の形が残らない。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-160dpi", instrumentedPackages = ["kobito.fold.interrupt"]) fun foldingMidwayLeavesNothing() = home { s, a ->
+        s.swipe(Offset(s.decor.width * 0.15f, s.decor.height * 0.2f), Offset(s.decor.width * 0.85f, s.decor.height * 0.2f)); s.pass(900)
+        assertEquals(true to false, a.sides())
+        resize(s, INNER); assertTrue("出てくる途中", a.calendarPane.stage.reveal() < 1f)
+        resize(s, "ja-w411dp-h914dp-160dpi"); s.pass(1200)
+        assertEquals(1f, a.calendarPane.stage.reveal(), 0f)
+        assertEquals("ずれが残らない", 0f, a.calendarPane.stage.feedShift(100f), 0.5f)
+    }
+
+    /** 開いた形で広げたフォルダの列は、閉じたら片付く。閉じた後は、ドックの上からも最後のページへ送れる。 */
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.stale"]) fun foldingDropsWhatWasOpen() = home(feed = false, calendar = false) { s, _ ->
+        val at = requireNotNull(s.find("道具")).boundsInRoot.center - Offset(0f, 37f)
+        s.touch(at, 700); s.pass(500); assertNotNull("列が残っている", s.inPane("道具", "メモ"))
+        resize(s, "ja-w411dp-h914dp-160dpi"); s.pass(600)
+        org.junit.Assert.assertNull("前の画面の列は残らない", s.inPane("道具", "メモ"))
+        val y = s.decor.height * 0.9f
+        s.swipe(Offset(s.decor.width * 0.85f, y), Offset(s.decor.width * 0.15f, y)); s.pass(900); s.shot("w2_last")
+        assertTrue("2 ページ目", s.xOf("天気").let { it >= 0f && it < s.decor.width })
+    }
+
+    /** スマホの大きさでは、折り目を見張らない。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-160dpi", instrumentedPackages = ["kobito.fold.quiet"]) fun phonesDoNotWatchTheFold() {
+        var watched = 0
+        app.tabletopFold = { kotlinx.coroutines.flow.flow { watched++; kotlinx.coroutines.awaitCancellation() } }
+        home { s, _ -> assertEquals(0, watched); resize(s, INNER); s.pass(600); assertEquals(1, watched) }
+    }
+
     private fun resize(s: ScreenDriver, qualifiers: String) {
         RuntimeEnvironment.setQualifiers(qualifiers)
         c.configurationChange(app.resources.configuration)
@@ -248,6 +292,7 @@ class FoldableScreenTest {
             assertEquals(true to false, a.sides())
             fold.value = androidx.compose.ui.geometry.Rect(0f, 426f, 883f, 426f); s.pass(1800)
             s.shot("t1_table")
+            assertEquals("見えない面は休む", 0f, a.calendarPane.shown, 0f)
             assertTrue("時計は折り目の上", s.all("13:12").any { it.boundsInRoot.width > 1f && it.boundsInRoot.bottom < 426f })
             assertTrue("今の予定も上", s.all("友人とランチ").any { it.boundsInRoot.width > 1f && it.boundsInRoot.bottom < 426f })
             assertTrue("アイコンは下", s.all("天気").any { it.boundsInRoot.width > 1f && it.boundsInRoot.top > 426f })
@@ -259,6 +304,7 @@ class FoldableScreenTest {
             fold.value = null; s.pass(1500)
             s.shot("t4_flat")
             assertEquals("元の 2 面へ", true to false, a.sides())
+            assertEquals("戻ったら再開", 1f, a.calendarPane.shown, 0f)
             assertTrue(s.xOf("カメラ") > s.half())
         }
     }

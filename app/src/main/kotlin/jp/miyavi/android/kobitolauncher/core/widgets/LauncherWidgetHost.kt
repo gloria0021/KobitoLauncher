@@ -246,7 +246,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
         super.updateAppWidget(remoteViews)
         // 中身が組み直されると背景の不透明度とフォントも元に戻るので、毎回かけ直す
-        post { applyTranslucency(); applyFont(force = false); roundCorners() }
+        post { val bg = backgroundView(); applyTranslucency(bg); applyFont(force = false); roundCorners(bg) }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -254,27 +254,26 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         // 大きさに合わせた別のレイアウトへの組み直し（updateAppWidgetSize）は updateAppWidget を通らないので、
         // 背景のビューが入れ替わっていたらここでかけ直す（かけ直さず、ときどき元の濃さに戻っていた。2026-12-18）
         val bg = backgroundView()
-        if (bg !== appliedTo) applyTranslucency() else reportBackgroundBounds()
-        roundCorners()
+        if (bg !== appliedTo) applyTranslucency(bg) else reportBackgroundBounds(bg)
+        roundCorners(bg)
     }
 
     /** 角を丸めて切り抜く所（このビューの中の px）。丸めないなら空。 */
     private val rounded = android.graphics.RectF()
     private val roundedPath = android.graphics.Path()
+    private val measured = android.graphics.Rect()
 
     /**
      * 角ばったまま出すウィジェットを、システムのウィジェットの角丸に切り抜く（AOSP のホームと同じ決まり。ColorOS の天気・テーマストアは自分では丸めず、
      * OPPO のホームが丸めるのに任せている。マスター指摘 2026-12-25）。背景が無ければ中身の全体を丸める。
-     * 背景（android:id/background）に clipToOutline を付けたウィジェットは、自分で丸めているので触らない。
+     * 背景（android:id/background）に clipToOutline を付けたウィジェットは、自分で丸めているので触らない。[bg] は [backgroundView] で見つけた背景。
      */
-    private fun roundCorners() {
-        val marked = findViewById<android.view.View>(android.R.id.background)
-        val target = if (marked?.clipToOutline == true) null else backgroundView() ?: getChildAt(0)
-        val r = android.graphics.Rect(0, 0, target?.width ?: 0, target?.height ?: 0)
+    private fun roundCorners(bg: android.view.View?) {
+        val target = if (bg?.id == android.R.id.background && bg.clipToOutline) null else bg ?: getChildAt(0)
+        val r = measured.apply { set(0, 0, target?.width ?: 0, target?.height ?: 0) }
         if (target != null) offsetDescendantRectToMyCoords(target, r)
-        val now = android.graphics.RectF(r)
-        if (now == rounded) return
-        rounded.set(now)
+        if (r.left.toFloat() == rounded.left && r.top.toFloat() == rounded.top && r.right.toFloat() == rounded.right && r.bottom.toFloat() == rounded.bottom) return
+        rounded.set(r)
         val radius = resources.getDimension(android.R.dimen.system_app_widget_background_radius)
         roundedPath.rewind()
         roundedPath.addRoundRect(rounded, radius, radius, android.graphics.Path.Direction.CW)
@@ -361,8 +360,8 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         return listOf(bg, bg.width, bg.height) + backgroundParts(bg).map { it.background } + images
     }
 
-    private fun reportBackgroundBounds() {
-        val bg = backgroundView()?.takeIf { it.width > 0 && it.height > 0 }
+    private fun reportBackgroundBounds(found: android.view.View?) {
+        val bg = found?.takeIf { it.width > 0 && it.height > 0 }
         val rect = bg?.let {
             val r = android.graphics.Rect(0, 0, it.width, it.height)
             offsetDescendantRectToMyCoords(it, r)
@@ -383,8 +382,8 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         onBackgroundBounds?.invoke(WidgetBacking(rect, shape))
     }
 
-    private fun applyTranslucency() {
-        val bg = backgroundView() ?: return
+    private fun applyTranslucency(bg: android.view.View? = backgroundView()) {
+        if (bg == null) return
         appliedTo = bg
         val target = if (translucent) translucentAlpha else -1
         backgroundParts(bg).forEach { setDrawableAlpha(it.background, it, target) }
@@ -400,7 +399,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 child.imageAlpha = if (target < 0 || !eligible) original else original * target / 255
             }
         }
-        reportBackgroundBounds()
+        reportBackgroundBounds(bg)
     }
 
     /** [target] が負なら元の不透明度に戻す。 */

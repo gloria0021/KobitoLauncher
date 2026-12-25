@@ -304,6 +304,16 @@ class CalendarScreenTest {
         home(feed = false) { s, _ -> s.right(); s.pass(1800); s.shot("n1_owners"); assertTrue(s.reads("朝の電話")) }
     }
 
+    /** 進行中の短い予定で、今の線をよけた題が、カレンダーの名前に重ならない（絵で確かめる）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.dodge"]) fun ownersStayClearOfTheDodgingTitle() {
+        fake.events.clear()
+        listOf("山田" to 0xFF8E24AA, "田中" to 0xFFD81B60).forEachIndexed { i, (n, c) -> fake.list += jp.miyavi.android.kobitolauncher.core.calendar.CalendarInfo(10L + i, n, c.toInt(), "me@example.com", "com.google", false, "k-$i") }
+        fake.add("短い打ち合わせ", 11.0, 12.0, 10); fake.add("となりの予定", 11.0, 11.75, 11); fake.add("長い予定", 13.0, 15.0, 10)
+        views = listOf(CalendarView("work", "仕事", CalendarViewMode.Day, CalendarPick.Chosen, setOf("k-0", "k-1"), startHour = 9, endHour = 18, gridHours = 1))
+        time = FakeCalendars.at(11, 4)
+        home(feed = false) { s, _ -> s.right(); s.pass(1500); for (m in listOf(4, 14, 24, 40)) { time = FakeCalendars.at(11, m); s.left(); s.right(); s.pass(1500); s.shot("n2_dodge$m") } }
+    }
+
     /** 許可が無ければ、オンのままでも出さない・読まない。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.denied"]) fun staysAwayWithoutPermission() {
         fake.allowed = false

@@ -48,6 +48,7 @@ class FeedStage(private val wave: FeedWave, private val open: () -> Float) {
 
     /** 高さ [y] の物を、折り目の側へ寄せておく量。真ん中の高さから先に出る。 */
     private fun toCrease(y: Float): Float {
+        if (!beside) return 0f
         val r = reveal()
         if (r >= 1f) return 0f
         val late = kotlin.math.abs(y / height - 0.5f) * CREASE_LATE

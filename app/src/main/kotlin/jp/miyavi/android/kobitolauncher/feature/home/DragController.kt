@@ -246,6 +246,8 @@ class DragController(
     private val onLeaveFolder: () -> Unit,
     /** アプリ一覧のピン留めの段から下へ出た（アプリ一覧を閉じて、ホームへ持ち出す）。 */
     private val onLeavePins: () -> Unit = {},
+    /** 次のページがある向き（右が 1。右から左へ書く言語では左なので -1）。 */
+    private val forward: () -> Float = { 1f },
     /** 重ねたアプリが、フォルダの中の場所に着いた。 */
     private val onAbsorb: (item: HomeItem) -> Unit = {},
     /** フォルダの中から外へ持ち出した。 */
@@ -675,7 +677,7 @@ class DragController(
             pointer.x < folder.grid.left + zone -> -1
             pointer.x > folder.grid.right - zone -> 1
             else -> 0
-        }
+        } * forward().toInt()
         if (direction == 0) {
             folderFlipJob?.cancel(); folderFlipJob = null
             return
@@ -703,7 +705,7 @@ class DragController(
             pointer.x < ws.left + zone -> -1
             pointer.x > ws.right - zone -> 1
             else -> 0
-        }
+        } * forward().toInt()
         if (direction == 0) {
             flipJob?.cancel(); flipJob = null
             return
