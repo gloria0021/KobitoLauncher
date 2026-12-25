@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * 読んだ記事を隠す・戻す動き（ばねの強め。マスター選択 2026-12-25。モック kobitolauncher-feed-vanish-spring）。
+ * 読んだ記事を隠す・戻す動き（普通のばね。マスター選択 2026-12-25。モック kobitolauncher-feed-vanish-spring）。
  * カードは一瞬ふくらんでからその場で縮み、空いた分だけ前後の記事が同時に寄って、少し行き過ぎて押し返される。戻すときは逆。
  * 縮みきるまでは一覧に残す（[ids]）。値は測る所・描く所で読み、一覧を組み直さない。
  */
