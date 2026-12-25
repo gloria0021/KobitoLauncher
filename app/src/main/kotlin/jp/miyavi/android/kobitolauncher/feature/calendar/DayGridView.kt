@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -50,14 +51,17 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
@@ -70,6 +74,7 @@ import jp.miyavi.android.kobitolauncher.core.calendar.CalendarDay
 import jp.miyavi.android.kobitolauncher.core.calendar.CalendarLabels
 import jp.miyavi.android.kobitolauncher.core.calendar.DayBlock
 import jp.miyavi.android.kobitolauncher.core.calendar.DayViewBuilder
+import jp.miyavi.android.kobitolauncher.core.calendar.OwnerSpot
 import jp.miyavi.android.kobitolauncher.core.calendar.Response
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarDimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.CalendarInk
@@ -146,6 +151,7 @@ internal fun DayGridView(
             val twoLines = with(density) { (title.lineHeight.toDp() + meta.lineHeight.toDp()) } + Spacing.s
             val places = remember(model.blocks, twoLines, hourH) { DayViewBuilder.layout(model.blocks, twoLines / (hourH / 60)) }
             val seen = remember(model.blocks, places) { DayViewBuilder.visibleMinutes(model.blocks, places) }
+            val covers = remember(model.blocks, places) { model.blocks.indices.map { OwnerSpot.covers(model.blocks, places, it) } }
             val leastH = with(density) { title.lineHeight.toDp() } + Spacing.xs
             // 過ぎた・進行中の予定は、下りてきた線が始まりを通ったら。これからの予定は、線が今に着くころ上から順に
             fun appears(start: Int): Boolean {
@@ -157,7 +163,7 @@ internal fun DayGridView(
             model.blocks.forEachIndexed { i, b ->
                 key(b.slice.instance.eventId, b.startMinute) {
                     Block(
-                        b, places[i], seen[i], hourH, leastH, maxHeight - top, gridW, zone, at, live, now = { lineY() - topPx }, inRange, line, appears = { appears(b.startMinute) }, ink, title, meta, corner, edge,
+                        b, places[i], seen[i], covers[i], measurer, hourH, leastH, maxHeight - top, gridW, zone, at, live, now = { lineY() - topPx }, inRange, line, appears = { appears(b.startMinute) }, ink, title, meta, corner, edge,
                         CalendarLabels.owners(day.names, b.slice.instance.calendarIds, stringResource(R.string.calendar_owners_all)),
                         Modifier.offset(left + CalendarDimens.blockInset + gridW * places[i].left, top + hourH * (b.startMinute / 60f)).ridesIn(pane, side),
                     )
@@ -171,7 +177,7 @@ internal fun DayGridView(
 
 @Composable
 private fun Block(
-    b: DayBlock, place: BlockPlacement, visible: Int?, hourH: Dp, leastH: Dp, room: Dp, gridW: Dp, zone: ZoneId, at: Instant, live: Boolean, now: () -> Float, inRange: Boolean,
+    b: DayBlock, place: BlockPlacement, visible: Int?, covers: List<OwnerSpot.Area>, measurer: TextMeasurer, hourH: Dp, leastH: Dp, room: Dp, gridW: Dp, zone: ZoneId, at: Instant, live: Boolean, now: () -> Float, inRange: Boolean,
     line: () -> Float, appears: () -> Boolean, ink: CalendarInk, title: TextStyle, meta: TextStyle, corner: Dp, edge: Color, owner: String?, modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -197,7 +203,8 @@ private fun Block(
     val range = stringResource(R.string.calendar_range, clock(b.slice.visibleStart, zone), clock(b.slice.visibleEnd, zone))
     val left = if (ongoing) stringResource(R.string.calendar_left, res.span(minutesUp(at, b.slice.visibleEnd))) else null
     Box(
-        modifier.zIndex(if (ongoing) 1f else 0f).size(w, h).graphicsLayer {
+        // 進行中の予定は手前に浮かせる。ただし、上に別の予定が重なっていれば浮かせない（その予定を丸ごと隠した。マスター指摘 2026-12-25）
+        modifier.zIndex(if (ongoing && covers.isEmpty()) 1f else 0f).size(w, h).graphicsLayer {
             transformOrigin = TransformOrigin(0.5f, 0f)
             scaleY = grow.coerceAtLeast(0f) * (1f + LIFT * lift)
             scaleX = 1f + LIFT * lift
@@ -213,7 +220,36 @@ private fun Block(
         val line = with(density) { title.lineHeight.toDp() }
         val metaLine = with(density) { meta.lineHeight.toDp() }
         val inner = (visible?.let { minuteH * it - CalendarDimens.blockGap } ?: h).coerceIn(leastH.coerceAtMost(h), h) - stackPad
-        val showMeta = inner >= line + metaLine + Spacing.xs && w > MIN_META
+        val padX = if (w < MIN_META) Spacing.xs else CalendarDimens.blockPad
+        val titleStyle = title.copy(fontWeight = FontWeight.SemiBold)
+        val metaStyle = if (ongoing) meta.copy(fontWeight = FontWeight.Bold) else meta
+        val ownerStyle = meta.copy(lineHeight = 1.2.em)
+        // 名前を置く場所。題・時刻・上に重なる予定のどれとも重ならない所を探す
+        val ownerSize = remember(owner, ownerStyle, padX, density) { owner?.let { with(density) { measurer.measure(it, ownerStyle, maxLines = 1, softWrap = false).size.let { t -> t.width.toDp() + padX * 2 to t.height.toDp() + Spacing.xs } } } }
+        val inside = w - stackPad; val bottom = h - stackPad
+        val ownerW = ownerSize?.first?.coerceAtMost(inside) ?: 0.dp
+        val ownerH = ownerSize?.second ?: 0.dp
+        val over = covers.map { OwnerSpot.Area((gridW * it.left).value, (minuteH * it.top).value, (gridW * it.right).value, (minuteH * it.bottom).value) }
+        fun spot(taken: List<OwnerSpot.Area>) = if (owner == null) null else OwnerSpot.find(inside.value, bottom.value, ownerW.value, ownerH.value, over + taken)
+        val roomForMeta = inner >= line + metaLine + Spacing.xs && w > MIN_META
+        val normal = remember(name, left ?: range, over, inner, inside, bottom, ownerW, ownerH, roomForMeta, titleStyle, metaStyle) {
+            with(density) {
+                val textW = (w - padX * 2).roundToPx().coerceAtLeast(1)
+                val lines = ((inner - (if (roomForMeta) metaLine else 0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4)
+                val t = measurer.measure(name, titleStyle, TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(maxWidth = textW))
+                val titleEnd = Spacing.xxs + line * t.lineCount
+                val metaW = if (roomForMeta) measurer.measure(left ?: range, metaStyle, maxLines = 1, softWrap = false).size.width.toDp() + padX * 2 else 0.dp
+                spot(listOfNotNull(
+                    OwnerSpot.Area(0f, 0f, (t.size.width.toDp() + padX * 2).value, titleEnd.value),
+                    if (roomForMeta) OwnerSpot.Area(0f, titleEnd.value, metaW.value, (titleEnd + metaLine).value) else null,
+                ))
+            }
+        }
+        // 入らなければ、時刻をやめて題を詰める（いつの予定かは、帯の位置で分かる）
+        val tight = normal == null && owner != null && inner - ownerH >= line * TIGHT_TITLE + Spacing.xxs * 2
+        val titleRoom = if (tight) inner - ownerH else inner
+        val ownerAt = normal ?: if (tight) spot(listOf(OwnerSpot.Area(0f, 0f, inside.value, titleRoom.value))) else null
+        val showMeta = roomForMeta && !(tight && ownerAt != null)
         // 今の線が題や時刻に重なる間は、文字がよける
         val lineAt = if (ongoing) (minuteH.value * (minuteOf(at, b.slice.visibleStart.atZone(zone).toLocalDate(), zone) - minuteOf(b.slice.visibleStart, b.slice.visibleStart.atZone(zone).toLocalDate(), zone))).dp else null
         val need = line + if (showMeta) metaLine else 0.dp
@@ -240,22 +276,24 @@ private fun Block(
                 }
                 .clickable { CalendarApp.event(context, e.eventId, e.begin, e.end) }.clearAndSetSemantics { },
         ) {
-            Column(Modifier.size(w, inner.coerceAtLeast(1.dp)).padding(horizontal = if (w < MIN_META) Spacing.xs else CalendarDimens.blockPad, vertical = Spacing.xxs)) {
+            Column(Modifier.size(w, (if (ownerAt != null) titleRoom else inner).coerceAtLeast(1.dp)).padding(horizontal = padX, vertical = Spacing.xxs)) {
                 Text(
-                    name, color = text, style = title.copy(fontWeight = FontWeight.SemiBold), overflow = TextOverflow.Ellipsis,
-                    maxLines = ((inner - (if (showMeta) metaLine else 0.dp) - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4),
+                    name, color = text, style = if (tight && ownerAt != null) titleStyle.copy(lineHeight = 1.2.em) else titleStyle, overflow = TextOverflow.Ellipsis,
+                    maxLines = if (tight && ownerAt != null) ((titleRoom - Spacing.xs) / (line * TIGHT_TITLE)).toInt().coerceIn(1, 4) else ((inner - (if (showMeta) metaLine else 0.dp) - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4),
                     autoSize = TextAutoSize.StepBased(minFontSize = title.fontSize * FIT_LEAST, maxFontSize = title.fontSize, stepSize = 0.5.sp),
                     modifier = Modifier.weight(1f, fill = false).graphicsLayer { translationY = slide.dp.toPx() },
                 )
-                if (showMeta) Text(left ?: range, color = text.copy(alpha = if (ongoing) 1f else 0.85f), style = if (ongoing) meta.copy(fontWeight = FontWeight.Bold) else meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { translationY = (slide + slideMeta).dp.toPx() })
+                if (showMeta) Text(left ?: range, color = text.copy(alpha = if (ongoing) 1f else 0.85f), style = metaStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { translationY = (slide + slideMeta).dp.toPx() })
             }
-            if (owner != null && inner >= line + metaLine * 2 + Spacing.s) Text(owner, color = Color(tone.label), style = meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopEnd).offset(y = inner - metaLine - Spacing.xs).padding(horizontal = CalendarDimens.blockPad))
+            if (owner != null && ownerAt != null) Text(owner, color = Color(tone.label), style = ownerStyle, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(ownerAt.first.dp, ownerAt.second.dp).width(ownerW).padding(horizontal = padX))
         }
     }
 }
 
 private const val LIFT = 0.015f
 private const val FIT_LEAST = 0.72f
+/** 詰めたときの題の、いちばん低い 1 行（ふだんの行の高さに対する割合）。 */
+private const val TIGHT_TITLE = 0.61f
 private val GLOW = 46.dp
 /** これより細い帯は、時刻をやめて題だけにする。 */
 private val MIN_META = 84.dp

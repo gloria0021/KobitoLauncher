@@ -292,6 +292,18 @@ class CalendarScreenTest {
         }
     }
 
+    /** 重なった日の、カレンダーの名前（マスター指摘 2026-12-25 の並び。名前は架空）。進行中の長い予定の上に、終わった短い予定が重なっている。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.owners"]) fun ownersFindFreeSpace() {
+        time = FakeCalendars.at(11, 40)
+        fake.events.clear()
+        listOf("山田" to 0xFF8E24AA, "田中" to 0xFFD81B60, "佐藤" to 0xFF0B8043, "鈴木" to 0xFF616161).forEachIndexed { i, (n, c) -> fake.list += jp.miyavi.android.kobitolauncher.core.calendar.CalendarInfo(10L + i, n, c.toInt(), "me@example.com", "com.google", false, "k-$i") }
+        fake.add("予定あり", 8.0, 14.0, 10); fake.add("朝の電話", 10.0, 11.0, 13)
+        fake.add("【本校】出勤", 14.0, 18.0, 11); fake.add("請求書作成", 14.0, 16.0, 12); fake.add("【西校】検定4名", 15.0, 16.0, 10); fake.add("プログラミング能力検定", 15.0, 16.0, 10)
+        fake.add("【本校】出勤", 16.0, 18.5, 13); fake.add("【西校】初級IIレッスン", 16.75, 18.75, 10)
+        views = listOf(CalendarView("work", "仕事", CalendarViewMode.Day, CalendarPick.Chosen, (0..3).mapTo(HashSet()) { "k-$it" }, startHour = 8, endHour = 21, gridHours = 1))
+        home(feed = false) { s, _ -> s.right(); s.pass(1800); s.shot("n1_owners"); assertTrue(s.reads("朝の電話")) }
+    }
+
     /** 許可が無ければ、オンのままでも出さない・読まない。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.denied"]) fun staysAwayWithoutPermission() {
         fake.allowed = false
