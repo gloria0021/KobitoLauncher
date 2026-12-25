@@ -24,8 +24,11 @@ Choose from two kinds of translucency: Glass and Blur. It applies to widgets too
 </p>
 
 ### Slide to open from a folder
-
 Long-press a folder and, without lifting your finger, slide to choose an app.
+
+https://github.com/user-attachments/assets/9d43f3fe-e24c-4bf4-964a-eaba4a35d67d
+
+
 
 ### Widget stacks
 
