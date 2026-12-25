@@ -17,14 +17,15 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 Choose from two kinds of translucency: Glass and Blur. It applies to widgets too, and folders have an elegant look as well.
 
 <p>
-  <img src="docs/media/settings-translucency.jpg" width="220" alt="Translucency settings with a live preview">
-  <img src="docs/media/widgets.jpg" width="220" alt="Home screen page with a clock, weather and news widgets">
+  <img src="docs/media/home.jpg" width="220" alt="Home screen with weather and clock widgets, folders and the dock">
+  <img src="docs/media/home-theme-warm.jpg" width="220" alt="The same home screen with a different wallpaper and theme color">
   <img src="docs/media/folder-open.jpg" width="220" alt="An open folder">
+  <img src="docs/media/settings-translucency.jpg" width="220" alt="Translucency settings with a live preview">
 </p>
 
 ### Slide to open from a folder
 
-Long-press a small folder to fan out the apps inside. Keep your finger down, slide sideways to pick one, and lift to open it.
+Long-press a folder and, without lifting your finger, slide to choose an app.
 
 ### Widget stacks
 
@@ -37,7 +38,12 @@ Stack widgets of the same size by dropping one onto another. Swipe up or down to
 
 ### Calendar
 
-Swipe right from the home screen to see your day as a timeline or a day view. Swipe up or down to switch between views, each with its own calendars. It reads the calendars already on your device and never changes them.
+Swipe right from the home screen to see today's events as a timeline or a day view. You can set up multiple views, such as personal, work and family.
+
+<p>
+  <img src="docs/media/calendar.jpg" width="220" alt="Calendar timeline with today's events and free time">
+  <img src="docs/media/calendar-day.jpg" width="220" alt="Calendar day view with events as blocks on the hours">
+</p>
 
 ### Feed
 

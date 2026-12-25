@@ -17,14 +17,15 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 透過効果はガラスとぼかしの 2 種が選択できます。ウィジェットにも適用されます。フォルダもエレガントにしました。
 
 <p>
-  <img src="docs/media/settings-translucency.jpg" width="220" alt="見本つきの透過効果の設定">
-  <img src="docs/media/widgets.jpg" width="220" alt="時計・天気・ニュースのウィジェットを置いたページ">
+  <img src="docs/media/home.jpg" width="220" alt="天気と時計のウィジェット・フォルダ・ドックのあるホーム画面">
+  <img src="docs/media/home-theme-warm.jpg" width="220" alt="壁紙とテーマの色を変えたホーム画面">
   <img src="docs/media/folder-open.jpg" width="220" alt="開いたフォルダ">
+    <img src="docs/media/settings-translucency.jpg" width="220" alt="見本つきの透過効果の設定">
 </p>
 
 ### フォルダをなぞって開く
 
-小さいフォルダは、長押しすると中のアプリが広がります。指を置いたまま横へなぞって選び、離すとそのアプリが開きます。
+フォルダを長押しするとそのままジェスチャーでアプリが選択できます。
 
 ### ウィジェットのスタック
 
@@ -37,17 +38,18 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
 ### カレンダー
 
-ホームで右へスワイプすると、今日の予定をタイムラインや日ビューで見られます。上下のスワイプでビューを切り替えられ、出すカレンダーはビューごとに選べます。端末に入っている予定を読むだけで、書き換えません。
+ホームで右へスワイプすると今日の予定をタイムラインや日ビューで表示。ビューは複数登録できるので個人、仕事、家族など使い分けることができます。
+
+<p>
+  <img src="docs/media/calendar.jpg" width="220" alt="今日の予定と空き時間が並ぶカレンダーのタイムライン">
+  <img src="docs/media/calendar-day.jpg" width="220" alt="予定が時間の帯で並ぶカレンダーの日ビュー">
+</p>
 
 ### フィード
 RSSフィードを表示できます。記事保存もOK。
 MLKitに対応した端末はローカル翻訳を使って海外記事をご自身の言語に自動翻訳もできます。
 
 https://github.com/user-attachments/assets/31f2e182-20fc-4fe2-875c-0f94394eef45
-
-
-
-
 
 ### アプリのカスタム設定
 
