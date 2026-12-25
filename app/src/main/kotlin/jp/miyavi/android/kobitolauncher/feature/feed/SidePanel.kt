@@ -98,6 +98,24 @@ open class SidePanel : FeedSurface {
         return true
     }
 
+    /** ホームにいるときの開き具合。広い画面では、手前の面がホームの隣にいつも並ぶ（1）。 */
+    var resting = 0f
+
+    /** ホームにいるときの様子へ戻す。もう戻っていれば false。 */
+    fun rest(animate: Boolean): Boolean {
+        if (resting <= 0f) return close(animate)
+        if (open.value >= 1f && open.targetValue >= 1f) return false
+        if (animate) openFully() else put(1f)
+        return true
+    }
+
+    /** 動きを付けずに、[value] の開き具合にする。 */
+    fun put(value: Float) {
+        dragging = false
+        openSide = value >= SHEET_OPEN_THRESHOLD
+        scope?.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { waving?.cancel(); open.snapTo(value); wave.snap(value) }
+    }
+
     fun openFully() { openSide = true; settle(1f, 0f) }
 
     /** 予測型「戻る」の途中。 */
@@ -154,7 +172,8 @@ internal suspend fun AwaitPointerEventScope.pullPanel(panel: FeedSurface, id: Po
     // 触った高さの段が先に動く
     own?.grabAt(y)
     val tracker = VelocityTracker()
-    val width = size.width.toFloat().coerceAtLeast(1f)
+    // 広い画面では、面は画面の半分
+    val width = (own?.stage?.width ?: size.width.toFloat()).coerceAtLeast(1f)
     var x = first * side
     panel.startScroll()
     try {

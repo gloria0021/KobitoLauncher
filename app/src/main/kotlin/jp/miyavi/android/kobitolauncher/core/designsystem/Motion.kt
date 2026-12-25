@@ -150,3 +150,7 @@ const val FEED_FOLD_STIFFNESS = 245f
 const val FEED_FOLD_GAP_DAMPING = 0.62f
 const val FEED_FOLD_OPEN_DAMPING = 0.72f
 const val FEED_FOLD_STAGGER_MS = 55L
+
+/** 広い画面を開ききったとき、折り目から走る弾みの大きさ（dp）と、広がる速さ（ばねの硬さ。行き過ぎない）。 */
+const val CREASE_WAVE_DP = 9f
+const val CREASE_WAVE_STIFFNESS = 28f

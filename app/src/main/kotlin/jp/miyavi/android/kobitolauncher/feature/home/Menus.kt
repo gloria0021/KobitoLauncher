@@ -248,12 +248,16 @@ private fun ShortcutSection(
 /** 押した要素の上（入らなければ下）に置く。左右は画面の中に収める。どちらに置いたかを [onPlaced]（上なら true）で返す。 */
 @Composable
 private fun AnchoredLayout(anchor: Rect, onPlaced: (Boolean) -> Unit, content: @Composable () -> Unit) {
+    val crease = LocalCrease.current
     Layout(content = content, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
         val placeable = measurables.firstOrNull()?.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight))
         layout(constraints.maxWidth, constraints.maxHeight) {
             placeable ?: return@layout
             val margin = Spacing.s.roundToPx()
-            val x = (anchor.center.x - placeable.width / 2f).toInt().coerceIn(margin, (constraints.maxWidth - placeable.width - margin).coerceAtLeast(margin))
+            // 広い画面では、押した物のある面の中に収める（折り目をまたがない）
+            val from = if (crease != null && anchor.center.x >= crease) crease.toInt() else 0
+            val to = if (crease != null && anchor.center.x < crease) crease.toInt() else constraints.maxWidth
+            val x = (anchor.center.x - placeable.width / 2f).toInt().coerceIn(from + margin, (to - placeable.width - margin).coerceAtLeast(from + margin))
             val aboveY = anchor.top - placeable.height - margin
             val above = aboveY > margin * 4
             onPlaced(above)

@@ -132,7 +132,9 @@ internal fun Modifier.ridesOut(move: GraphicsLayerScope.(left: Float, y: Float) 
  * 重なって開く面 [over] に、この面が場所を譲る。段ごと・縁では引いた分だけ [side] の向きへ押し出され、花びらではホームと同じく奥へ下がる。
  * 横の位置は置く段で動かし、ガラスの下の絵とずらさない。
  */
-internal fun Modifier.yieldsTo(over: SidePanel?, side: Float): Modifier =
+internal fun Modifier.yieldsTo(over: SidePanel?, side: Float, keeps: Boolean = false): Modifier =
     if (over == null) this
+    // 広い画面では、隠れずに隣の面へずれる
+    else if (keeps) absoluteOffset { IntOffset((over.progress * over.stage.width * side).roundToInt(), 0) }
     else absoluteOffset { IntOffset(if (over.stage.entrance == FeedEntrance.Bloom) 0 else (over.progress * over.stage.width * side).roundToInt(), 0) }
         .graphicsLayer { if (over.stage.entrance == FeedEntrance.Bloom) over.stage.moveHome(this, side) else alpha = (1f - over.progress).coerceIn(0f, 1f) }

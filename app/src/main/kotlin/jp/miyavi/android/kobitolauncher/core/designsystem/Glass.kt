@@ -448,6 +448,23 @@ private fun Modifier.glassBevel(shape: androidx.compose.ui.graphics.Shape, scrim
     }
 }
 
+/** ページ送りで壁紙が動く量の上限（画面の幅に対する割合）。 */
+private const val WALLPAPER_TRAVEL = 0.5f
+
+/**
+ * 壁紙の絵（[w]×[h]）を、大きさ [screen] の画面に敷く場所。高さに合わせ、余った幅は [fraction] で送る。
+ * 画面の方が横に広ければ、幅に合わせて広げて上下を切る（スマホの形で選んだ壁紙を、折りたたみの内側で出すとき）。
+ */
+fun wallpaperRect(w: Int, h: Int, screen: androidx.compose.ui.geometry.Size, fraction: Float): androidx.compose.ui.geometry.Rect {
+    val scale = maxOf(screen.height / h, screen.width / w)
+    val drawW = w * scale
+    val drawH = h * scale
+    // 広い画面に合わせて幅を広く残した絵でも、送る量は画面の幅の [WALLPAPER_TRAVEL] まで（ページを送るたびに大きく流れない）
+    val extra = drawW - screen.width
+    val left = -extra / 2f - (fraction - 0.5f) * minOf(extra, screen.width * WALLPAPER_TRAVEL)
+    return androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset(left, (screen.height - drawH) / 2f), androidx.compose.ui.geometry.Size(drawW, drawH))
+}
+
 /**
  * カードが映す、ぼかした壁紙。[image] はランチャーで選んだ壁紙のぼけた絵（アプリ一覧の後ろと同じもの）で、無ければ（端末で選んだ壁紙）窓の後ろに
  * OS がぼかした壁紙がある。[dim] は壁紙の暗さ、[fraction] は壁紙の横の位置。
@@ -479,12 +496,10 @@ fun Modifier.cardGlass(backdrop: CardBackdrop, face: Color, moving: () -> Unit =
         val root = c.findRootCoordinates()
         val from = root.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero)
         val s = ((root.localPositionOf(c, androidx.compose.ui.geometry.Offset(size.width, 0f)).x - from.x) / size.width).takeIf { it > 0.01f } ?: 1f
-        val h = root.size.height.toFloat()
-        val w = image.width * h / image.height
-        val dx = if (w > root.size.width) -(w - root.size.width) * backdrop.fraction() else (root.size.width - w) / 2f
+        val r = wallpaperRect(image.width, image.height, androidx.compose.ui.geometry.Size(root.size.width.toFloat(), root.size.height.toFloat()), backdrop.fraction())
         clipRect {
-            withTransform({ scale(1f / s, 1f / s, androidx.compose.ui.geometry.Offset.Zero); translate(dx - from.x, -from.y) }) {
-                drawImage(image, dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(w).toInt(), kotlin.math.ceil(h).toInt()))
+            withTransform({ scale(1f / s, 1f / s, androidx.compose.ui.geometry.Offset.Zero); translate(r.left - from.x, r.top - from.y) }) {
+                drawImage(image, dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(r.width).toInt(), kotlin.math.ceil(r.height).toInt()))
             }
         }
         if (backdrop.dim > 0f) drawRect(veil)
@@ -502,9 +517,8 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardBackdrop(backdrop: 
         else { drawRect(scrim.copy(alpha = alpha), blendMode = androidx.compose.ui.graphics.BlendMode.DstOut); drawRect(veil) }
         return
     }
-    val w = image.width * size.height / image.height
-    val dx = if (w > size.width) -(w - size.width) * backdrop.fraction() else (size.width - w) / 2f
-    drawImage(image, dstOffset = androidx.compose.ui.unit.IntOffset(dx.toInt(), 0), dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(w).toInt(), kotlin.math.ceil(size.height).toInt()), alpha = alpha)
+    val r = wallpaperRect(image.width, image.height, size, backdrop.fraction())
+    drawImage(image, dstOffset = androidx.compose.ui.unit.IntOffset(r.left.toInt(), r.top.toInt()), dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(r.width).toInt(), kotlin.math.ceil(r.height).toInt()), alpha = alpha)
     if (backdrop.dim > 0f) drawRect(veil)
 }
 

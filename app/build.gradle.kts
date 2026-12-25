@@ -113,6 +113,7 @@ dependencies {
     implementation(libs.material.kolor)
     implementation(libs.genai.prompt)
 
+    implementation(libs.androidx.window)
     implementation(libs.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     // Baseline Profile を入れる（最初の動きでフレームを落とさない。research R14）

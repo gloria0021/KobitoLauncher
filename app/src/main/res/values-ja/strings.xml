@@ -401,6 +401,7 @@
     <string name="calendar_range">%1$s〜%2$s</string>
     <string name="calendar_sub_ongoing">%1$s〜%2$s / 進行中 あと %3$s</string>
     <string name="calendar_left">あと %s</string>
+    <string name="tabletop_until">あと%sで始まります</string>
     <string name="calendar_start">はじまり</string>
     <string name="calendar_end">おわり</string>
     <string name="calendar_morning">おはようございます</string>

@@ -115,6 +115,10 @@ import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
 import jp.miyavi.android.kobitolauncher.core.apps.DrawerPins
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
+import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperRect
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.zIndex
 import jp.miyavi.android.kobitolauncher.core.designsystem.FLING_VELOCITY_DP
 import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_HOME_FADE
 import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_HOME_SCALE
@@ -283,6 +287,25 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     /** ページの止まり方（行き過ぎない標準のスキーム。AGENTS.md 2.8 の 5）。 */
     val pageSettleSpec = LargeMotionScheme.defaultSpatialSpec<Float>()
 
+    // 広い画面（折りたたみの内側・タブレット）では、画面を半分ずつの 2 面にする（Faces。specs/005-foldable）
+    val screen = LocalWindowInfo.current.containerSize
+    val two = with(density) { Faces.two(screen.width.toDp(), screen.height.toDp()) }
+    val twoRef = rememberUpdatedState(two)
+    val paneW = if (two) screen.width / 2f else screen.width.toFloat()
+    val paneRef = rememberUpdatedState(paneW)
+    val paneDp = with(density) { paneW.toDp() }
+    // 卓上の形（折り目が横で半開き）。[stand] は入れ替わった割合、[table] は消えていく間も形を覚えておく
+    val fold = rememberTabletopFold()?.takeIf { two && it.top > screen.height * 0.25f && it.bottom < screen.height * 0.75f }
+    val standing = rememberUpdatedState(fold != null)
+    val stand = remember { Animatable(0f) }
+    var table by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(fold) {
+        if (fold != null) table = fold
+        val to = if (fold != null) 1f else 0f
+        if (removed) stand.snapTo(to) else stand.animateTo(to, LargeMotionScheme.defaultSpatialSpec())
+        if (fold == null) table = null
+    }
+
     val pageCount = remember { mutableIntStateOf(1) }
     val pager = rememberPagerState { pageCount.intValue }
     val drawer = remember { DrawerController(scope, { hapticsRef.value }, { removed }) }
@@ -299,16 +322,18 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val feedRef = rememberUpdatedState(feed)
     val feedDirection = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
     // オリジナルのフィードを引き出す間、ホームの物が 1 つずつ場所を譲る（「フィード/カレンダーのアニメーション」。マスター選択 2026-12-24）
-    original.stage.entrance = settings.feedEntrance
+    // 広い画面では、面がホームの隣に並んだまま動くので、段ごとの入れ替わりだけを使う
+    val entrance = if (two) jp.miyavi.android.kobitolauncher.core.model.FeedEntrance.Rows else settings.feedEntrance
+    original.stage.entrance = entrance
     original.stage.dp = androidx.compose.ui.platform.LocalDensity.current.density
     // カレンダーも同じ土台・同じアニメーションで引き出す
     val calendarPane = actions.calendarPane
     calendarPane.bind(scope, { hapticsRef.value }, { removed })
-    calendarPane.stage.entrance = settings.feedEntrance
+    calendarPane.stage.entrance = entrance
     calendarPane.stage.dp = original.stage.dp
     // 奥の面が覆いきったら、手前の面は仕事を休む
-    original.over = calendarPane.takeIf { !settings.calendarBeforeFeed }
-    calendarPane.over = original.takeIf { settings.calendarBeforeFeed }
+    original.over = calendarPane.takeIf { !settings.calendarBeforeFeed && !two }
+    calendarPane.over = original.takeIf { settings.calendarBeforeFeed && !two }
     val calendarFirst = rememberUpdatedState(settings.calendarBeforeFeed)
     /** ホームで右へ引くと出る面と、その奥の面（使えるものだけ）。 */
     fun firstSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
@@ -317,11 +342,43 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         jp.miyavi.android.kobitolauncher.feature.feed.SideOrder.second(calendarPane.takeIf { it.ready }, feedRef.value.takeIf { it.ready }, calendarFirst.value)
     /** ホームを押しのけている面。奥の面が重なって開いても、ホームは手前の面に合わせて隠れたまま。 */
     fun leadSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface = firstSide() ?: feedRef.value
+    // ---- 広い画面の 2 面
+    fun near(): jp.miyavi.android.kobitolauncher.feature.feed.SidePanel? = firstSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel
+    fun far(): jp.miyavi.android.kobitolauncher.feature.feed.SidePanel? = secondSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel
+    fun sideCount(): Int = (if (near() != null) 1 else 0) + if (far() != null) 1 else 0
+    /** 開いている隣の面の数。 */
+    fun openSides(): Int = listOfNotNull(near(), far()).count { it.progress > 0.5f }
+    /** アプリ一覧を終わりの側（右）に出すか。いつもはドックの無い側。 */
+    var drawerAtEnd by remember { mutableStateOf(false) }
+    /** 折り目から一度だけ広がる弾み。 */
+    val crease = remember { CreaseWave() }
+    /** 始まりの側から数えた横の位置（右から左へ書く言語では裏返す）。 */
+    fun fromStart(x: Float): Float = if (feedDirection > 0f) x else paneRef.value * 2f - x
     val moveHomeItem: androidx.compose.ui.graphics.GraphicsLayerScope.(Float, Float) -> Unit = remember(original, calendarPane, feedDirection) {
-        { left, y -> (leadSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.stage?.moveHomeItem(this, left, y, feedDirection) }
+        { left, y ->
+            if (!twoRef.value) (leadSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.stage?.moveHomeItem(this, left, y, feedDirection)
+            else {
+                val push = (near()?.stage?.push(y) ?: 0f) + (far()?.stage?.push(y) ?: 0f)
+                val middle = fromStart(left + size.width / 2f) + push
+                translationX = (push + crease.shift(middle - paneRef.value, y / screen.height.coerceAtLeast(1)) * density.density) * feedDirection
+                // アプリ一覧の後ろになる面だけ、薄れて消える
+                val p = drawer.progress.value
+                if (p > 0f && (middle >= paneRef.value) == drawerAtEnd) alpha = 1f - p
+            }
+        }
+    }
+    // ドック・ページの点は、広い画面ではいつも終わりの側にいて、奥の面が出たときだけ譲る
+    val moveDock: androidx.compose.ui.graphics.GraphicsLayerScope.(Float, Float) -> Unit = remember(original, calendarPane, feedDirection) {
+        { left, y ->
+            if (!twoRef.value) moveHomeItem(left, y)
+            else {
+                translationX = (far()?.stage?.push(y) ?: 0f) * feedDirection
+                if (drawerAtEnd) alpha = 1f - drawer.progress.value
+            }
+        }
     }
     // 引き出した割合で、後ろの壁紙をぼかす。オリジナルは、透過効果を切っていればベタ塗りなので要らない
-    fun feedDepth(): Float = if (!settings.translucency) (if (feedRef.value === original) 0f else feedRef.value.progress) else maxOf(feedRef.value.progress, calendarPane.progress)
+    fun feedDepth(): Float = if (two) 0f else if (!settings.translucency) (if (feedRef.value === original) 0f else feedRef.value.progress) else maxOf(feedRef.value.progress, calendarPane.progress)
     // オリジナルは、接続を許可するまで出さない（マスター指定 2026-12-24）。読み終わるまで（null）は、場所だけ取っておく
     val feedConsent by androidx.compose.runtime.produceState<Boolean?>(null) { context.launcherApp.store.feedConsent.collect { value = it } }
     LaunchedEffect(usesOriginal, settings.feedEnabled, feedConsent) {
@@ -400,8 +457,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             viewModel.restoreRemoved(before, item)
             // 別のページに戻ったら、そこを見せる
             val page = restored.pages.indexOfFirst { p -> p.items.any { it.id == item.id || it is FolderItem && it.contents.any { c -> c.id == item.id } } }
-            if (page >= 0 && page != pager.currentPage) {
+            if (page >= 0 && !(if (twoRef.value) geometry.slots?.invoke().orEmpty().any { it.page == page } else page == pager.currentPage)) {
                 snapshotFlow { pager.pageCount }.first { it > page }
+                if (twoRef.value && page > 0) near()?.close(animate = !removed)
                 if (removed) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = pageSettleSpec)
             }
         }
@@ -474,7 +532,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 folder = folder?.copy(open = false)
             },
             // ピン留めの段から下へ出た: アプリ一覧を閉じて、ふだんの持ち出しにする
-            onLeavePins = { drawer.close() },
+            onLeavePins = { if (!twoRef.value) drawer.close() },
             onAbsorb = { item ->
                 layoutRef.value.allItems().filterIsInstance<FolderItem>().firstOrNull { f -> f.contents.any { it.id == item.id } }
                     ?.let { fxRef[0]?.gulp(it.id, FolderFx.GULP_IN * if (it.large) FolderFx.LARGE_FACTOR else 1f) }
@@ -482,6 +540,16 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             onTakeOut = { id ->
                 val large = (GridPlacement.findItem(layoutRef.value, id) as? FolderItem)?.large == true
                 fxRef[0]?.gulp(id, FolderFx.GULP_OUT * if (large) FolderFx.LARGE_FACTOR else 1f)
+            },
+            // 広い画面の端: 次のページへ。隣の面が並んでいるときは、それが退いて次のページが出る
+            turn = { direction ->
+                val side = near()?.takeIf { it.progress > 0.5f }
+                when {
+                    direction > 0 && side != null -> { side.close(animate = !removed); snapshotFlow { side.progress }.first { it <= 0f }; true }
+                    direction > 0 && pager.canScrollForward -> { pager.animateScrollToPage(pager.currentPage + 1, animationSpec = pageSettleSpec); true }
+                    direction < 0 && side == null && pager.currentPage > 0 -> { pager.animateScrollToPage(pager.currentPage - 1, animationSpec = pageSettleSpec); true }
+                    else -> false
+                }
             },
         )
     }
@@ -521,14 +589,82 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             geometry.labelShift = (Dimens.iconLabelGap.toPx() + homeStyle.lineHeight.toPx()) / 2f
         }
     }
-    pageCount.intValue = layout.pages.size + if (drag.extraPage) 1 else 0
+    // 広い画面では、1 ページだけでも隣に空きのページを並べる
+    pageCount.intValue = (layout.pages.size + if (drag.extraPage) 1 else 0).coerceAtLeast(if (two) 2 else 1)
+    geometry.screenWidth = screen.width.toFloat()
+    geometry.slots = if (!two) null else {
+        slots@{
+            if (standing.value) return@slots emptyList<PageSlot>()
+            val open = openSides()
+            val base = geometry.base
+            // 始まりの側から数えて、何番目の面にどのページがあるか。アプリ一覧が覆っている面は数えない
+            val shown = when (open) { 0 -> listOf(pager.currentPage to 0, pager.currentPage + 1 to 1); 1 -> listOf(pager.currentPage to 1); else -> emptyList() }
+            shown.filter { (page, at) -> page < pager.pageCount && !(drawer.progress.value > 0.5f && at == (if (drawerAtEnd) 1 else 0)) }.map { (page, at) ->
+                val from = if (feedDirection > 0f) at * paneW else (1 - at) * paneW
+                PageSlot(page, base.translate(Offset(at * paneW * feedDirection, 0f)), from, from + paneW)
+            }
+        }
+    }
+    /** そのページが今見えているか。 */
+    fun sees(page: Int): Boolean = if (two) geometry.slots?.invoke().orEmpty().any { it.page == page } else page == pager.currentPage
+    /** 今いるページ（メニューを出した・最後に触った面のページ）。 */
+    fun pageHere(): Int = if (two) geometry.page.takeIf { sees(it) } ?: geometry.slots?.invoke()?.firstOrNull()?.page ?: pager.currentPage else pager.currentPage
+    /** 横の位置 [x] が、終わりの側の面か。 */
+    fun atEnd(x: Float): Boolean = two && fromStart(x) >= paneW
+
+    // 開く・閉じる（1 面と 2 面の切り替え）。見ていた面が残り、開いただけで閉じたら、開く前の面へ戻る
+    val reveal = remember { Animatable(1f) }
+    original.stage.reveal = { reveal.value }
+    calendarPane.stage.reveal = { reveal.value }
+    val nearPane = near()
+    val farPane = far()
+    original.resting = if (two && nearPane === original) 1f else 0f
+    calendarPane.resting = if (two && nearPane === calendarPane) 1f else 0f
+    /** 1 面で見ていた面・2 面で左にある面（[Faces] の番号）と、開いたときの両方。 */
+    val seen = remember { arrayOfNulls<Int>(1) }
+    val unfolded = remember { arrayOfNulls<Pair<Int, Int>>(1) }
+    val wasTwo = remember { arrayOfNulls<Boolean>(1) }
+    suspend fun show(first: Int, sides: Int) {
+        val open = Faces.openSides(first, sides)
+        near()?.put(if (open >= 1) 1f else 0f)
+        far()?.put(if (open >= 2) 1f else 0f)
+        pager.scrollToPage(Faces.page(first, sides))
+    }
+    LaunchedEffect(two, nearPane, farPane) {
+        val sides = sideCount()
+        val pages = layoutRef.value.pages.size
+        val before = wasTwo[0]
+        wasTwo[0] = two
+        when {
+            two && before == false -> {
+                val face = seen[0] ?: sides
+                val left = Faces.opened(face, sides, pages)
+                unfolded[0] = face to left
+                show(left, sides)
+                // 隠れていた面が、折り目から出てくる。出きったら、弾みが両側へ一度だけ走る
+                if (!removed) {
+                    if (left < sides) { reveal.snapTo(0f); reveal.animateTo(1f, LargeMotionScheme.slowSpatialSpec()) }
+                    scope.launch { crease.run() }
+                }
+            }
+            !two && before == true -> {
+                val left = seen[0] ?: Faces.home(sides)
+                show(unfolded[0]?.takeIf { it.second == left }?.first?.coerceAtMost(sides + pages - 1) ?: Faces.closed(left, sides, pages), sides)
+                unfolded[0] = null
+            }
+            // 起動したとき・隣の面がオンになった、オフになったとき
+            two -> { unfolded[0] = sides to Faces.home(sides); show(Faces.home(sides), sides) }
+        }
+        snapshotFlow { sides - openSides() + pager.currentPage }.collect { seen[0] = it }
+    }
 
     // ホームボタン: 開いているものを閉じ、何も無ければ 1 ページ目へ
     LaunchedEffect(homePressed) {
         homePressed.collect {
             when {
                 // 重なって開いていれば、両方いっぺんに閉じる
-                listOf(feedRef.value, calendarPane).count { it.close(animate = !removed) } > 0 -> Unit
+                !twoRef.value && listOf(feedRef.value, calendarPane).count { it.close(animate = !removed) } > 0 -> Unit
+                twoRef.value && far()?.close(animate = !removed) == true -> near()?.rest(animate = !removed)
                 slide.held || slide.staying -> slide.fold()
                 menu != null -> dismissMenu()
                 folder != null -> folder = folder?.copy(open = false)
@@ -536,7 +672,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 drawer.isOpenOrOpening -> drawer.close()
                 // 別に動かす。ページ送りの途中だと、指の動きが優先されてこの動きは取り消される。同じ所で待っていると、その取り消しで
                 // ホームを受ける処理ごと終わり、以後ホームでアプリ一覧が閉じなくなった（マスター指摘 2026-12-23。HomePressTest）
-                else -> scope.launch { if (removed) pager.scrollToPage(0) else pager.animateScrollToPage(0) }
+                else -> {
+                    if (twoRef.value) near()?.rest(animate = !removed)
+                    scope.launch { if (removed) pager.scrollToPage(0) else pager.animateScrollToPage(0) }
+                }
             }
         }
     }
@@ -588,7 +727,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     LaunchedEffect(original, calendarPane, feedSurface, feedPlain) {
         val window = (context as? android.app.Activity)?.window ?: return@LaunchedEffect
         val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
-        snapshotFlow { if (maxOf(original.progress, calendarPane.progress) > 0.5f) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null }.distinctUntilChanged().collect { back ->
+        snapshotFlow { if (if (twoRef.value) openSides() == 2 else maxOf(original.progress, calendarPane.progress) > 0.5f) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null }.distinctUntilChanged().collect { back ->
             bars.isAppearanceLightStatusBars = back != null && back.first.luminance() > LIGHT_BACK
             bars.isAppearanceLightNavigationBars = back != null && back.second.luminance() > LIGHT_BACK
         }
@@ -609,7 +748,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
         max = if (settings.translucency) drawerBackdropRadius(settings.commonStrength) else WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         enabled = windowBlur && !state.powerSave && wallpaperImage == null,
-        depth = { maxOf(drawer.progress.value, windowDepth.value(), feedDepth()) },
+        // 広い画面では、面ごとの濃淡（PaneDepthLayer）で見せる。窓の後ろは丸ごとしかぼかせない
+        depth = { if (two) windowDepth.value() else maxOf(drawer.progress.value, windowDepth.value(), feedDepth()) },
     )
 
     /**
@@ -624,12 +764,18 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         val after = GridPlacement.unstack(before, memberId, s.columns, s.rows)
         val page = after.pages.indexOfFirst { p -> p.items.any { it.id == memberId && (it as? WidgetItem)?.stack?.isEmpty() == true } }
         val placed = after.pages.getOrNull(page)?.items?.firstOrNull { it.id == memberId } ?: return null
+        geometry.focusOn(before.pages.indexOfFirst { p -> p.items.any { it.id == stackItem.id } })
         val shift = from.topLeft - geometry.cellTopLeft(stackItem.cell)
+        geometry.focusOn(page)
         return page to Rect(geometry.cellTopLeft(placed.cell) + shift, from.size)
     }
 
+    /** 持ち上げたときの置き場を、終わりの側の面に出すか（折り目の上に出さない）。 */
+    var actionsAtEnd by remember { mutableStateOf(false) }
     fun startItemDrag(item: HomeItem, entry: AppEntry?, origin: DragOrigin, bounds: Rect, pointer: Offset, withMenu: Boolean = true) {
         haptics.grab()
+        geometry.focusAt(bounds.center)
+        actionsAtEnd = atEnd(bounds.center.x)
         // ドック・フォルダの中のアイコンは、その見えている大きさから、ホームの 1 マス分の絵へ変わりながら持ち上がる
         // （元の枠のまま描いていて、大のフォルダから出すと絵が急に小さくなり、置いた瞬間に場所も飛んだ）
         val ready = geometry.iconPx > 0f && item.span == Span()
@@ -649,7 +795,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         drag.start(item, origin, visual, pointer, fromScale = if (ready) iconScale else 1f, fromLabel = fromLabel) {
             dismissMenu()
             // ピン留めを並び替えるときは、段から出るまでアプリ一覧を開いたまま
-            if (origin == DragOrigin.Drawer && geometry.pins == null) drawer.close()
+            // 広い画面では、一覧を開いたまま隣のホームへ置ける
+            if (origin == DragOrigin.Drawer && geometry.pins == null && !two) drawer.close()
         }
         if (withMenu) menu = MenuRequest.Item(item, entry, origin, bounds)
     }
@@ -666,13 +813,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val slideTop = androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     val slideLabelH = labelHeightFor(labelStyle(settings.home, shadow = false))
     val slideRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val slideScreen = LocalWindowInfo.current.containerSize
     fun startSlide(item: FolderItem, origin: DragOrigin, bounds: Rect, face: Rect, at: Offset) {
         if (drag.isActive || face.isEmpty) return
         slide.start(item.id, origin, bounds, face, at) {
             with(density) {
                 SlideRow(
-                    SlideRow.Metrics(slideScreen.width.toFloat(), slideScreen.height.toFloat(), slideTop.toPx(), face, (SLIDE_ICON * (settings.home.iconScale / 100f).coerceAtMost(1.1f)).toPx(), slideLabelH.toPx(), density.density, slideRtl, settings.iconShape.cornerFraction),
+                    SlideRow.Metrics(paneW, screen.height.toFloat(), slideTop.toPx(), face, (SLIDE_ICON * (settings.home.iconScale / 100f).coerceAtMost(1.1f)).toPx(), slideLabelH.toPx(), density.density, slideRtl, settings.iconShape.cornerFraction, left = if (two && face.center.x >= paneW) paneW else 0f),
                     item.contents.map { it.id }, SlideRow.Laws(SpringLaw.of(motion.fastSpatialSpec()), SpringLaw.of(motion.defaultSpatialSpec())),
                 )
             }
@@ -818,7 +964,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             v < -flingPx -> kotlin.math.floor(position).toInt() + 1
             v > flingPx -> kotlin.math.ceil(position).toInt() - 1
             else -> kotlin.math.round(position).toInt()
-        }.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))
+        }.coerceIn(0, (pager.pageCount - if (two) 2 else 1).coerceAtLeast(0))
         scope.launch { if (removed) pager.scrollToPage(target) else pager.animateScrollToPage(target, animationSpec = pageSettleSpec) }
     }
 
@@ -828,18 +974,20 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
     /** 1 ページ目で止まっていて、[dx] が隣の面（カレンダー・フィード）を引き出す向きなら、その面。 */
     fun pulls(dx: Float): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
-        if (dx * feedSideRef.value > 0f && pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f) firstSide() else null
+        if (twoRef.value && openSides() > 0) { if (dx * feedSideRef.value > 0f) secondSide() else firstSide() }
+        else if (dx * feedSideRef.value > 0f && pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f) firstSide() else null
 
     fun swipeTargetAt(p: Offset): Triple<AppEntry, Rect, Long>? {
         val st = stateRef.value
         if (st.settings.swipeApps.isEmpty()) return null
         val lay = layoutRef.value
         val slot = geometry.dockSlotAt(p)
+        if (slot == null && !geometry.focusAt(p)) return null
         val (item, bounds) = if (slot != null) {
             (lay.dock.getOrNull(slot) ?: return null) to geometry.dockSlotRect(slot)
         } else {
             val cell = geometry.cellUnder(p) ?: return null
-            val found = lay.pages.getOrNull(pager.currentPage)?.items?.firstOrNull { it.cell == cell && it.span == Span() } ?: return null
+            val found = lay.pages.getOrNull(if (geometry.slots == null) pager.currentPage else geometry.page)?.items?.firstOrNull { it.cell == cell && it.span == Span() } ?: return null
             found to Rect(geometry.cellTopLeft(cell), geometry.cellSize)
         }
         val app = (item as? AppItem)?.app ?: return null
@@ -883,12 +1031,16 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
     // 透過効果の面の上の文字の明暗を決める、その高さの壁紙の色（ランチャーで選んだ壁紙なら帯、無ければ主な色）
-    val wallpaperTone = remember(state.wallpaperBands, state.wallpaperLook, dim, scrimColor) {
+    val look = state.wallpaperImage
+    val wallpaperTone = remember(state.wallpaperBands, state.wallpaperLook, dim, scrimColor, screen, look?.width, look?.height) {
         val bands = state.wallpaperBands
         val flat = state.wallpaperLook?.primary?.let { androidx.compose.ui.graphics.Color(it) }
         if (bands == null && flat == null) null
         else jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { top, bottom ->
-            val c = bands?.average(top, bottom) ?: flat!!
+            // 広い画面では、壁紙の上下が切れている分だけ、見えている高さを読み替える
+            val r = look?.let { wallpaperRect(it.width, it.height, Size(screen.width.toFloat(), screen.height.toFloat()), 0f) }
+            fun high(v: Float) = if (r == null || r.top >= -1f) v else ((v * screen.height - r.top) / r.height).coerceIn(0f, 1f)
+            val c = bands?.average(high(top), high(bottom)) ?: flat!!
             if (dim > 0f) scrimColor.copy(alpha = dim).compositeOver(c) else c
         }
     }
@@ -897,14 +1049,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         jp.miyavi.android.kobitolauncher.core.designsystem.shouldInvertInk(androidx.compose.ui.graphics.Color.Black, androidx.compose.ui.graphics.Color.White, it)
     } ?: dark
     LaunchedEffect(feedNight) { actions.feed.setNight(feedNight) }
-    CompositionLocalProvider(LocalFolderFx provides folderFx, LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides wallpaperTone) {
+    CompositionLocalProvider(LocalCrease provides if (two) paneW else null, LocalFolderFx provides folderFx, LocalGlass provides glass, LocalWindowDepth provides windowDepth, LocalWallpaperBackdrop provides wallpaperBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides wallpaperTone) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .then(if (MEASURING) Modifier.semantics { testTagsAsResourceId = true } else Modifier)
                 .onSizeChanged {
                     drawer.heightPx = it.height.toFloat().coerceAtLeast(1f)
-                    original.stage.width = it.width.toFloat().coerceAtLeast(1f)
+                    original.stage.width = paneRef.value.coerceAtLeast(1f)
                     original.stage.height = drawer.heightPx
                     calendarPane.stage.width = original.stage.width
                     calendarPane.stage.height = drawer.heightPx
@@ -964,12 +1116,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || slide.held || slide.staying || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null) return@awaitEachGesture
+                        if (drag.isActive || slide.held || slide.staying || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null || standing.value) return@awaitEachGesture
                         if (feedRef.value.progress > 0f || calendarPane.progress > 0f) {
                             // 開く・閉じる途中の面は、どこを触ってもその場でつかめる（FR-030）。両方が動いていれば、手前に見えている奥の面から
                             val moving = listOfNotNull(secondSide(), firstSide()).firstOrNull { it is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel && it.progress > 0f && it.progress < 1f }
-                            if (moving != null) { down.consume(); pullPanel(moving, down.id, 0f, down.position.y, feedSideRef.value) }
-                            return@awaitEachGesture
+                            if (moving != null) { down.consume(); pullPanel(moving, down.id, 0f, down.position.y, feedSideRef.value); return@awaitEachGesture }
+                            // 広い画面では、隣の面の上はその面に任せ、ホームの上はホームで受ける
+                            if (!twoRef.value || (if (fromStart(down.position.x) < paneRef.value) 1 else 2) <= openSides()) return@awaitEachGesture
                         }
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
@@ -992,6 +1145,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                     pullPanel(side, down.id, total.x - slop * kotlin.math.sign(total.x), down.position.y, feedSideRef.value)
                                     return@awaitEachGesture
                                 }
+                                // 隣の面が並んでいる間は、ページは送らない（面が退いてから）
+                                if (twoRef.value && openSides() > 0) return@awaitEachGesture
                                 // ページの中はページ送りに任せる。ドック・検索欄など、ページの外からの横のスワイプは、こちらでページを送る
                                 // （ページの外では横のスワイプが効かなかった。Pixel と同じくドックの上でも送れる。マスター指摘 2026-12-19）
                                 val area = geometry.workspace
@@ -1015,6 +1170,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             }
                         }
                         val opening = over < 0f
+                        // ホームが 2 つ並んでいるときは、払った側の反対に出す（どちらのホームにも置けるように）
+                        if (opening && twoRef.value) drawerAtEnd = openSides() == 0 && fromStart(down.position.x) < paneRef.value
                         if (opening && swipeTarget != null) {
                             swipeLaunch.value(swipeTarget.first, swipeTarget.second, swipeTarget.third)
                             consumeUntilUp(down.id)
@@ -1054,30 +1211,51 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     revealKey = (state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id,
                 )
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
-                state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
+                if (!two) state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
                     WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedDepth(), slide.depth) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
                 }
             } else if (dim > 0f) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
             }
 
+            // 広い画面では、隣の面・アプリ一覧・広げたフォルダのある面だけをぼかす（折り目へ向かって晴れる）
+            if (two) {
+                val depth = state.wallpaperDepth?.takeIf { wallpaperImage != null && !state.powerSave && settings.translucency && settings.commonStrength > 0 }
+                PaneDepthLayer(depth, pager, settings.wallpaperScroll, dim, HOME_DEPTH_SCRIM, zones = {
+                    val w = paneW
+                    val flat = 1f - stand.value.coerceIn(0f, 1f)
+                    fun zone(from: Float, to: Float, alpha: Float, soft: Int) = if (feedDirection > 0f) DepthZone(from, to, alpha, soft) else DepthZone(w * 2 - to, w * 2 - from, alpha, -soft)
+                    buildList {
+                        // 透過効果を切っていれば、隣の面は自分でベタ塗りする
+                        val edge = if (settings.translucency) ((near()?.progress ?: 0f) + (far()?.progress ?: 0f)) * w else 0f
+                        if (edge > 0f) add(zone(0f, edge.coerceAtMost(w * 2), reveal.value.coerceIn(0f, 1f) * flat, if (edge < w * 2 - 1f) 1 else 0))
+                        drawer.progress.value.let { p -> if (p > 0f) add(if (standing.value) zone(0f, w * 2, p, 0) else if (drawerAtEnd) zone(w, w * 2, p, -1) else zone(0f, w, p, 1)) }
+                        slide.session?.let { s -> add(if (atEnd(s.face.center.x)) zone(w, w * 2, slide.depth, -1) else zone(0f, w, slide.depth, 1)) }
+                    }
+                }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
+            }
+
             // ホーム（アプリ一覧を開くほど、少し縮んで奥へ下がり、薄くなる。後ろの壁紙はぼけていく）
             Column(
                 Modifier
                     .fillMaxSize()
+                    // 卓上の形では、下に隠れている
+                    .then(if (standing.value) Modifier.clearAndSetSemantics { } else Modifier)
                     .graphicsLayer {
-                        val p = drawer.progress.value
+                        // 広い画面では、一覧に覆われる面の物だけが消える（moveHomeItem）
+                        val p = if (two) 0f else drawer.progress.value
                         // 一覧の面は色を塗らないので、ホームは消えきる（二重に見せない）
                         val l = launchDepth.value
                         // フォルダの列が広がっている間は、列を主役にして奥へ引く
                         val f = slide.depth
-                        alpha = (1f - p) * (1f - LAUNCH_DEPTH_FADE * l) * (1f - FOLDER_SLIDE_HOME_FADE * f)
+                        alpha = (1f - stand.value.coerceIn(0f, 1f)) * (1f - p) * (1f - LAUNCH_DEPTH_FADE * l) * (1f - FOLDER_SLIDE_HOME_FADE * f)
                         val scale = (1f - (1f - HOME_DEPTH_SCALE) * p) * (1f - (1f - LAUNCH_DEPTH_SCALE) * l) * (1f - (1f - FOLDER_SLIDE_HOME_SCALE) * f)
                         scaleX = scale
                         scaleY = scale
                         // 左からフィードが出るぶん、ホームは場所を譲って薄くなる。Neo Feed では 1 枚のまま右へ押し出される（ページ送りと同じ向き）
                         val lead = leadSide()
-                        if (lead is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel) lead.stage.moveHome(this, feedSide)
+                        if (two) Unit
+                        else if (lead is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel) lead.stage.moveHome(this, feedSide)
                         else {
                             val f = lead.progress
                             translationX = size.width * f * feedSide
@@ -1088,13 +1266,40 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .navigationBarsPadding(),
             ) {
-                if (!isDefaultHome) Box(Modifier.ridesOut(moveHomeItem)) { DefaultHomeBanner(actions::requestDefaultHome) }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
+                val dockPane = if (two) Modifier.align(Alignment.End).width(paneDp) else Modifier.fillMaxWidth()
+                if (!isDefaultHome) Box(dockPane.ridesOut(moveDock)) { DefaultHomeBanner(actions::requestDefaultHome) }
+                /** 何も無い所の [root]（ルートの座標）なら、その面のページを今いるページにして true。 */
+                fun emptyAt(root: Offset): Boolean {
+                    if (!geometry.focusAt(root)) return false
+                    val cell = geometry.cellUnder(root) ?: return true
+                    val items = layoutRef.value.pages.getOrNull(geometry.page)?.items.orEmpty()
+                    return items.none { !GridPlacement.canPlace(listOf(it), cell, Span(), geometry.cols, geometry.rows) }
+                }
+                val gridAt = rememberBoundsRef()
+                // 広い画面では、隣の面に押されてページの見える場所が動くので、何も無い所の操作は見えている場所から決める
+                val sidesOpen by remember { derivedStateOf { original.progress > 0f || calendarPane.progress > 0f } }
+                Box(Modifier.fillMaxWidth().weight(1f).then(if (!two) Modifier else Modifier.trackBounds(gridAt).pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { if (drawer.isOpenOrOpening) drawer.close() },
+                        onDoubleTap = { p ->
+                            if (emptyAt(gridAt.value.topLeft + p) && stateRef.value.settings.gestureDoubleTapLock && LauncherGestureService.isEnabled) {
+                                hapticsRef.value.threshold()
+                                LauncherGestureService.lockScreen()
+                            }
+                        },
+                        onLongPress = { p ->
+                            val root = gridAt.value.topLeft + p
+                            if (emptyAt(root)) { hapticsRef.value.grab(); menu = MenuRequest.Home(Rect(root, Size(1f, 1f))) }
+                        },
+                    )
+                })) {
                     HorizontalPager(
                         state = pager,
-                        modifier = Modifier.fillMaxSize().glassSource(hazeState, HAZE_KEY_PAGE, 1f),
+                        // 卓上の形では隠れているので、透かす元にもしない
+                        modifier = Modifier.fillMaxSize().then(if (standing.value) Modifier else Modifier.glassSource(hazeState, HAZE_KEY_PAGE, 1f)),
                         key = { index -> layout.pages.getOrNull(index)?.id ?: (-1L - index) },
-                        userScrollEnabled = !drag.isActive || drag.pending,
+                        pageSize = if (two) androidx.compose.foundation.pager.PageSize.Fixed(paneDp) else androidx.compose.foundation.pager.PageSize.Fill,
+                        userScrollEnabled = (!drag.isActive || drag.pending) && !(two && sidesOpen),
                         // 隣のページを捨てない（戻るたびにウィジェットを作り直さない。Pixel と同じく全部のページを保つ）
                         beyondViewportPageCount = if (prepared) layout.pages.size else 0,
                     ) { index ->
@@ -1103,7 +1308,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = Dimens.screenHorizontal - Spacing.xs)
-                                .pointerInput(index, pageItems) {
+                                // 広い画面では、中の物だけが隣の面に押されて動き、ページの枠は元の所に残る。枠が指を受けると、その上に見えている
+                                // 別のページの物が押せなくなるので、何も無い所の操作はページ全体の外側で受ける
+                                .then(if (two) Modifier else Modifier.pointerInput(index, pageItems) {
                                     detectTapGestures(
                                         onDoubleTap = { p ->
                                             val root = geometry.workspace.topLeft + p
@@ -1125,7 +1332,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                             }
                                         },
                                     )
-                                },
+                                }),
                         ) {
                             HomeGrid(
                                 items = pageItems,
@@ -1134,7 +1341,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                 displaced = drag.displacedFor(index),
                                 modifier = Modifier.fillMaxSize(),
                                 // 隣のページは見えていないので、フィードを引き出しても動かさない
-                                move = { left, y -> if (index == pager.currentPage) moveHomeItem(geometry.workspace.left + left, geometry.workspace.top + y) },
+                                move = { left, y ->
+                                    if (two) moveHomeItem(geometry.base.left + left + (index - pager.currentPage - pager.currentPageOffsetFraction) * paneW * feedDirection, geometry.base.top + y)
+                                    else if (index == pager.currentPage) moveHomeItem(geometry.workspace.left + left, geometry.workspace.top + y)
+                                },
                                 meltedFrom = { item -> folderFx.meltOf(item.id)?.was?.takeIf { it.large } },
                                 keyOf = { item ->
                                     val key = stackEditKey
@@ -1191,11 +1401,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     }
                     // 格子の位置（ページ送りで動かない枠）
                     Spacer(
-                        Modifier
-                            .fillMaxSize()
+                        (if (two) Modifier.fillMaxHeight().width(paneDp) else Modifier.fillMaxSize())
                             .padding(horizontal = Dimens.screenHorizontal - Spacing.xs)
                             .onGloballyPositioned {
-                                geometry.workspace = it.boundsInRoot()
+                                geometry.base = it.boundsInRoot()
+                                if (!two || !geometry.focusOn(geometry.page)) geometry.workspace = geometry.base
                                 // ウィジェットの大きさを決める所はどこもこの格子を使う（C1）
                                 CellMetrics.update(geometry.cols, geometry.rows, geometry.cellSize.width, geometry.cellSize.height)
                             },
@@ -1203,7 +1413,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 }
                 // 点は壁紙の上に直接載るので、その高さの壁紙に合わせた色（マスター指摘 2026-12-19）
                 val dotsBand = jp.miyavi.android.kobitolauncher.core.designsystem.rememberGlassBand()
-                PageIndicator(
+                Column(dockPane) {
+                if (two) PaneIndicator(
+                    pager, sides = listOfNotNull(farPane, nearPane).map { it === calendarPane },
+                    first = { sideCount() - (near()?.progress ?: 0f) - (far()?.progress ?: 0f) },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).ridesOut(moveDock).padding(vertical = Spacing.s).glassBand(dotsBand),
+                    color = jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperInk(dotsBand),
+                ) else PageIndicator(
                     pager,
                     Modifier.align(Alignment.CenterHorizontally).ridesOut(moveHomeItem).padding(vertical = Spacing.s).glassBand(dotsBand),
                     color = jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperInk(dotsBand),
@@ -1212,7 +1428,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     calendarShown = calendarPane.ready,
                     calendarFirst = settings.calendarBeforeFeed,
                 )
-                Box(Modifier.fillMaxWidth().ridesOut(moveHomeItem)) { Dock(
+                Box(Modifier.fillMaxWidth().ridesOut(moveDock)) { Dock(
                     state = state,
                     layout = layout,
                     spec = iconSpec,
@@ -1233,9 +1449,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 ) }
                 if (settings.showSearchPill) {
                     Spacer(Modifier.height(Dimens.searchPillToDock))
-                    SearchPill(spec = settings.dockSurface.withCommon(settings.glassKind, settings.commonStrength).toSpec(), onClick = { drawer.open(focus = true) }, modifier = Modifier.ridesOut(moveHomeItem).padding(horizontal = Dimens.screenHorizontal))
+                    SearchPill(spec = settings.dockSurface.withCommon(settings.glassKind, settings.commonStrength).toSpec(), onClick = { drawerAtEnd = false; drawer.open(focus = true) }, modifier = Modifier.ridesOut(moveDock).padding(horizontal = Dimens.screenHorizontal))
                 }
                 Spacer(Modifier.height(Spacing.s))
+                }
             }
 
             // アプリ一覧の後ろのぼけ（開く割合に比例。別の動きを持たない）
@@ -1243,7 +1460,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
             val feedVisible by remember { derivedStateOf { feedRef.value.progress > 0f } }
             val calendarVisible by remember { derivedStateOf { calendarPane.progress > 0f } }
-            if ((drawerVisible || feedVisible || calendarVisible || slide.session != null) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
+            if (!two && (drawerVisible || feedVisible || calendarVisible || slide.session != null) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedDepth(), slide.depth) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
             // カードの面と、形で切り抜く面が映す壁紙（アプリ一覧の後ろと同じ、ぼけた絵）。絵はまだでも壁紙は描いている間は、ベタ塗りで待つ
@@ -1251,15 +1468,23 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 if (state.wallpaperDepth == null && (wallpaperImage != null || !windowBlur)) null
                 else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperDepth, dim) { wallpaperFraction(pager, settings.wallpaperScroll) }
             }
+            /** 隣の面を置く所。広い画面では始まりの側の半分で、アプリ一覧が重なる間は薄れる。 */
+            fun sidePane(modifier: Modifier): Modifier = if (!two) modifier else modifier.align(Alignment.TopStart).fillMaxHeight().width(paneDp).graphicsLayer {
+                if (reveal.value < 1f) { clip = true; alpha = (reveal.value * 2f).coerceIn(0f, 1f) }
+                if (!drawerAtEnd) alpha *= 1f - drawer.progress.value * (1f - openSides().minus(1).coerceIn(0, 1))
+                alpha *= (1f - LAUNCH_DEPTH_FADE * launchDepth.value) * (1f - stand.value.coerceIn(0f, 1f))
+                // 上に重なるシートの後ろへ、文字を透かさない
+                if (showPicker || appSettings != null) alpha *= 1f - windowDepth.value()
+            }
             val feedPane: @Composable () -> Unit = {
             // オリジナルのフィード。ホームが落ち着いたら左の外に先に組んでおく（引き出した瞬間から記事が見える。FR-012・050）
             if (original.enabled && (feedVisible || prepared)) Box(
-                (if (feedVisible) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }).yieldsTo(calendarPane.takeIf { !settings.calendarBeforeFeed }, feedSide),
+                sidePane(Modifier.zIndex(if (two && original.reading) 1f else 0f)).then(if (feedVisible && !standing.value) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }).yieldsTo(calendarPane.takeIf { !settings.calendarBeforeFeed }, feedSide, two),
             ) {
                 // 端末の「戻る」で閉じる（記事を開いていれば、先に記事が閉じる）
                 // 行き先は引いている間ずっと変わるので、開く・閉じるが替わったときだけ組み直す
                 val backCloses by remember { derivedStateOf { original.isOpenOrOpening } }
-                PredictiveBackHandler(enabled = backCloses) { events ->
+                PredictiveBackHandler(enabled = backCloses && !(two && nearPane === original)) { events ->
                     try {
                         events.collect { e -> original.peek(1f - e.progress * 0.15f) }
                         original.close(animate = !removed)
@@ -1277,6 +1502,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             if (snackbar.showSnackbar(text, if (undo != null) resources.getString(R.string.undo) else null, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo?.invoke()
                         }
                     },
+                    pane = if (two) paneW else null,
                     outer = { (secondSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.takeIf { it === calendarPane } },
                 )
                 }
@@ -1285,10 +1511,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // カレンダー。フィードと同じく、ホームが落ち着いたら先に組んでおく
             val calendarContent: @Composable () -> Unit = {
                 if (calendarPane.enabled && (calendarVisible || prepared)) Box(
-                    (if (calendarVisible) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }).yieldsTo(original.takeIf { settings.calendarBeforeFeed }, feedSide),
+                    sidePane(Modifier).then(if (calendarVisible && !standing.value) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }).yieldsTo(original.takeIf { settings.calendarBeforeFeed }, feedSide, two),
                 ) {
                     val backCloses by remember { derivedStateOf { calendarPane.isOpenOrOpening } }
-                    PredictiveBackHandler(enabled = backCloses) { events ->
+                    PredictiveBackHandler(enabled = backCloses && !(two && nearPane === calendarPane)) { events ->
                         try {
                             events.collect { e -> calendarPane.peek(1f - e.progress * 0.15f) }
                             calendarPane.close(animate = !removed)
@@ -1303,7 +1529,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 }
             }
             // 重なって入れ替わる間も、ベタ塗りの背景は途切れさせない（中身だけが横へ動く）
-            if (feedPlain && calendarVisible && feedVisible) {
+            if (!two && feedPlain && calendarVisible && feedVisible) {
                 val ground = jp.miyavi.android.kobitolauncher.feature.feed.feedGround()
                 Box(Modifier.fillMaxSize().drawBehind { if (leadSide().progress >= 1f) drawRect(ground) })
             }
@@ -1312,13 +1538,49 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 if (settings.calendarBeforeFeed) { calendarContent(); feedPane() } else { feedPane(); calendarContent() }
             }
 
+            // 卓上の形: 折り目の上は時計と今の予定、下はさわる物だけ
+            table?.let { t ->
+                Tabletop(
+                    t, layout, settings, calendar = calendarPane.enabled, shown = { stand.value.coerceIn(0f, 1f) * (1f - LAUNCH_DEPTH_FADE * launchDepth.value) },
+                    covered = { maxOf(windowDepth.value(), drawer.progress.value) },
+                    onSearch = { drawerAtEnd = false; drawer.open() },
+                    item = { item, w, h ->
+                        HomeItemView(
+                            item = item, state = state, appearance = settings.home.copy(showLabel = true), shadowLabel = true, spec = iconSpec, cellW = w, cellH = h,
+                            hidden = folder?.id == item.id || flight.itemId == item.id, mergeTarget = false,
+                            onTap = { b -> if (item is FolderItem) folder = OpenFolder(item.id, b, open = true) else launchLeaf(item, b) }, onLongPress = { _, _ -> },
+                        )
+                    },
+                    dock = {
+                        Dock(
+                            state = state, layout = layout, spec = iconSpec, drag = drag, flight = flight, onGeometry = {}, openFolderId = folder?.id,
+                            onTap = { item, b -> if (item is FolderItem) folder = OpenFolder(item.id, b, open = true) else launchLeaf(item, b) }, onLongPress = { _, _, _, _ -> },
+                        )
+                    },
+                )
+            }
+
+            // 広い画面で、面の中に出す物の置き場所。卓上の形では折り目の下
+            val tableTop = with(density) { table?.takeIf { standing.value }?.bottom?.toDp() }
+            fun paneAt(end: Boolean): Modifier = when {
+                !two -> Modifier.fillMaxSize()
+                tableTop != null -> Modifier.padding(top = tableTop).fillMaxSize()
+                else -> Modifier.align(if (end) Alignment.TopEnd else Alignment.TopStart).fillMaxHeight().width(paneDp)
+            }
+            fun paneOrigin(x: Float): Offset = when {
+                !two -> Offset.Zero
+                table != null && standing.value -> Offset(0f, -table!!.bottom)
+                x >= paneW -> Offset(-paneW, 0f)
+                else -> Offset.Zero
+            }
+
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
             // 開くたびに一から組み立てない。ホームが落ち着いたら画面の下に先に組んでおき、閉じている間は描かない（[prepared]）
             if (drawerVisible || drawerOpen || prepared) Box(
                 Modifier
                     // 閉じている間は読み上げ・キーの移動の対象にしない
                     .then(if (drawerVisible || drawerOpen) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false })
-                    .fillMaxSize()
+                    .then(paneAt(drawerAtEnd))
                     .offset { IntOffset(0, ((1f - drawer.progress.value) * drawer.heightPx).roundToInt()) }
                     .drawWithContent { if (drawer.progress.value > 0f) drawContent() },
             ) {
@@ -1326,6 +1588,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     state = state,
                     drawer = drawer,
                     active = drawerVisible || drawerOpen,
+                    // 折り目ではなく、外側の端でつかむ
+                    scrollerAtStart = two && !drawerAtEnd && tableTop == null,
+                    columns = if (tableTop != null) settings.columns * 2 else settings.columns,
                     iconSpec = drawerIconSpec,
                     flingPx = flingPx,
                     onLaunch = { entry, bounds -> launchEntry(entry, bounds, spec = drawerIconSpec) },
@@ -1366,9 +1631,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 if (f == null) {
                     LaunchedEffect(open.id) { folder = null; geometry.folder = null }
                 } else {
-                    FolderSheet(
+                    // 広い画面では、折り目をまたがず、フォルダのある面の中で開く
+                    val end = atEnd(open.origin.center.x)
+                    Box(paneAt(end)) { FolderSheet(
                         folder = f,
-                        origin = open.origin,
+                        origin = open.origin.translate(paneOrigin(open.origin.center.x)),
+                        low = tableTop != null,
                         open = open.open,
                         state = state,
                         spec = iconSpec,
@@ -1399,13 +1667,14 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             startItemDrag(leaf, entry, DragOrigin.Folder(f.id), bounds, pointer)
                         },
                         onGeometry = { geometry.folder = it },
-                    )
+                    ) }
                 }
             }
 
             // ウィジェットの大きさを変える枠
             resizing?.let { id ->
-                val page = layout.pages.getOrNull(pager.currentPage)
+                val index = if (two) layout.pages.indexOfFirst { p -> p.items.any { it.id == id } } else pager.currentPage
+                val page = layout.pages.getOrNull(index)?.takeIf { !two || geometry.focusOn(index) }
                 val item = page?.items?.firstOrNull { it.id == id } as? WidgetItem
                 if (item == null) {
                     LaunchedEffect(id) { resizing = null }
@@ -1431,21 +1700,23 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 if (stack == null) {
                     LaunchedEffect(ids) { stackEdit = null }
                 } else {
-                    StackEditor(
+                    val right = two && from.center.x >= paneW
+                    val shiftBy = if (right) Offset(-paneW, 0f) else Offset.Zero
+                    Box(if (two) Modifier.align(if (atEnd(from.center.x)) Alignment.TopEnd else Alignment.TopStart).fillMaxHeight().width(paneDp) else Modifier.fillMaxSize()) { StackEditor(
                         stack = stack,
-                        from = from,
+                        from = from.translate(shiftBy),
                         onReorder = { viewModel.reorderStack(it) },
                         onDelete = { viewModel.deleteStackMember(it) },
                         onUnstack = { m ->
                             val page = unstackTarget(m.id, from)?.first
                             viewModel.unstackWidget(m.id)
-                            if (page != null && page != pager.currentPage) {
+                            if (page != null && !sees(page)) {
                                 scope.launch { snackbar.showSnackbar(resources.getString(R.string.widget_unstack_other_page, page + 1)) }
                             }
                         },
                         onDismiss = { stackEdit = null },
-                        landing = { m -> unstackTarget(m.id, from)?.takeIf { it.first == pager.currentPage }?.second },
-                    )
+                        landing = { m -> unstackTarget(m.id, from)?.takeIf { sees(it.first) }?.second?.translate(shiftBy) },
+                    ) }
                 }
             }
 
@@ -1470,7 +1741,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         stackEdit = item.members.map { it.id }.toSet() to (WidgetStacks.area(item.id) ?: anchor)
                     },
                     onResize = { item -> dismissMenu(); resizing = item.id },
-                    onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pager.currentPage) },
+                    onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pageHere()) },
                     onFolderRename = { id, name -> viewModel.renameFolder(id, name) },
                     onAppSettings = { appSettings = it },
                     onRemove = { item, origin -> removeFromHome(item, origin) },
@@ -1486,13 +1757,16 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onShortcutDrag = { info, bounds, pointer ->
                         val item = ShortcutItem(layoutRef.value.nextId, info.`package`, info.id, 0L)
                         haptics.grab()
-                        drag.start(item, DragOrigin.Menu, bounds, pointer) { dismissMenu(); drawer.close() }
+                        drag.start(item, DragOrigin.Menu, bounds, pointer) { dismissMenu(); if (!two) drawer.close() }
                     },
                 )
             }
 
             // ウィジェットを選ぶシート（ガラスの環境の中に置く）
-            if (showPicker) {
+            // 広い画面では、今いるページの隣の面に出す（置く先が見えたまま選べる）
+            // 出している間だけ決める（面の位置を読むので、いつも読むと、払うたびに画面全体を組み直す）
+            fun sheetPane(): Modifier = if (!two) Modifier.fillMaxSize() else if (tableTop != null) paneAt(false) else Modifier.align(if (geometry.slots?.invoke().orEmpty().firstOrNull { it.page == geometry.page }?.let { atEnd(it.grid.center.x) } != false) Alignment.TopStart else Alignment.TopEnd).fillMaxHeight().width(paneDp)
+            if (showPicker) Box(sheetPane()) {
                 WidgetPickerSheet(
                     cellWidthPx = geometry.cellSize.width,
                     cellHeightPx = geometry.cellSize.height,
@@ -1501,7 +1775,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     iconSpec = iconSpec,
                     onPick = { info ->
                         showPicker = false
-                        actions.addWidget(info, geometry.cellSize.width, geometry.cellSize.height, pager.currentPage)
+                        actions.addWidget(info, geometry.cellSize.width, geometry.cellSize.height, pageHere())
                     },
                     onDismiss = { showPicker = false },
                 )
@@ -1510,7 +1784,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // アプリ設定のシート（マスター選択 2026-12-20、案 A）。名前を変えても隠しても同じアプリを指し続けるよう、毎回今の索引から引く
             appSettings?.let { opened ->
                 val live = state.appsByComponent[opened.componentKey()] ?: opened
-                key(opened.componentKey()) {
+                key(opened.componentKey()) { Box(sheetPane()) {
                     AppSettingsSheet(
                         entry = live,
                         shown = live.componentKey() !in state.hidden,
@@ -1527,7 +1801,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                         onAppInfo = { bounds -> actions.openAppInfo(live, bounds) },
                         onDismiss = { appSettings = null },
                     )
-                }
+                } }
             }
 
             // 持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）。アプリ一覧からは隠す・アプリ設定・アンインストール、
@@ -1538,7 +1812,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 removable = LayoutLock.allows(settings.layoutLocked, LayoutLock.Action.Remove),
                 pinned = (drag.item as? AppItem)?.let { state.app(it.app) }?.let { state.isPinned(it) } == true,
                 hidden = (drag.item as? AppItem)?.let { state.app(it.app) }?.let { it.componentKey() in state.hidden } == true,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = if (two) Modifier.align(if (actionsAtEnd) Alignment.TopEnd else Alignment.TopStart).width(paneDp) else Modifier.align(Alignment.TopCenter),
             )
 
             // お知らせ（ドックの上に出す）
@@ -1547,8 +1821,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             val notice = @Composable {
                 LauncherSnackbarHost(
                     snackbar,
-                    Modifier
-                        .align(Alignment.BottomCenter)
+                    (if (two) Modifier.align(Alignment.BottomEnd).width(paneDp) else Modifier.align(Alignment.BottomCenter))
                         .padding(bottom = with(LocalDensity.current) {
                             (windowHeight - geometry.dock.top).coerceAtLeast(0f).takeIf { geometry.dock != Rect.Zero }?.toDp() ?: 0.dp
                         }),
