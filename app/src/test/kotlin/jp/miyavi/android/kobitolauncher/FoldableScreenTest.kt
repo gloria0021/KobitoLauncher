@@ -15,6 +15,7 @@ import jp.miyavi.android.kobitolauncher.core.model.AppKey
 import jp.miyavi.android.kobitolauncher.core.model.CalendarPick
 import jp.miyavi.android.kobitolauncher.core.model.CalendarView
 import jp.miyavi.android.kobitolauncher.core.model.Cell
+import jp.miyavi.android.kobitolauncher.core.model.FeedEntrance
 import jp.miyavi.android.kobitolauncher.core.model.FeedLayout
 import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 import jp.miyavi.android.kobitolauncher.core.model.FolderItem
@@ -46,7 +47,7 @@ class FoldableScreenTest {
     private val names = listOf("カメラ", "地図", "天気", "音楽", "メモ", "時計", "写真", "読書", "電話", "動画")
     private fun key(i: Int) = AppKey(FakeApps.packageOf(names[i]), FakeApps.CLASS)
 
-    private fun home(feed: Boolean = true, calendar: Boolean = true, pages: Int = 2, glass: Boolean = true, then: (ScreenDriver, LauncherActivity) -> Unit) {
+    private fun home(feed: Boolean = true, calendar: Boolean = true, pages: Int = 2, glass: Boolean = true, entrance: FeedEntrance = FeedEntrance.Rows, then: (ScreenDriver, LauncherActivity) -> Unit) {
         TimeZone.setDefault(TimeZone.getTimeZone(FakeCalendars.ZONE))
         ScreenDriver.paced()
         FakeApps.install(app, names)
@@ -58,7 +59,7 @@ class FoldableScreenTest {
         runBlocking {
             app.store.replaceAll(HomeLayout(pages = listOf(first, second).take(pages), dock = listOf(AppItem(6, key(8), Cell(0, 0)), AppItem(7, key(9), Cell(0, 0))), nextId = 40), emptySet(), LauncherSettings.FRESH_INSTALL.copy(
                 calendarEnabled = calendar, calendarViews = listOf(CalendarView("own", pick = CalendarPick.Primary, startHour = 7, endHour = 22)),
-                feedEnabled = feed, feedSites = listOf(site), feedLayout = FeedLayout.List, translucency = glass,
+                feedEnabled = feed, feedSites = listOf(site), feedLayout = FeedLayout.List, translucency = glass, feedEntrance = entrance,
             ))
             app.store.setFeedConsent(true)
         }
@@ -89,13 +90,19 @@ class FoldableScreenTest {
     private fun LauncherActivity.sides() = (calendarPane.progress > 0.99f) to (originalFeed.progress > 0.99f)
     private fun layout() = runBlocking { app.store.layout.first() }
 
+    /** ホームで右へ引いて、手前の面を並べる。 */
+    private fun ScreenDriver.pullSide() { swipe(on(0, 0.3f, 0.2f), on(1, 0.2f, 0.2f)); pass(900) }
+
     private companion object {
         const val INNER = "ja-w852dp-h883dp-160dpi"
         const val WIDE = "ja-w932dp-h704dp-land-160dpi"
     }
 
-    /** 起動するとカレンダー＋ホーム 1。右へフィード、左へホーム 2 が、1 面ずつ出る。 */
+    /** 起動するとホーム 1・2。右へ引くとカレンダー、フィードが、1 面ずつ出る。「戻る」は 1 面ずつ、ホームボタンはまとめて閉じる。 */
     @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.walk"]) fun walksOneFaceAtATime() = home { s, a ->
+        assertEquals("ふだんはホームが 2 つ", false to false, a.sides())
+        assertTrue("ホーム 1 は左", s.xOf("カメラ") < s.half()); assertTrue("ホーム 2 は右", s.xOf("天気") > s.half())
+        s.pullSide()
         assertEquals("カレンダーが並ぶ", true to false, a.sides())
         s.shot("p1_calendar_home")
         assertTrue("予定は左", s.xOf("友人とランチ") < s.half())
@@ -114,11 +121,26 @@ class FoldableScreenTest {
         s.swipe(s.on(1, 0.8f, 0.5f), s.on(1, 0.1f, 0.5f)); s.pass(900)
         assertEquals(true to false, a.sides())
         c.newIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)); s.pass(600)
-        assertEquals("ホームボタンでも、カレンダーは並んだまま", true to false, a.sides())
+        assertEquals("ホームボタンでホーム 1・2", false to false, a.sides())
+        s.pullSide(); s.pullSide()
+        assertEquals(true to true, a.sides())
+        c.newIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)); s.pass(900)
+        assertEquals("2 つともまとめて閉じる", false to false, a.sides())
+        s.pullSide(); s.pullSide()
+        a.onBackPressedDispatcher.onBackPressed(); s.pass(900)
+        assertEquals("「戻る」は奥のフィードから", true to false, a.sides())
+        // 並んだホームの側でアプリ一覧を開いていれば、「戻る」はそちらが先
+        s.swipe(s.on(1, 0.5f, 0.7f), s.on(1, 0.5f, 0.2f)); s.pass(900)
+        a.onBackPressedDispatcher.onBackPressed(); s.pass(900)
+        assertEquals("カレンダーは残る", true to false, a.sides())
+        a.onBackPressedDispatcher.onBackPressed(); s.pass(900)
+        assertEquals(false to false, a.sides())
+        assertTrue(s.xOf("カメラ") < s.half())
     }
 
     /** 記事は隣の面で開き、一覧は残る。別の記事を押すと入れ替わる。 */
     @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.read"]) fun readsBesideTheList() = home(calendar = false) { s, a ->
+        s.pullSide()
         assertEquals(false to true, a.sides())
         s.shot("p4_feed_home")
         val card = Offset(s.half() / 2, s.decor.height * 0.3f)
@@ -136,7 +158,8 @@ class FoldableScreenTest {
     }
 
     /** アプリ一覧はドックの無い側に出て、折り目を越えてホームへ置ける。 */
-    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.drawer"]) fun carriesAcrossTheCrease() = home { s, a ->
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.drawer"]) fun carriesAcrossTheCrease() = home { s, _ ->
+        s.pullSide()
         s.swipe(s.on(1, 0.5f, 0.7f), s.on(1, 0.5f, 0.2f)); s.pass(900)
         s.shot("p7_drawer")
         val from = s.all("音楽").first { it.boundsInRoot.width > 1f && it.boundsInRoot.center.x < s.half() }.boundsInRoot.center
@@ -167,12 +190,12 @@ class FoldableScreenTest {
         s.shot("q3_second")
     }
 
-    /** 開くと見ていた面が右に残り、そのまま閉じると元の面へ戻る。 */
+    /** 開くとホーム 1・2 が並び、そのまま閉じると元の面へ戻る。 */
     @Test @Config(qualifiers = "ja-w411dp-h914dp-160dpi", instrumentedPackages = ["kobito.fold.unfold"]) fun unfoldsAndFoldsBack() = home { s, a ->
         assertEquals(false to false, a.sides())
         s.shot("r1_cover")
         resize(s, INNER); s.shot("r2_opening"); s.pass(1500)
-        assertEquals(true to false, a.sides()); assertTrue(s.xOf("カメラ") > s.half())
+        assertEquals(false to false, a.sides()); assertTrue(s.xOf("カメラ") < s.half()); assertTrue(s.xOf("天気") > s.half())
         s.shot("r3_open")
         resize(s, "ja-w411dp-h914dp-160dpi"); s.pass(1200)
         assertEquals("閉じるとホーム 1", false to false, a.sides())
@@ -205,6 +228,7 @@ class FoldableScreenTest {
 
     /** カレンダーが並んでいても、右に見えているホーム 1 の物を押せる（見えていない 2 ページ目の枠が指を取っていた。エミュレーターで発見 2026-12-25）。 */
     @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.touch"]) fun touchesTheHomeBesideTheCalendar() = home { s, a ->
+        s.pullSide()
         assertEquals(true to false, a.sides())
         fun icon(name: String) = Offset(s.xOf(name), requireNotNull(s.find(name)).boundsInRoot.center.y - 37f)
         s.touch(icon("地図"), 900); s.pass(600)
@@ -220,6 +244,7 @@ class FoldableScreenTest {
         val fold = kotlinx.coroutines.flow.MutableStateFlow<androidx.compose.ui.geometry.Rect?>(null)
         app.tabletopFold = { fold }
         home { s, a ->
+            s.pullSide()
             assertEquals(true to false, a.sides())
             fold.value = androidx.compose.ui.geometry.Rect(0f, 426f, 883f, 426f); s.pass(1800)
             s.shot("t1_table")
@@ -238,8 +263,50 @@ class FoldableScreenTest {
         }
     }
 
+    /** 「フィード/カレンダーのアニメーション」は 2 面でも効く。指を止めた途中の絵を撮り、開ききる・戻るまで確かめる（マスター指摘 2026-12-25）。 */
+    private fun entrance(which: FeedEntrance, glass: Boolean) = home(glass = glass, entrance = which) { s, a ->
+        val tag = "u_${which.name}_${if (glass) "glass" else "plain"}"
+        assertEquals(which, a.calendarPane.stage.entrance)
+        fun pull(name: String, held: () -> Unit) {
+            val down = android.os.SystemClock.uptimeMillis()
+            s.press(down, s.on(0, 0.1f, 0.4f))
+            var x = 0.1f
+            for (stop in listOf(0.45f, 0.75f, 1.0f)) {
+                while (x < stop) { x += 0.05f; s.moveTo(down, s.on(0, x, 0.4f)); s.pass(16) }
+                s.pass(120); s.shot("${tag}_${name}_${(stop * 100).toInt()}")
+                if (stop == 0.45f) held()
+            }
+            s.lift(down, s.on(0, x, 0.4f)); s.pass(1000)
+        }
+        val stage = a.calendarPane.stage
+        pull("near") {
+            assertTrue("途中", a.calendarPane.progress in 0.1f..0.9f)
+            assertTrue("指の高さのホームの物が押される", stage.push(s.decor.height * 0.4f) > s.half() * 0.2f)
+        }
+        assertEquals(true to false, a.sides())
+        assertEquals("面の幅で止まる", s.half(), stage.push(s.decor.height * 0.9f), 1f)
+        // 2 つ目の面は最初の面の続きなので、演出をかけず、どの高さも同じだけ動く（マスター指定 2026-12-25）
+        pull("far") {
+            val feed = a.originalFeed
+            assertTrue("途中", feed.progress in 0.1f..0.9f)
+            assertTrue("形で切り抜かない", !feed.stage.masked)
+            for (y in listOf(0f, 0.4f, 0.95f)) assertEquals((feed.progress - 1f) * s.half(), feed.stage.feedShift(s.decor.height * y), 1f)
+        }
+        assertEquals(true to true, a.sides())
+        s.shot("${tag}_open")
+        c.newIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)); s.pass(1000)
+        assertEquals(false to false, a.sides())
+        assertEquals("元の場所へ戻る", 0f, stage.push(s.decor.height * 0.9f), 1f)
+    }
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.rows"]) fun rowsPushPlain() = entrance(FeedEntrance.Rows, glass = false)
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.bloom"]) fun bloomsPlain() = entrance(FeedEntrance.Bloom, glass = false)
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.bloomglass"]) fun bloomsOnGlass() = entrance(FeedEntrance.Bloom, glass = true)
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.edge"]) fun flowsPlain() = entrance(FeedEntrance.Edge, glass = false)
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.edgeglass"]) fun flowsOnGlass() = entrance(FeedEntrance.Edge, glass = true)
+
     /** 透過効果を切っていても、隣の面だけが塗られる。 */
     @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.plain"]) fun plainFaces() = home(glass = false) { s, a ->
+        s.pullSide()
         assertEquals(true to false, a.sides())
         s.shot("s1_plain")
         s.swipe(s.on(1, 0.5f, 0.7f), s.on(1, 0.5f, 0.2f)); s.pass(900)

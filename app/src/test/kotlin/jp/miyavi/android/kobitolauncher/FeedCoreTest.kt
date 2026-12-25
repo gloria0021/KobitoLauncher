@@ -162,7 +162,7 @@ class FeedCoreTest {
 
     /** はじめの 3 つは、おすすめの中にあるサイトで、言葉ごとに違う。 */
     @Test fun startersComeFromTheCatalog() {
-        assertEquals(listOf("NHK ニュース", "ITmedia AI＋", "すまほん!!"), jp.miyavi.android.kobitolauncher.core.feed.FeedCatalog.starters("ja").map { it.name })
+        assertEquals(listOf("NHK ニュース", "すまほん!!"), jp.miyavi.android.kobitolauncher.core.feed.FeedCatalog.starters("ja").map { it.name })
         assertEquals(listOf("BBC News", "TechCrunch AI", "9to5Google"), jp.miyavi.android.kobitolauncher.core.feed.FeedCatalog.starters("en").map { it.name })
     }
 

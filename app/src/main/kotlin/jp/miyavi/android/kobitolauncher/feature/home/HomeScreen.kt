@@ -322,8 +322,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val feedRef = rememberUpdatedState(feed)
     val feedDirection = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
     // オリジナルのフィードを引き出す間、ホームの物が 1 つずつ場所を譲る（「フィード/カレンダーのアニメーション」。マスター選択 2026-12-24）
-    // 広い画面では、面がホームの隣に並んだまま動くので、段ごとの入れ替わりだけを使う
-    val entrance = if (two) jp.miyavi.android.kobitolauncher.core.model.FeedEntrance.Rows else settings.feedEntrance
+    val entrance = settings.feedEntrance
     original.stage.entrance = entrance
     original.stage.dp = androidx.compose.ui.platform.LocalDensity.current.density
     // カレンダーも同じ土台・同じアニメーションで引き出す
@@ -354,16 +353,19 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val crease = remember { CreaseWave() }
     /** 始まりの側から数えた横の位置（右から左へ書く言語では裏返す）。 */
     fun fromStart(x: Float): Float = if (feedDirection > 0f) x else paneRef.value * 2f - x
+    /** 奥の面がホームを押す量。奥の面・手前の面・ホームは、つながった 1 枚として動く。 */
+    fun farPush(): Float = (far()?.progress ?: 0f) * paneRef.value
     val moveHomeItem: androidx.compose.ui.graphics.GraphicsLayerScope.(Float, Float) -> Unit = remember(original, calendarPane, feedDirection) {
         { left, y ->
             if (!twoRef.value) (leadSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.stage?.moveHomeItem(this, left, y, feedDirection)
             else {
-                val push = (near()?.stage?.push(y) ?: 0f) + (far()?.stage?.push(y) ?: 0f)
+                val push = (near()?.stage?.push(y) ?: 0f) + farPush()
                 val middle = fromStart(left + size.width / 2f) + push
                 translationX = (push + crease.shift(middle - paneRef.value, y / screen.height.coerceAtLeast(1)) * density.density) * feedDirection
                 // アプリ一覧の後ろになる面だけ、薄れて消える
                 val p = drawer.progress.value
                 if (p > 0f && (middle >= paneRef.value) == drawerAtEnd) alpha = 1f - p
+                near()?.stage?.lean(this, middle - size.width / 2f, y, feedDirection)
             }
         }
     }
@@ -372,7 +374,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         { left, y ->
             if (!twoRef.value) moveHomeItem(left, y)
             else {
-                translationX = (far()?.stage?.push(y) ?: 0f) * feedDirection
+                translationX = farPush() * feedDirection
                 if (drawerAtEnd) alpha = 1f - drawer.progress.value
             }
         }
@@ -618,8 +620,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     calendarPane.stage.reveal = { reveal.value }
     val nearPane = near()
     val farPane = far()
-    original.resting = if (two && nearPane === original) 1f else 0f
-    calendarPane.resting = if (two && nearPane === calendarPane) 1f else 0f
+    for (pane in listOf(original, calendarPane)) { pane.stage.beside = two; pane.stage.meetsHome = pane === nearPane }
     /** 1 面で見ていた面・2 面で左にある面（[Faces] の番号）と、開いたときの両方。 */
     val seen = remember { arrayOfNulls<Int>(1) }
     val unfolded = remember { arrayOfNulls<Pair<Int, Int>>(1) }
@@ -664,7 +665,6 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             when {
                 // 重なって開いていれば、両方いっぺんに閉じる
                 !twoRef.value && listOf(feedRef.value, calendarPane).count { it.close(animate = !removed) } > 0 -> Unit
-                twoRef.value && far()?.close(animate = !removed) == true -> near()?.rest(animate = !removed)
                 slide.held || slide.staying -> slide.fold()
                 menu != null -> dismissMenu()
                 folder != null -> folder = folder?.copy(open = false)
@@ -673,7 +673,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 // 別に動かす。ページ送りの途中だと、指の動きが優先されてこの動きは取り消される。同じ所で待っていると、その取り消しで
                 // ホームを受ける処理ごと終わり、以後ホームでアプリ一覧が閉じなくなった（マスター指摘 2026-12-23。HomePressTest）
                 else -> {
-                    if (twoRef.value) near()?.rest(animate = !removed)
+                    // 広い画面では、隣に並んだホームの物（一覧・メニューなど）を先に閉じてから、面を閉じる
+                    if (twoRef.value) listOfNotNull(near(), far()).forEach { it.close(animate = !removed) }
                     scope.launch { if (removed) pager.scrollToPage(0) else pager.animateScrollToPage(0) }
                 }
             }
@@ -711,6 +712,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     }
     // アプリ一覧は予測型「戻る」に合わせて少し下がり、離すと閉じる
     val drawerOpen by remember { derivedStateOf { drawer.progress.targetValue > 0f } }
+    // 広い画面で、並んだホームの側に開いている物があれば、「戻る」は面より先にそちらを閉じる
+    val besideOpen = two && (drawerOpen || menu != null || folder != null || resizing != null || slide.staying || standing.value)
     PredictiveBackHandler(enabled = drawerOpen && menu == null && folder == null) { events ->
         try {
             events.collect { e -> drawer.snapTo(1f - e.progress * 0.15f) }
@@ -1227,8 +1230,11 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     fun zone(from: Float, to: Float, alpha: Float, soft: Int) = if (feedDirection > 0f) DepthZone(from, to, alpha, soft) else DepthZone(w * 2 - to, w * 2 - from, alpha, -soft)
                     buildList {
                         // 透過効果を切っていれば、隣の面は自分でベタ塗りする
-                        val edge = if (settings.translucency) ((near()?.progress ?: 0f) + (far()?.progress ?: 0f)) * w else 0f
-                        if (edge > 0f) add(zone(0f, edge.coerceAtMost(w * 2), reveal.value.coerceIn(0f, 1f) * flat, if (edge < w * 2 - 1f) 1 else 0))
+                        val nearOpen = near()?.progress ?: 0f
+                        // クッキー・流体では、形の後ろの壁紙がその場で深くなり、開ききったときに形から引き継ぐ
+                        val masked = near()?.stage?.masked == true
+                        val edge = if (settings.translucency && nearOpen > 0f) ((if (masked) 1f else nearOpen) + (far()?.progress ?: 0f)) * w else 0f
+                        if (edge > 0f) add(zone(0f, edge.coerceAtMost(w * 2), (if (masked) nearOpen.coerceIn(0f, 1f) else 1f) * reveal.value.coerceIn(0f, 1f) * flat, if (edge < w * 2 - 1f) 1 else 0))
                         drawer.progress.value.let { p -> if (p > 0f) add(if (standing.value) zone(0f, w * 2, p, 0) else if (drawerAtEnd) zone(w, w * 2, p, -1) else zone(0f, w, p, 1)) }
                         slide.session?.let { s -> add(if (atEnd(s.face.center.x)) zone(w, w * 2, slide.depth, -1) else zone(0f, w, slide.depth, 1)) }
                     }
@@ -1484,7 +1490,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 // 端末の「戻る」で閉じる（記事を開いていれば、先に記事が閉じる）
                 // 行き先は引いている間ずっと変わるので、開く・閉じるが替わったときだけ組み直す
                 val backCloses by remember { derivedStateOf { original.isOpenOrOpening } }
-                PredictiveBackHandler(enabled = backCloses && !(two && nearPane === original)) { events ->
+                PredictiveBackHandler(enabled = backCloses && !besideOpen) { events ->
                     try {
                         events.collect { e -> original.peek(1f - e.progress * 0.15f) }
                         original.close(animate = !removed)
@@ -1514,7 +1520,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     sidePane(Modifier).then(if (calendarVisible && !standing.value) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }).yieldsTo(original.takeIf { settings.calendarBeforeFeed }, feedSide, two),
                 ) {
                     val backCloses by remember { derivedStateOf { calendarPane.isOpenOrOpening } }
-                    PredictiveBackHandler(enabled = backCloses && !(two && nearPane === calendarPane)) { events ->
+                    PredictiveBackHandler(enabled = backCloses && !besideOpen) { events ->
                         try {
                             events.collect { e -> calendarPane.peek(1f - e.progress * 0.15f) }
                             calendarPane.close(animate = !removed)

@@ -48,6 +48,7 @@ class FeedSettingsScreenTest {
             assertFalse("許可しただけではオンにしない", settings().feedEnabled)
             flip("フィードを表示"); pass(300)
             assertTrue(settings().feedEnabled)
+            assertEquals("自分のサイトがあれば足さない", sites, settings().feedSites)
             tap("リスト"); pass(300)
             assertEquals(jp.miyavi.android.kobitolauncher.core.model.FeedLayout.List, settings().feedLayout)
             assertEquals("アニメーションは「ホーム」へ移した", null, find("クッキー"))
@@ -80,6 +81,21 @@ class FeedSettingsScreenTest {
             tap("許可を取り消す"); pass(700)
             assertFalse(runBlocking { app.store.feedConsent.first() })
             assertEquals("ソースは選ばせない", null, find("ソース")); assertEquals(null, find("Neo Feed"))
+        }
+    }
+
+    /** オンにした時点で、はじめのサイトが登録される。自分で選んだサイトがあれば足さない（lockedUntilAllowed）。 */
+    @Test @Config(qualifiers = "ja-w411dp-h1500dp-420dpi", instrumentedPackages = ["kobito.feed.starters"]) fun registersStartersWhenTurnedOn() {
+        runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings.FRESH_INSTALL); app.store.setFeedConsent(true) }
+        val c = Robolectric.buildActivity(SettingsActivity::class.java, Intent().putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_FEED)).setup().get()
+        ScreenDriver(c).run {
+            pass(900)
+            assertEquals(emptyList<FeedSite>(), settings().feedSites)
+            flip("フィードを表示"); pass(300)
+            assertEquals(listOf("NHK ニュース", "すまほん!!"), settings().feedSites.map { it.name })
+            flip("フィードを表示"); pass(300)
+            assertFalse(settings().feedEnabled)
+            assertEquals("オフにしても残る", 2, settings().feedSites.size)
         }
     }
 

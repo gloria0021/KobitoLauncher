@@ -508,7 +508,7 @@ fun FeedPanel(
             // 形が開く・弾む縁では、面をその形に切り抜く（FeedStage.kt）
             .then(feed.stage.mask(LocalCardBackdrop.current, plain, colors.surfaceContainer, colors.scrim, colors.primary, side))
             // 段ごとの入れ替わりでは、面が動かないので引き出した割合で濃くする
-            .then(if (plain) Modifier.drawBehind { drawRect(ground, alpha = if (feed.stage.masked) 1f else feed.progress.coerceIn(0f, 1f)) } else Modifier)
+            .then(if (plain) Modifier.drawBehind { feed.stage.sheet(this, ground, side, under = (outer()?.progress ?: 0f) > 0f) } else Modifier)
             .semantics {
                 this.paneTitle = paneTitle
                 customActions = listOf(CustomAccessibilityAction(closeLabel) { feed.close(!removed) }, CustomAccessibilityAction(refreshLabel) { scope.launch { updateNow.value() }; true })
@@ -1032,7 +1032,7 @@ private class FeedScroll(
 /** サイトがまだ無い: その場でおすすめから選んで始める（FR-041）。 */
 @Composable
 private fun FeedPicker(bar: androidx.compose.ui.unit.Dp, modifier: Modifier, onStart: (List<FeedSite>) -> Unit) {
-    // 3 つ選んだ状態から始める（押せばすぐ読める。要らなければ外せる）
+    // サイトを全部外した後に出る。はじめのサイトを選んだ状態から始める（オンにしたときは、設定が自動で登録する）
     val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
     var picked by remember(language) { mutableStateOf(jp.miyavi.android.kobitolauncher.core.feed.FeedCatalog.starters(language)) }
     val colors = MaterialTheme.colorScheme

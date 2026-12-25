@@ -219,7 +219,7 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             // 検索欄に入力中（キーボードが出ている）だとフォーカスも外れていて、アプリ一覧が閉じなかった（マスター指摘 2026-12-20）。
             // 別のアプリから戻ってきたときは、ランチャーは止まっている（onStop の後）ので、ここには入らない
             // フィードから開いた記事を見ているときのホームは、フィードではなくホームへ戻る（「戻る」ならフィードのまま）
-            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit) else { feed.close(animate = false); originalFeed.rest(animate = false); calendarPane.rest(animate = false) }
+            if (started || resumed || hasWindowFocus()) homePressed.tryEmit(Unit) else { feed.close(animate = false); originalFeed.close(animate = false); calendarPane.close(animate = false) }
         }
     }
 

@@ -320,7 +320,7 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
             .drawWithContent { if (pane.progress > 0f) drawContent() }
             // クッキー・流体では、面をその形に切り抜く（FeedPanel と同じ）
             .then(pane.stage.mask(LocalCardBackdrop.current, plain, colors.surfaceContainer, colors.scrim, colors.primary, side))
-            .then(if (plain) Modifier.drawBehind { drawRect(ground, alpha = if (pane.stage.masked) 1f else pane.progress.coerceIn(0f, 1f)) } else Modifier)
+            .then(if (plain) Modifier.drawBehind { pane.stage.sheet(this, ground, side, under = (outerNow()?.progress ?: 0f) > 0f) } else Modifier)
             .semantics { paneTitle = title; customActions = buildList {
                     if (n > 1) { add(CustomAccessibilityAction(nextView) { goTo(pos.value.roundToInt() + 1f); true }); add(CustomAccessibilityAction(previousView) { goTo(pos.value.roundToInt() - 1f); true }) }
                     add(CustomAccessibilityAction(close) { pane.close(!removed); true })

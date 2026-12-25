@@ -98,17 +98,6 @@ open class SidePanel : FeedSurface {
         return true
     }
 
-    /** ホームにいるときの開き具合。広い画面では、手前の面がホームの隣にいつも並ぶ（1）。 */
-    var resting = 0f
-
-    /** ホームにいるときの様子へ戻す。もう戻っていれば false。 */
-    fun rest(animate: Boolean): Boolean {
-        if (resting <= 0f) return close(animate)
-        if (open.value >= 1f && open.targetValue >= 1f) return false
-        if (animate) openFully() else put(1f)
-        return true
-    }
-
     /** 動きを付けずに、[value] の開き具合にする。 */
     fun put(value: Float) {
         dragging = false

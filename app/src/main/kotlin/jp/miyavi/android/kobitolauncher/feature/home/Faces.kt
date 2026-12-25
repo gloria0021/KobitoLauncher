@@ -43,14 +43,14 @@ internal object Faces {
     /** 2 面のときの、始まりの側（左）に来られる最後の番号。ページが 1 つでも、隣に空きのページを並べる。 */
     fun last(sides: Int, pages: Int): Int = sides + maxOf(pages, 2) - 2
 
-    /** [face] を見ていて開いたとき、左に来る番号。見ていた面は右に残る。先頭の面だけは左へ寄る。 */
-    fun opened(face: Int, sides: Int, pages: Int): Int = (face - 1).coerceIn(0, last(sides, pages))
+    /** [face] を見ていて開いたとき、左に来る番号。ホーム 1 ならホーム 1・2。ほかは見ていた面が右に残る（先頭の面だけは左へ寄る）。 */
+    fun opened(face: Int, sides: Int, pages: Int): Int = if (face == sides) home(sides) else (face - 1).coerceIn(0, last(sides, pages))
 
-    /** [left] が左にある 2 面から閉じたとき、残る番号。右の面が残る（空きのページなら、その手前）。 */
-    fun closed(left: Int, sides: Int, pages: Int): Int = (left + 1).coerceIn(0, sides + pages.coerceAtLeast(1) - 1)
+    /** [left] が左にある 2 面から閉じたとき、残る番号。ホーム 1・2 ならホーム 1、ほかは右の面が残る。 */
+    fun closed(left: Int, sides: Int, pages: Int): Int = if (left == home(sides)) sides else (left + 1).coerceIn(0, sides + pages.coerceAtLeast(1) - 1)
 
-    /** ホームボタンで戻る所。隣の面があれば、それと 1 ページ目。 */
-    fun home(sides: Int): Int = (sides - 1).coerceAtLeast(0)
+    /** ふだんの並び・ホームボタンで戻る所。ホームの 1・2 ページ目（隣の面は、右へ引いて出す。マスター指定 2026-12-25）。 */
+    fun home(sides: Int): Int = sides
 
     /** [first] が一番左に見えているとき、開いている隣の面の数と、ホームの最初のページ。 */
     fun openSides(first: Int, sides: Int): Int = (sides - first).coerceIn(0, sides)

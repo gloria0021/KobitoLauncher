@@ -5,7 +5,7 @@ import jp.miyavi.android.kobitolauncher.core.model.FeedSite
 
 /**
  * 始めるときのおすすめ（FR-041）。どれも公式に配っているフィードで、2026-12-23 に全部が読めることを確かめた。
- * 黙って足しておくことはしない。はじめに選ぶ画面で、言葉ごとの 3 つ（[starters]）を選んだ状態で出す（マスター指定 2026-12-24）。
+ * 「フィードを表示」をオンにしたとき、サイトが 1 つも無ければ、言葉ごとのはじめのサイト（[starters]）を自動で登録する（マスター指定 2026-12-25）。
  */
 object FeedCatalog {
     class Group(val title: Int, val sites: List<FeedSite>)
@@ -72,12 +72,12 @@ object FeedCatalog {
         ),
     )
 
-    /** はじめに選んでおく 3 つ。ニュース・AI・スマホを 1 つずつ（日本語の 3 つはマスター指定 2026-12-24）。 */
+    /** オンにしたときに登録するサイト。日本語はニュースとスマホ（マスター指定 2026-12-25）、英語はニュース・AI・スマホを 1 つずつ。 */
     fun starters(language: String): List<FeedSite> {
         val urls = if (language == "ja") STARTERS_JA else STARTERS_EN
         return groups.flatMap { it.sites }.filter { it.url in urls }.sortedBy { urls.indexOf(it.url) }
     }
 
-    private val STARTERS_JA = listOf("https://news.web.nhk/n-data/conf/na/rss/cat0.xml", "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml", "https://smhn.info/feed")
+    private val STARTERS_JA = listOf("https://news.web.nhk/n-data/conf/na/rss/cat0.xml", "https://smhn.info/feed")
     private val STARTERS_EN = listOf("https://feeds.bbci.co.uk/news/world/rss.xml", "https://techcrunch.com/category/artificial-intelligence/feed/", "https://9to5google.com/feed/")
 }

@@ -628,8 +628,12 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                     }
                     // 許可するまで、フィードはオフのまま、設定も触れない（押すと、上の許可のカードへ戻る。マスター指定 2026-12-24）。
                     val locked = feedConsent != true
+                    val language = resources.configuration.locales[0].language
                     val ask: () -> Unit = { haptics.threshold(); scope.launch { feedList.animateScrollToItem(0) } }
-                    item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled && !locked) { commit(s.copy(feedEnabled = it)) } } }
+                    item { Gated(locked, ask) { SwitchRow(stringResource(R.string.feed_show), stringResource(R.string.feed_show_summary), s.feedEnabled && !locked) { on ->
+                        // サイトが 1 つも無ければ、はじめのサイトを登録する（マスター指定 2026-12-25）
+                        commit(s.copy(feedEnabled = on, feedSites = if (on) s.feedSites.ifEmpty { jp.miyavi.android.kobitolauncher.core.feed.FeedCatalog.starters(language) } else s.feedSites))
+                    } } }
                     item { Gated(locked, ask) { Choice(stringResource(R.string.feed_layout), listOf(FeedLayout.Magazine to R.string.feed_layout_magazine, FeedLayout.List to R.string.feed_layout_list), s.feedLayout) { commit(s.copy(feedLayout = it)) } } }
                     // 端末の中の AI が使えない機種でも、薄くして見せる（こういう機能があると分かるように。マスター指定 2026-12-24）。
                     // モデルがまだ無ければ、オンにしたときに取得のカードを出す

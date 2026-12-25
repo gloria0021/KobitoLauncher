@@ -273,11 +273,11 @@ class FeedScreenTest {
         s.openFeed(a)
         // その場でサイトを選ぶ
         s.shot("f10_pick")
-        assertNotNull("はじめから 3 つ選んである", s.find("3 件ではじめる"))
+        assertNotNull("はじめから 2 つ選んである", s.find("2 件ではじめる"))
         s.tap("すまほん!!"); s.pass(400)
-        assertNotNull("外せる", s.find("2 件ではじめる"))
+        assertNotNull("外せる", s.find("1 件ではじめる"))
         s.tap("ケータイ Watch"); s.pass(400)
-        assertNotNull("足せる", s.find("3 件ではじめる"))
+        assertNotNull("足せる", s.find("2 件ではじめる"))
         // 選んで始めるところは通信するので、ここまで
     }
 

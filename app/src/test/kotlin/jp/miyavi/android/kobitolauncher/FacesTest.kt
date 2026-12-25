@@ -19,19 +19,21 @@ class FacesTest {
     }
 
     /** 隣の面が 2 つ・ホームが 2 ページ。番号は 0 奥の面、1 手前の面、2・3 ホーム。 */
-    @Test fun whatWasSeenStaysOnTheRight() {
-        assertEquals("ホーム 1 → 手前の面＋ホーム 1", 1, Faces.opened(2, 2, 2))
+    @Test fun homePagesComeFirst() {
+        assertEquals("ホーム 1 → ホーム 1・2", 2, Faces.opened(2, 2, 2))
+        assertEquals("1 ページでも同じ", 2, Faces.opened(2, 2, 1))
         assertEquals("ホーム 2 → ホーム 1・2", 2, Faces.opened(3, 2, 2))
         assertEquals("手前の面 → 奥＋手前", 0, Faces.opened(1, 2, 2))
         assertEquals("奥の面だけは左へ", 0, Faces.opened(0, 2, 2))
-        for (left in 0..2) assertEquals(left + 1, Faces.closed(left, 2, 2))
+        assertEquals("ホーム 3 → ホーム 2・3", 3, Faces.opened(4, 2, 3))
+        assertEquals("ホーム 1・2 はホーム 1 へ、ほかは右が残る", listOf(1, 2, 2, 4), (0..3).map { Faces.closed(it, 2, 3) })
     }
 
     @Test fun withoutSidesTheHomePagesShareTheScreen() {
         assertEquals(0, Faces.opened(0, 0, 3)); assertEquals(0, Faces.home(0))
         assertEquals("1 ページでも、空きのページと並ぶ", 0, Faces.last(0, 1))
         assertEquals("空きのページは残らない", 0, Faces.closed(0, 0, 1))
-        assertEquals("手前の面が残る", 0, Faces.home(1))
+        assertEquals("隣の面があっても、ふだんはホームが 2 つ", listOf(0, 1, 2), (0..2).map { Faces.home(it) })
     }
 
     @Test fun countsOpenSidesAndTheFirstPage() {
