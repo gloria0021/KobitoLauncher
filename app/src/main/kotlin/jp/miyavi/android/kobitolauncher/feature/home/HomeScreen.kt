@@ -44,14 +44,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsStartWidth
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -1603,6 +1606,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 x >= paneW -> Offset(-paneW, 0f)
                 else -> Offset.Zero
             }
+
+            // 次の面・前のページへ払う側の端では、端末の「戻る」を出さずにスワイプを受ける（ホームアプリには高さ 200dp の上限が無い）。
+            // いちばん奥の面と、上に何か開いている間は「戻る」に返す（マスター指定 2026-12-25）
+            val lastSide = secondSide() ?: firstSide()
+            val moreBefore by remember(lastSide) { derivedStateOf { if (lastSide == null) pager.currentPage > 0 else lastSide.progress <= 0.5f } }
+            val covered = drawerOpen || menu != null || folder != null || resizing != null || slide.staying || showPicker || appSettings != null || stackEdit != null || standing.value || original.reading
+            if (moreBefore && !covered) Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(WindowInsets.systemGestures).systemGestureExclusion())
 
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
             // 開くたびに一から組み立てない。ホームが落ち着いたら画面の下に先に組んでおき、閉じている間は描かない（[prepared]）
