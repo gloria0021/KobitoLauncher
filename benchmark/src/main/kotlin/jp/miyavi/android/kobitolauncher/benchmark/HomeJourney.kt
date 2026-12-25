@@ -32,6 +32,45 @@ fun MacrobenchmarkScope.openHome() {
     check(device.wait(Until.hasObject(androidx.test.uiautomator.By.pkg(pkg)), 3_000))
 }
 
+/** 2 面で出る広さか（specs/005-foldable FR-001）。 */
+val MacrobenchmarkScope.wide: Boolean get() = device.displaySizeDp.let { it.x >= 600 && it.y >= 480 }
+
+/** 横の 1 払い。広い画面では面 1 つ分だけ。[toRight] は指が右へ動く。 */
+private fun MacrobenchmarkScope.sideSwipe(toRight: Boolean) {
+    val w = device.displayWidth * if (wide) 0.5f else 1f
+    val y = device.displayHeight / 2
+    val a = (w * 0.15f).toInt(); val b = (w * 0.85f).toInt()
+    device.swipe(if (toRight) a else b, y, if (toRight) b else a, y, 14)
+    device.waitForIdle()
+}
+
+/** カレンダーとフィードを順に引き出し、ビューを切り替え、記事を開いて閉じ、ホームへ戻る。 */
+fun MacrobenchmarkScope.walkSides() {
+    val w = (device.displayWidth * if (wide) 0.5f else 1f).toInt()
+    val h = device.displayHeight
+    sideSwipe(toRight = true)
+    device.swipe(w / 2, (h * 0.7f).toInt(), w / 2, (h * 0.3f).toInt(), 14)
+    device.waitForIdle()
+    sideSwipe(toRight = true)
+    repeat(3) { device.swipe(w / 2, (h * 0.8f).toInt(), w / 2, (h * 0.3f).toInt(), 10); device.waitForIdle() }
+    device.click((w * 0.4f).toInt(), h / 2)
+    android.os.SystemClock.sleep(900)
+    device.pressBack()
+    android.os.SystemClock.sleep(900)
+    repeat(2) { device.swipe(w / 2, (h * 0.35f).toInt(), w / 2, (h * 0.85f).toInt(), 10); device.waitForIdle() }
+    repeat(2) { sideSwipe(toRight = false) }
+}
+
+/** 小のフォルダに指を置いて広げ、少し動かして選び、外へ出してやめる（アプリは開かない）。 */
+fun MacrobenchmarkScope.slideInFolder() {
+    val b = target("folder").visibleBounds
+    val dp = device.displayWidth / device.displaySizeDp.x.toFloat()
+    fun at(x: Float, y: Float) = android.graphics.Point((b.centerX() + x * dp).toInt(), (b.centerY() + y * dp).toInt())
+    // 初めの 1 区間は指を止めたまま（待ち時間のぶん）
+    check(device.swipe(arrayOf(at(0f, 0f), at(0f, 1f), at(18f, 16f), at(-18f, -16f), at(18f, -16f), at(0f, 100f)), 50))
+    device.waitForIdle()
+}
+
 /** ページ送り（左右）。 */
 fun MacrobenchmarkScope.swipePages() {
     val w = device.displayWidth
@@ -48,7 +87,9 @@ fun MacrobenchmarkScope.swipePages() {
 fun MacrobenchmarkScope.openAndScrollDrawer() {
     val w = device.displayWidth
     val h = device.displayHeight
-    device.swipe(w / 2, (h * 0.75f).toInt(), w / 2, (h * 0.2f).toInt(), 15)
+    // 広い画面では、折り目の上を払わない
+    val x = if (wide) w * 3 / 4 else w / 2
+    device.swipe(x, (h * 0.75f).toInt(), x, (h * 0.2f).toInt(), 15)
     device.waitForIdle()
     val sheet = By.pkg(packageName).clazz("android.widget.EditText")
     check(device.wait(Until.hasObject(sheet), 3_000))

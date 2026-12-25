@@ -10,7 +10,13 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
+import jp.miyavi.android.kobitolauncher.core.feed.FeedCache
+import jp.miyavi.android.kobitolauncher.core.feed.FeedPicture
+import jp.miyavi.android.kobitolauncher.core.feed.FeedSiteStatus
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
+import jp.miyavi.android.kobitolauncher.core.model.FeedSite
+import jp.miyavi.android.kobitolauncher.core.store.LauncherJson
 import jp.miyavi.android.kobitolauncher.core.model.Cell
 import jp.miyavi.android.kobitolauncher.core.model.FolderItem
 import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
@@ -36,9 +42,12 @@ class BenchmarkSetupActivity : ComponentActivity() {
             launcherApp.store.updateSettings { s ->
                 s.copy(
                     translucency = true, dockBackground = true, glassStrength = 10,
+                    calendarEnabled = true, feedEnabled = true, feedSites = SITES,
                     drawerPins = apps.take(7).map { "${it.component.packageName}/${it.component.className}" },
                 )
             }
+            seedFeed()
+            launcherApp.store.setFeedConsent(true)
             seedWallpaper()
             launcherApp.store.seedLayout {
                 var id = 3L
@@ -56,6 +65,28 @@ class BenchmarkSetupActivity : ComponentActivity() {
             finish()
         }
     }
+
+    /** 記事と画像。更新したばかりにしておき、測っている間は通信しない。 */
+    private suspend fun seedFeed() = withContext(Dispatchers.IO) {
+        val dir = File(cacheDir, "feed").apply { mkdirs() }
+        val now = System.currentTimeMillis()
+        val articles = List(30) { i ->
+            val key = if (i % 4 == 3) null else "bench$i"
+            if (key != null) {
+                val b = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+                val hue = i * 47f % 360
+                Canvas(b).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 960f, 540f, android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.8f)), android.graphics.Color.HSVToColor(floatArrayOf((hue + 70) % 360, 0.5f, 0.4f)), Shader.TileMode.CLAMP) })
+                File(dir, key).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                b.recycle()
+            }
+            val s = SITES[i % SITES.size]
+            FeedArticle("https://bench.invalid/$i", s.url, s.name, "Benchmark article number ${i + 1} with a title long enough for two lines", "Body text. ".repeat(60), "https://bench.invalid/$i", now - i * 600_000L, picture = FeedPicture(key))
+        }
+        val cache = FeedCache(articles, SITES.associate { it.url to FeedSiteStatus(iconAt = now, lastOk = now) }, refreshedAt = now)
+        File(filesDir, "feed.json").writeText(LauncherJson.encodeToString(FeedCache.serializer(), cache))
+    }
+
+    private companion object { val SITES = listOf(FeedSite("https://bench.invalid/a", "Site A"), FeedSite("https://bench.invalid/b", "Site B"), FeedSite("https://bench.invalid/c", "Site C")) }
 
     /**
      * ランチャーで選んだ壁紙があるときと同じ描き方（自分で描いて透かす）で測るための絵。システムの壁紙は変えず、

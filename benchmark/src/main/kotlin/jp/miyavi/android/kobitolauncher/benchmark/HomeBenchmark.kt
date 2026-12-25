@@ -81,5 +81,9 @@ class HomeBenchmark {
         device.waitForIdle()
     }
 
+    @Test fun sides() = measureHome { walkSides() }
+
+    @Test fun folderSlide() = measureHome { slideInFolder() }
+
     @Test fun appSettings() = measureHome { openAppSettings() }
 }
