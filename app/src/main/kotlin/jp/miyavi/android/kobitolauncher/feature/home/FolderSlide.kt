@@ -62,6 +62,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.commonSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.drawFreeSurface
 import jp.miyavi.android.kobitolauncher.core.designsystem.effectiveColor
 import jp.miyavi.android.kobitolauncher.core.designsystem.folderColors
+import jp.miyavi.android.kobitolauncher.core.designsystem.glassMark
 import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.plainSurfaceColor
 import jp.miyavi.android.kobitolauncher.core.icons.IconSpec
@@ -264,6 +265,7 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
     val band = remember(row) { GlassBand().apply { top = row.row.top / screenH; bottom = row.row.bottom / screenH } }
     val flap = folderColors().flap
     val outline = remember { Path() }
+    val chosen = remember { Path() }
     val density = LocalDensity.current
     val name = folder.name.ifEmpty { stringResource(R.string.folder_unnamed) }
 
@@ -296,9 +298,20 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
                 drawFreeSurface(outline, glass, fill, colors.scrim, dark, shown)
             },
         )
-        GlassInk(face, band) { Box(Modifier.fillMaxSize().drawWithContent {
+        GlassInk(face, band) {
+        // 選んだものの後ろの、透ける背景と透ける縁（伸びる円の 2。マスター選択 2026-12-25）
+        val mark = glassMark()
+        val fill = if (mark.luminance() > 0.5f) PICK_FILL_BRIGHT else PICK_FILL_DEEP
+        fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChosen() {
+            val shown = if (slide.launched != null) 0f else row.markAlpha
+            if (shown <= 0f) return
+            row.mark(chosen)
+            drawPath(chosen, mark, alpha = fill * shown)
+            drawPath(chosen, mark, alpha = PICK_EDGE * shown, style = androidx.compose.ui.graphics.drawscope.Stroke(PICK_EDGE_WIDTH.toPx()))
+        }
+        Box(Modifier.fillMaxSize().drawWithContent {
             row.watch()
-            if (row.clips) clipPath(outline) { this@drawWithContent.drawContent() } else drawContent()
+            if (row.clips) clipPath(outline) { drawChosen(); this@drawWithContent.drawContent() } else { drawChosen(); drawContent() }
         }) {
             val range by remember(row) { derivedStateOf { row.visible() } }
             val cover by remember(row) { derivedStateOf { row.showsCover } }
@@ -387,6 +400,11 @@ private fun smooth(from: Float, to: Float, v: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
+/** 選んだものの後ろの背景の濃さ（明るい色・濃い色）と、重ねる縁の濃さ・太さ。 */
+private const val PICK_FILL_BRIGHT = 0.46f
+private const val PICK_FILL_DEEP = 0.38f
+private const val PICK_EDGE = 0.5f
+private val PICK_EDGE_WIDTH = Dp(2.6f)
 /** 選んだものの名前の大きさ（ふだんの名前に対する倍率）・隣の名前との間。 */
 private const val PICK_TEXT = 1.16f
 private val NAME_GAP = androidx.compose.ui.unit.Dp(6f)

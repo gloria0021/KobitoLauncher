@@ -120,6 +120,12 @@ val LocalGlassTextShadow = staticCompositionLocalOf<Shadow?> { null }
 /** 透過効果の面の上の、文字だけのボタンの色（[GlassInk] が後ろの色に合わせて決める）。面の外では null。 */
 private val LocalGlassAccent = compositionLocalOf<Color?> { null }
 
+/** 透過効果の面の上の、選んでいる印の色。テーマの差し色の明るい方と濃い方から、後ろの色に対してはっきり見える方（文字ではないので、文字の色には替えない）。 */
+private val LocalGlassMark = compositionLocalOf<Color?> { null }
+
+@Composable
+fun glassMark(): Color = LocalGlassMark.current ?: MaterialTheme.colorScheme.primary
+
 /** 透過効果の面の上の、文字だけのボタン（お知らせの「元に戻す」など）。色は後ろの色に対して読めるものを選ぶ。 */
 @Composable
 fun GlassTextButton(label: String, onClick: () -> Unit) {
@@ -162,6 +168,12 @@ fun GlassInk(face: Color, band: GlassBand, content: @Composable () -> Unit) {
             }
         }
     }
+    val mark by remember(face, tone, colors) {
+        derivedStateOf {
+            if (tone == null) colors.primary
+            else face.compositeOver(tone.at(band.top, band.bottom)).let { back -> listOf(colors.primary, colors.inversePrimary).maxBy { contrast(it, back) } }
+        }
+    }
     val flipped = remember(colors) { colors.invertedNeutrals() }
     val scheme = if (inverted) flipped else colors
     val shadow = if (tone != null && face.alpha < THIN_FACE) {
@@ -169,7 +181,7 @@ fun GlassInk(face: Color, band: GlassBand, content: @Composable () -> Unit) {
         Shadow(halo, androidx.compose.ui.geometry.Offset.Zero, HALO_BLUR)
     } else null
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalGlassTextShadow provides shadow, LocalGlassAccent provides accent, content = content)
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalGlassTextShadow provides shadow, LocalGlassAccent provides accent, LocalGlassMark provides mark, content = content)
     }
 }
 

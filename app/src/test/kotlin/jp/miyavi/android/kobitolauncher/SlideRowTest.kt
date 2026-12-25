@@ -228,7 +228,7 @@ class SlideRowTest {
             val c = r.cells[r.selected]; assertEquals("一番上の段の真ん中", 1, r.selected)
             val p = Path().also(r::outline)
             val m = android.graphics.PathMeasure(p.asAndroidPath(), false)
-            val at = FloatArray(2); val half = c.size / 2 + 18f; val corner = c.size * round + 18f
+            val at = FloatArray(2); val half = c.size / 2 + 28f; val corner = c.size * round + 28f
             var checked = 0
             for (i in 0..4000) {
                 assertTrue(m.getPosTan(m.length * i / 4000f, at, null))
@@ -270,6 +270,30 @@ class SlideRowTest {
                     }
                 } while (live)
             }
+        }
+    }
+
+    /** 選んだものの後ろの形: 止まればアイコンを囲み、選び替えると 1 つのまま伸びて次へ移る。右から左へ書く言語でも同じ。 */
+    @Test fun markStretchesToTheNext() {
+        for (rtl in listOf(false, true)) for (round in listOf(0.5f, 0.28f)) {
+            val r = SlideRow(SlideRow.Metrics(800f, 1800f, 80f, face(400f, 900f), 104f, 32f, 2f, rtl, round), List(12) { it + 1L }, SlideRow.Laws(SpringLaw(800f, 0.6f), SpringLaw(380f, 0.8f)))
+            r.spread(Offset(400f, 900f)); r.settle(); assertEquals("選ぶまでは出ない", 0f, r.markAlpha, 0f)
+            val p = Path()
+            fun rests(i: Int) {
+                r.settle(); r.mark(p); val b = p.getBounds(); val c = r.cells[i]
+                assertEquals("$i", c.x, b.center.x, 1f); assertEquals("$i", c.y, b.center.y, 1f); assertEquals(c.size + 32f, b.width, 1f); assertEquals(b.width, b.height, 1f); assertEquals(1f, r.markAlpha, 0f)
+            }
+            val at = r.reach(1, Offset(400f, 900f), rtl); rests(1)
+            val still = p.getBounds()
+            // 押した所は 2 列目と 3 列目の境目なので、半分動かせば 3 列目の真ん中
+            val next = at + Offset(if (rtl) -r.padX / 2 else r.padX / 2, 0f)
+            r.move(next); assertEquals(2, r.selected)
+            var widest = 0f; repeat(20) { r.step(1 / 120f); r.mark(p); widest = maxOf(widest, p.getBounds().width) }
+            assertTrue("伸びる $widest", widest > still.width * 1.25f)
+            rests(2)
+            // 下の段へも
+            r.move(next + Offset(0f, r.padY)); assertEquals(6, r.selected); rests(6)
+            r.fold(); r.settle(); assertEquals(0f, r.markAlpha, 0f)
         }
     }
 
