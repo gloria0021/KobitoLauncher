@@ -167,6 +167,64 @@ class FeedScreenTest {
         assertEquals(listOf(0, 1, 2, 3, 4), seen()); assertEquals(first, top(0)!!, 2f); assertEquals(before, top(1)!!, 2f)
     }
 
+    private val cache get() = app.feed.cache.value!!.articles
+    private fun ScreenDriver.eye() = described("既読の記事を非表示")!!.boundsInRoot.center
+    private fun ScreenDriver.top(n: Int) = topOf { it.startsWith("記事 $n ") }
+    /** 開いている記事を下へ引いて閉じる。離した後の時間は進めない。 */
+    private fun ScreenDriver.pullShut() { val down = android.os.SystemClock.uptimeMillis(); press(down, at(0.5f, 0.3f)); for (i in 1..12) { pass(16); moveTo(down, at(0.5f, 0.3f + 0.3f * i / 12)) }; pass(16); lift(down, at(0.5f, 0.6f)) }
+
+    /** 下まで送った所で読んだ記事を戻しても、見ていた記事は動かない（上に戻る記事が、一度に出す 10 件より多くても）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.stays"]) fun keepsThePlaceWhenReadOnesReturn() = home(layout = FeedLayout.List) { s, a ->
+        s.openFeed(a)
+        runBlocking { cache.take(12).forEach { app.feed.markRead(it.id) } }; s.pass(500)
+        s.touch(s.eye(), 40); s.pass(1500)
+        s.swipe(s.at(0.5f, 0.8f), s.at(0.5f, 0.4f), steps = 30); s.pass(1200)
+        val n = (12..24).first { i -> s.top(i)?.let { it > s.decor.height * 0.4f } == true }; val was = s.top(n)!!
+        s.touch(s.eye(), 40); s.pass(1500)
+        assertEquals("記事 $n", was, s.top(n) ?: -1f, 3f)
+    }
+
+    /** 上の記事が縮んでいる途中に下の記事を開いても、閉じると、詰まった後のそのカードの場所へ戻る。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.return"]) fun returnsToWhereTheCardIsNow() = home(count = 6, layout = FeedLayout.List) { s, a ->
+        s.openFeed(a)
+        runBlocking { app.feed.markRead(cache[0].id) }; s.pass(300)
+        val start = s.top(2)!!
+        s.tapFast(s.eye()); s.pass(60); s.touch(Offset(s.decor.width * 0.4f, s.top(2)!! + 90f), 40); s.pass(1500)
+        assertNotNull(s.find("サイトで読む"))
+        val title = cache[2].title
+        s.pullShut()
+        // 一覧のカードの見出しと、閉じていく記事の見出しが、最後は重なる
+        var last = 9999f; var n = 0
+        while (s.find("サイトで読む") != null) { s.all(title).map { it.positionInRoot.y }.let { t -> val inCard = t.minBy { y -> kotlin.math.abs(y - s.top(2)!! - 37f) }; last = (t - inCard).minOf { y -> kotlin.math.abs(y - inCard) } }; assertTrue(n++ < 200); s.pass(16) }
+        val card = s.top(2)!!
+        assertTrue("詰まっている", card < start - 100f)
+        assertTrue("カードの今の場所で終わる $last", last < 40f)
+    }
+
+    /** 戻ってきて広がっている途中のカードを開いても、重ねるカードの中身は、一覧と同じ幅で並ぶ（閉じ終わりに折り返しが跳ねない）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.width"]) fun openingWhileGrowingKeepsTheWidth() = home(count = 5, layout = FeedLayout.List) { s, a ->
+        s.openFeed(a); runBlocking { app.feed.markRead(cache[0].id) }; s.pass(300)
+        val title = cache[0].title; val full = s.all(title).single().size.width
+        s.touch(s.eye(), 40); s.pass(1500); assertTrue(s.top(0) == null)
+        s.tapFast(s.eye()); var n = 0
+        while (s.top(0).let { t -> t == null || s.top(1)!! - t < 120f }) { assertTrue(n++ < 60); s.pass(16) }
+        s.tapFast(Offset(s.decor.width * 0.5f, (s.top(0)!! + s.top(1)!!) / 2f)); s.pass(900)
+        assertNotNull(s.find("サイトで読む"))
+        val widths = s.all(title).map { it.size.width }; assertTrue("広がっている記事を開いた $widths", widths.size >= 3)
+        assertTrue("一覧のカードと、重ねたカード: $full $widths", widths.count { it == full } >= 2)
+    }
+
+    /** 読み終えた記事が戻った直後に目をオフにしたら、その記事は消えずに残る。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.late"]) fun turningOffRightAfterReadingKeepsIt() = home(count = 5, layout = FeedLayout.List) { s, a ->
+        s.openFeed(a); s.touch(s.eye(), 40); s.pass(800)
+        val next = s.top(1)!!
+        s.touch(Offset(s.decor.width * 0.4f, s.top(0)!! + 90f), 40); s.pass(900); assertNotNull(s.find("サイトで読む"))
+        s.pullShut(); var n = 0; while (s.find("サイトで読む") != null) { assertTrue(n++ < 200); s.pass(16) }
+        s.tapFast(s.eye())
+        repeat(60) { s.pass(16); assertEquals("下の記事が動かない", next, s.top(1)!!, 2f) }
+        assertNotNull(s.top(0))
+    }
+
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.save"]) fun longPressSavesAndTabsFilter() = home(layout = FeedLayout.List) { s, a ->
         s.openFeed(a)
         s.shot("f6_list")

@@ -78,6 +78,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.cardGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.cardGlassFace
 import jp.miyavi.android.kobitolauncher.core.designsystem.PRESS_SCALE
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.designsystem.BoundsRef
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberBoundsRef
 import jp.miyavi.android.kobitolauncher.core.designsystem.trackBounds
 import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
@@ -286,7 +287,8 @@ internal fun FeedCard(
     /** 画像がまだ届いていない。 */
     waiting: Boolean,
     sink: Modifier,
-    onOpen: (Rect) -> Unit,
+    /** 押した。カードの場所は、開いている間に動くので、測れるまま渡す。 */
+    onOpen: (BoundsRef) -> Unit,
     onSave: () -> Unit,
     /** 保存の印を、保存ボタンへ飛ばす所。 */
     flights: SaveFlights,
@@ -335,13 +337,13 @@ internal fun FeedCard(
                 .pointerInput(article.id) {
                     detectTapGestures(
                         onPress = { at -> pressed = true; val up = kotlinx.coroutines.CompletableDeferred<Unit>(); if (!removed && !saved) scope.launch { burst.press(at) { up.await() } }; try { tryAwaitRelease() } finally { up.complete(Unit); pressed = false } },
-                        onTap = { open(bounds.value) },
+                        onTap = { open(bounds) },
                         onLongPress = { pressed = false; haptics.toggle(!saved); if (saved) flights.drop(article.id) else celebrate(); save() },
                     )
                 }
                 .clearAndSetSemantics {
                     contentDescription = spoken
-                    onClick { open(bounds.value); true }
+                    onClick { open(bounds); true }
                     onLongClick(saveLabel) { save(); true }
                     customActions = extraActions.map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
                 },

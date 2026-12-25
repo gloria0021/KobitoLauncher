@@ -15,6 +15,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 class BoundsRef {
     internal var coordinates: LayoutCoordinates? = null
 
+    /** 縮めて描いていても変わらない、並べたときの幅（px）。まだ置かれていなければ 0。 */
+    val laidWidth: Int get() = coordinates?.takeIf { it.isAttached }?.size?.width ?: 0
+
     /** 今の位置（ルートの座標）。まだ置かれていなければ空。 */
     val value: Rect get() = coordinates?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
 }

@@ -81,7 +81,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 開いている記事と、広がり始めたカードの場所（フィードの面の座標）。 */
-internal class OpenArticle(article: FeedArticle, val kind: FeedOrder.Kind, picture: String?, waiting: Boolean, val from: Rect) {
+internal class OpenArticle(article: FeedArticle, val kind: FeedOrder.Kind, picture: String?, waiting: Boolean, from: Rect, /** カードを並べたときの幅。広がっている途中（縮んで見えている）で押しても、文字の折り返しはこの幅のまま。 */ val faceWidth: Int, private val now: () -> Rect) {
+    private var last = from
+    /** 元のカードが、もう画面に無い。 */
+    var lost = false
+        private set
+
+    /** 元のカードの今の場所。読んでいる間に一覧が動いても、そこへ戻る（描く所で読む）。無くなっていたら、最後にあった場所。 */
+    fun place(): Rect {
+        val r = now()
+        lost = r.isEmpty
+        if (!lost) last = r
+        return last
+    }
+
     /** 開いてから届いた画像と説明も、ここに入る。 */
     var article by mutableStateOf(article)
     var picture by mutableStateOf(picture)
@@ -203,14 +216,17 @@ internal fun FeedReader(
             .graphicsLayer {
                 size = this.size
                 val v = t.value
+                val from = open.place()
+                // 戻る先のカードが無ければ、縮みながら薄れる
+                alpha = if (open.lost && open.closing) (v * 2.5f).coerceIn(0f, 1f) else 1f
                 val back = (drop.value / (closeAt * 3.5f)).coerceIn(0f, 1f)
-                val w = lerp(open.from.width, this.size.width, v) - this.size.width * 0.14f * back
+                val w = lerp(from.width, this.size.width, v) - this.size.width * 0.14f * back
                 val s = (w / this.size.width).coerceAtLeast(0.01f)
                 transformOrigin = TransformOrigin(0f, 0f)
                 scaleX = s; scaleY = s
-                translationX = lerp(open.from.left, 0f, v) + this.size.width * 0.07f * back
-                translationY = lerp(open.from.top, 0f, v) + drop.value * 0.62f
-                val h = lerp(open.from.height, this.size.height, v) - this.size.height * 0.12f * back
+                translationX = lerp(from.left, 0f, v) + this.size.width * 0.07f * back
+                translationY = lerp(from.top, 0f, v) + drop.value * 0.62f
+                val h = lerp(from.height, this.size.height, v) - this.size.height * 0.12f * back
                 shape = CutShape((h / s).coerceAtLeast(1f), (lerp(FEED_CORNER.toPx(), 0f, v) + 44.dp.toPx() * back) / s)
                 clip = true
             }
@@ -255,11 +271,11 @@ internal fun FeedReader(
         // 広がり始めは、押したカードの中身のまま
         Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer {
             alpha = (1f - t.value * 4f).coerceIn(0f, 1f)
-            val k = if (open.from.width > 0f) this.size.width / open.from.width else 1f
+            val k = if (open.faceWidth > 0) this.size.width / open.faceWidth else 1f
             transformOrigin = TransformOrigin(0f, 0f)
             scaleX = k; scaleY = k
         }.feedFace(open.kind) { t.value; drop.value }) {
-            Box(Modifier.width(with(density) { open.from.width.toDp() })) { FeedCardFace(article, open.kind, open.picture, open.waiting) }
+            Box(Modifier.width(with(density) { open.faceWidth.toDp() })) { FeedCardFace(article, open.kind, open.picture, open.waiting) }
         }
         Row(
             Modifier

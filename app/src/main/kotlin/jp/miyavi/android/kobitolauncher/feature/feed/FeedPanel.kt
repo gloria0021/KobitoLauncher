@@ -75,6 +75,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import jp.miyavi.android.kobitolauncher.core.designsystem.BoundsRef
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -265,16 +267,22 @@ fun FeedPanel(
     val hideRead = settings.feedHideRead && tab != TAB_SAVED
     var reading by remember { mutableStateOf<String?>(null) }
     // 縮んで消える・広がって戻る途中の記事は、終わるまで一覧に残す（FeedFold.kt）
-    val folds = remember { FeedFolds(scope) }
+    // 別の一覧へは持ち込まない（保存した記事だけの一覧でも縮んでしまう）
+    val folds = remember(tab) { FeedFolds(scope) }
+    DisposableEffect(folds) { onDispose { folds.clear() } }
     val folding = folds.ids
     val hidesNow = rememberUpdatedState(settings.feedHideRead)
+    // 目のボタンで選んだ方。設定に届くまでの少しの間は、こちらが先に変わる
+    val wantsHidden = remember(settings.feedHideRead) { mutableStateOf(settings.feedHideRead) }
     val inOrder = ordered?.get(tab)
     val list = remember(inOrder, articles, hideRead, reading, folding) { if (hideRead) inOrder?.filter { it == reading || it in folding || articles[it]?.read != true } else inOrder }
     // 一度に出す件数ずつ増やす（FR-015）。並びが変わっても、見えていた記事は消さない
     var limit by remember(tab) { mutableIntStateOf(PAGE_SIZE) }
     var lastShown by remember(tab) { mutableStateOf<String?>(null) }
-    LaunchedEffect(list) { lastShown?.let { id -> list?.indexOf(id)?.let { if (it >= limit) limit = it + 1 } } }
-    val ids = remember(list, limit) { list?.take(limit).orEmpty() }
+    // 上に記事が増えたら、同じ組み直しの中で広げる（1 コマでも一覧から落ちると、見ていた場所を失う）
+    val upTo = remember(list, limit) { maxOf(limit, (list?.indexOf(lastShown) ?: -1) + 1) }
+    LaunchedEffect(upTo) { if (upTo > limit) limit = upTo }
+    val ids = remember(list, upTo) { list?.take(upTo).orEmpty() }
     // 中身（画像・読んだか）は、いつも手元の最新から
     val shown = ids.mapNotNull { articles[it] }
     val onScreen = rememberUpdatedState(shown)
@@ -310,7 +318,7 @@ fun FeedPanel(
         }
     }
     LaunchedEffect(shown.lastOrNull()?.id) { lastShown = shown.lastOrNull()?.id ?: lastShown }
-    val more = list != null && list.size > limit
+    val more = list != null && list.size > upTo
     // 一度出したカードの形は、画像の結果で変えない。上に新しい記事が入ったら、並びごと決め直す
     val kept = remember(tab, settings.feedLayout) { HashMap<String, FeedOrder.Kind>() }
     // 一番上が抜けただけ（次の記事はもう出ていた）なら、ほかのカードの形は変えない
@@ -401,9 +409,19 @@ fun FeedPanel(
 
     var open by remember { mutableStateOf<OpenArticle?>(null) }
     // 読み終えて元のカードへ戻ってから、一覧から抜く
-    LaunchedEffect(open == null) { if (open == null && reading != null) { kotlinx.coroutines.delay(READ_LEAVES_MS); reading?.let { if (hideRead && !removed && it in ids) folds.shut(listOf(it)) }; reading = null } }
+    // 待っている間に目のボタンを押した・一覧を替えたら、新しい様子で決め直す
+    LaunchedEffect(open == null, hideRead, folds) {
+        val id = reading
+        if (open != null || id == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(READ_LEAVES_MS)
+        // オフにしたばかりなら、設定が変わるまで残す（変わったら、ここからやり直す）
+        if (hideRead && !wantsHidden.value) return@LaunchedEffect
+        if (hideRead && !removed && id in idsNow.value && !folds.leaves(id)) folds.shut(listOf(id))
+        reading = null
+    }
     /** 目のボタン。見えている読んだ記事だけを動かし、外のものはそのまま抜く・戻す。 */
     fun showRead(show: Boolean) {
+        wantsHidden.value = !show
         val seen = state.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
         val order = ordered?.get(tab).orEmpty()
         fun read(id: String) = articlesNow.value[id]?.read == true
@@ -411,7 +429,8 @@ fun FeedPanel(
         if (!removed && show) {
             val from = if (KEY_HEAD in seen) 0 else order.indexOfFirst { it in seen }.coerceAtLeast(0)
             val to = if (KEY_FOOT in seen) order.lastIndex else order.indexOfLast { it in seen }
-            folds.open(order.filterIndexed { i, id -> i in from..to && read(id) }.take(RETURNS_MAX))
+            // もう出ているもの（読み終えて戻ったばかり）は、そのまま
+            folds.open(order.filterIndexed { i, id -> i in from..to && read(id) && (id !in idsNow.value || folds.leaves(id)) }.take(RETURNS_MAX))
         }
         updateSettings { it.copy(feedHideRead = !show) }
     }
@@ -449,11 +468,14 @@ fun FeedPanel(
         return when (b.index - a.index) { 1 -> 1f; -1 -> -1f; 2 -> 0.4f; -2 -> -0.4f; else -> 0f }
     }
     fun save(a: FeedArticle, on: Boolean) { scope.launch { repo.setSaved(a, on) } }
-    fun openArticle(card: Entry.Card, from: Rect) {
-        if (folds.leaves(card.article.id)) return
-        reading = card.article.id
+    fun openArticle(card: Entry.Card, from: BoundsRef) {
+        val id = card.article.id
+        if (folds.leaves(id)) return
+        // 前に読んだ記事が抜けるのを待っていたら、先に抜き始める
+        reading?.let { if (it != id && hideRead && !removed && it in ids) folds.shut(listOf(it)) }
+        reading = id
         scope.launch { repo.markRead(card.article.id) }
-        open = OpenArticle(card.article, card.kind, card.picture, card.waiting, from)
+        open = OpenArticle(card.article, card.kind, card.picture, card.waiting, from.value, from.laidWidth) { if (state.layoutInfo.visibleItemsInfo.any { it.key == id }) from.value else Rect.Zero }
     }
     val plain = LocalGlass.current.plain
     val ground = feedGround()

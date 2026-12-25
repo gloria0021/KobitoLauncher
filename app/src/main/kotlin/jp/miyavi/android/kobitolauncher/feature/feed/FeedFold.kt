@@ -72,8 +72,20 @@ internal class FeedFolds(private val scope: CoroutineScope) {
     /** [ids]（上から順）を消す。縮みきったら [gone] を待って、一覧から抜く。 */
     fun shut(ids: List<String>, gone: suspend () -> Unit = {}) = start(ids, leaving = true, gone)
 
-    /** [ids]（上から順）を、隙間を押し広げながら戻す。消えていく途中のものは、今の大きさから戻る。 */
-    fun open(ids: List<String>) = start(ids, leaving = false) {}
+    /** [ids]（上から順）を、隙間を押し広げながら戻す。消えていく途中のものは、今の大きさから戻る。[ids] に無いもの（画面の外へ出た）は、すぐ元の大きさにする。 */
+    fun open(ids: List<String>) {
+        drop(folds.keys - ids.toSet())
+        start(ids, leaving = false) {}
+    }
+
+    /** 全部、動きを終わらせる（別の一覧へ替わった）。 */
+    fun clear() = drop(folds.keys)
+
+    private fun drop(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        ids.forEach { folds[it]?.job?.cancel() }
+        folds = folds - ids
+    }
 
     private fun start(ids: List<String>, leaving: Boolean, after: suspend () -> Unit) {
         folds = folds + ids.associateWith { folds[it] ?: Fold(if (leaving) 1f else 0f) }
@@ -84,7 +96,7 @@ internal class FeedFolds(private val scope: CoroutineScope) {
             fold.job = scope.launch {
                 fold.run(i * FEED_FOLD_STAGGER_MS)
                 after()
-                folds = folds - id
+                if (folds[id] === fold) folds = folds - id
             }
         }
     }
