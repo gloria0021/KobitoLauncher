@@ -1308,8 +1308,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                             Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = Dimens.screenHorizontal - Spacing.xs)
-                                .pointerInput(index, pageItems, two) {
-                                    if (!two) detectTapGestures(
+                                // 広い画面では、中の物だけが隣の面に押されて動き、ページの枠は元の所に残る。枠が指を受けると、その上に見えている
+                                // 別のページの物が押せなくなるので、何も無い所の操作はページ全体の外側で受ける
+                                .then(if (two) Modifier else Modifier.pointerInput(index, pageItems) {
+                                    detectTapGestures(
                                         onDoubleTap = { p ->
                                             val root = geometry.workspace.topLeft + p
                                             val cell = geometry.cellUnder(root)
@@ -1330,7 +1332,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                                             }
                                         },
                                     )
-                                },
+                                }),
                         ) {
                             HomeGrid(
                                 items = pageItems,
@@ -1471,6 +1473,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 if (reveal.value < 1f) { clip = true; alpha = (reveal.value * 2f).coerceIn(0f, 1f) }
                 if (!drawerAtEnd) alpha *= 1f - drawer.progress.value * (1f - openSides().minus(1).coerceIn(0, 1))
                 alpha *= (1f - LAUNCH_DEPTH_FADE * launchDepth.value) * (1f - stand.value.coerceIn(0f, 1f))
+                // 上に重なるシートの後ろへ、文字を透かさない
+                if (showPicker || appSettings != null) alpha *= 1f - windowDepth.value()
             }
             val feedPane: @Composable () -> Unit = {
             // オリジナルのフィード。ホームが落ち着いたら左の外に先に組んでおく（引き出した瞬間から記事が見える。FR-012・050）

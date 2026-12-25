@@ -125,6 +125,8 @@ class FoldableScreenTest {
         s.touch(card, 40); s.pass(900)
         assertTrue(a.originalFeed.reading)
         s.shot("p5_article")
+        s.quick(requireNotNull(s.described("保存")) { "保存のボタン" }.boundsInRoot.center); s.pass(600)
+        assertTrue("隣の面に出た記事のボタンも押せる", app.feed.cache.value!!.articles.any { it.saved })
         s.touch(card + Offset(0f, s.decor.height * 0.25f), 40); s.pass(1000)
         assertTrue("別の記事", a.originalFeed.reading)
         s.shot("p6_article2")
@@ -199,6 +201,18 @@ class FoldableScreenTest {
         s.touch(icon("地図"), 900); s.pass(600); s.shot("q5_menu")
         val menu = requireNotNull(s.find("アプリ設定")).boundsInRoot
         assertTrue("メニューも左の面の中 $menu", menu.right < s.half())
+    }
+
+    /** カレンダーが並んでいても、右に見えているホーム 1 の物を押せる（見えていない 2 ページ目の枠が指を取っていた。エミュレーターで発見 2026-12-25）。 */
+    @Test @Config(qualifiers = INNER, instrumentedPackages = ["kobito.fold.touch"]) fun touchesTheHomeBesideTheCalendar() = home { s, a ->
+        assertEquals(true to false, a.sides())
+        fun icon(name: String) = Offset(s.xOf(name), requireNotNull(s.find(name)).boundsInRoot.center.y - 37f)
+        s.touch(icon("地図"), 900); s.pass(600)
+        val menu = requireNotNull(s.find("アプリ設定")) { "長押しのメニュー" }.boundsInRoot
+        assertTrue("右の面の中 $menu", menu.left >= s.half())
+        s.quick(s.on(1, 0.5f, 0.05f)); s.pass(900)
+        s.quick(icon("道具")); s.pass(1500)
+        assertTrue("フォルダが右の面で開く", s.all("メモ").any { it.boundsInRoot.width > 1f && it.boundsInRoot.left >= s.half() })
     }
 
     /** 半分開いて置くと、上に時計と今の予定、下にアイコンとドックが出る。広げると元の 2 面に戻る。 */
