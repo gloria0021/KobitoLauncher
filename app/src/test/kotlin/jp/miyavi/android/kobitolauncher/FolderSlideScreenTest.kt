@@ -102,6 +102,19 @@ class FolderSlideScreenTest {
         assertNull("開いた後、列は残らない", icon("おかね", "カード"))
     }
 
+    /** 一瞬止めれば中のアプリが広がり、軽く押せばフォルダが開き、すぐ動かせばどちらにもならない。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.quick"]) fun spreadsSoonerThanALongPress() = home {
+        val at = cell(0, 2)
+        hold(at, 240); assertNotNull("0.15 秒で広がる", icon("おかね", "カード"))
+        slide(at, at + dp(0f, 110f)); lift(down, at + dp(0f, 110f)); pass(1500); assertNull(icon("おかね", "カード"))
+        touch(at, 90); pass(900); assertNotNull("軽く押せば開く", described("フォルダを編集"))
+        touch(Offset(decor.width * 0.5f, decor.height * 0.95f), 40); pass(1200); assertNull(described("フォルダを編集"))
+        // 触ってすぐ上へ: アプリ一覧のスワイプのまま
+        down = SystemClock.uptimeMillis(); press(down, at); slide(at, at - dp(0f, 60f), steps = 6); pass(400)
+        assertNull("スワイプの途中で広がらない", icon("おかね", "カード"))
+        lift(down, at - dp(0f, 60f))
+    }
+
     /** なぞらずに離すと列が残り、外を押すと閉じる。待っても閉じる。たくさん入っていても、端まで届く。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.slide.stay"]) fun staysOpenForATap() = home {
         val at = cell(2, 4)

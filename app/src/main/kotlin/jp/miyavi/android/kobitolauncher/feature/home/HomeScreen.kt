@@ -202,6 +202,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_PAD_WAIT_MS
 import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherSnackbarHost
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.DisposableEffect
@@ -1728,7 +1729,10 @@ private fun HomeItemView(
             Rect(Offset(cell.left + (cell.width - icon) / 2f, cell.top + (cell.height - block) / 2f), Size(icon, icon))
         }
     }
-    ItemTile(
+    // 小のフォルダだけ、長押しと認めるまでを短くする（すぐ動かせばスワイプ、一瞬止めれば中のアプリが広がる）
+    val config = LocalViewConfiguration.current
+    val quick = remember(config) { object : androidx.compose.ui.platform.ViewConfiguration by config { override val longPressTimeoutMillis = FOLDER_PAD_WAIT_MS } }
+    CompositionLocalProvider(LocalViewConfiguration provides if (item is FolderItem && onFolderSlide != null) quick else config) { ItemTile(
         image = image,
         label = label,
         iconSize = iconSize,
@@ -1768,7 +1772,7 @@ private fun HomeItemView(
                     },
                 )
             },
-    )
+    ) }
 }
 
 /** ドック（FR-003・FR-038・FR-039）。背景のあり・なし、角丸・不透明度は個別の設定。種類と強さは共通の透過効果。 */

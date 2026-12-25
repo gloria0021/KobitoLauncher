@@ -84,6 +84,8 @@ const val FOLDER_HOVER_MS = 350L
  * 戻ってきたフォルダは [FOLDER_SLIDE_LAND] の勢いで弾む。
  */
 const val FOLDER_SLIDE_STAY_MS = 2600L
+/** 小のフォルダに指を置いてから、中のアプリが広がるまで。端末の長押し（0.4〜0.5 秒）では待たされた。0.15・0.2・0.25 秒を実機で比べて決めた（マスター指定 2026-12-25）。 */
+const val FOLDER_PAD_WAIT_MS = 150L
 const val FOLDER_SLIDE_HOME_FADE = 0.6f
 const val FOLDER_SLIDE_HOME_SCALE = 0.95f
 const val FOLDER_SLIDE_LAND = 3f
