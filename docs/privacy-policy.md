@@ -39,7 +39,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 次の情報は、本アプリの動作のために端末の中だけに保存します。
 
 - ホームの配置（アイコン・フォルダ・ウィジェットの位置）、非表示にしたアプリ、利用者が変えたアプリの名前とアイコン（写真から選んだアイコンの絵を含む）、設定
-- フィードで受け取った記事と画像（7 日分）、保存した記事、読んだ印、一覧から消した印、記事の翻訳
+- フィードで受け取った記事と画像（7 日分）、保存した記事、読んだ印、記事の翻訳
 - 本アプリで選んだ壁紙の画像（写真の選択画面で利用者が選んだもの。同じ画像を端末の壁紙にも設定します）
 
 これらは Android のバックアップには含めません。利用者が設定の「エクスポート」を選んだときだけ、配置と設定を 1 つのファイルにして、利用者が選んだ保存先に書き出します。壁紙の画像・写真から選んだアイコンの絵・通知の件数は書き出しません。本アプリを削除すると、これらの情報も削除されます。
@@ -107,7 +107,7 @@ On supported devices, when you turn on "Translate with on-device AI", the headli
 The app stores the following on your device only, to work:
 
 - Your home screen layout (positions of icons, folders, and widgets), hidden apps, app names and icons you changed (including icons you picked from your photos), and settings
-- Articles and images received for the feed (7 days), saved articles, which articles you opened or hid, and translations of articles
+- Articles and images received for the feed (7 days), saved articles, which articles you opened, and translations of articles
 - The wallpaper image you chose in the app (picked by you in the photo picker; the same image is also set as the device wallpaper)
 
 These are not included in Android backups. Only when you choose "Export" in settings, the layout and settings are written to one file at the location you choose. The wallpaper image, icons picked from your photos, and notification counts are not exported. Uninstalling the app deletes this information.

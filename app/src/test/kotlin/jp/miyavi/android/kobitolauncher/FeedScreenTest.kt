@@ -140,13 +140,14 @@ class FeedScreenTest {
         val hold = s.at(0.4f, 0.4f)
         s.drag(android.os.SystemClock.uptimeMillis(), hold, hold, steps = 1) {
             s.pass(330); s.shot("v1_hold")
-            s.pass(500)
-            assertEquals("左へも動かせるので、離すまでは決めない", 0, app.feed.cache.value!!.articles.count { it.saved })
+            // 決まった直後（色が広がっていく）を続けて撮る
+            repeat(6) { s.pass(32); s.shot("u$it") }
+            s.pass(64); s.shot("v2_spread")
+            assertEquals("指を離す前に決まる", 1, app.feed.cache.value!!.articles.count { it.saved })
+            assertNull("印が着くまで、保存ボタンは出さない", s.described(savedOnly))
+            s.pass(220); s.shot("v3_gather"); s.pass(150); s.shot("v4_fly"); s.pass(130); s.shot("v5_fly")
         }
-        assertEquals(1, app.feed.cache.value!!.articles.count { it.saved })
-        assertNull("印が着くまで、保存ボタンは出さない", s.described(savedOnly))
-        s.shot("v2_spread"); s.pass(150); s.shot("v3_gather"); s.pass(150); s.shot("v4_fly")
-        s.pass(1200)
+        s.pass(900)
         assertEquals(1, app.feed.cache.value!!.articles.count { it.saved })
         assertEquals("長押しでは記事もメニューも開かない", 1f, a.originalFeed.progress, 0.001f)
         assertTrue("設定ボタンの左", s.described(savedOnly)!!.boundsInRoot.right <= s.described("フィードの設定")!!.boundsInRoot.left)
@@ -166,46 +167,6 @@ class FeedScreenTest {
         // 途中まで引いて戻すと、開いたまま
         s.swipe(s.at(0.9f, 0.7f), s.at(0.7f, 0.7f), steps = 30); s.pass(700)
         assertEquals(1f, a.originalFeed.progress, 0.001f)
-    }
-
-    /** 長押しで浮かせて左で消す・右で保存。戻して離せば何もしない。面は動かず、消した記事は「元に戻す」で戻る。 */
-    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.hide"]) fun liftsThenHidesOrSaves() = home(layout = FeedLayout.List, glass = true) { s, a ->
-        s.openFeed(a)
-        fun hidden() = app.feed.cache.value!!.articles.filter { it.hidden }
-        fun saved() = app.feed.cache.value!!.articles.count { it.saved }
-        val at = s.at(0.5f, 0.4f)
-        fun slide(dx: Float, dy: Float = 0f, shot: String? = null, back: Boolean = false) {
-            val d = s.decor.resources.displayMetrics.density; val to = at + Offset(dx, dy) * d
-            val down = android.os.SystemClock.uptimeMillis()
-            s.press(down, at); s.pass(700)
-            for (i in 1..10) { s.moveTo(down, at + (to - at) * (i / 10f)); s.pass(16) }
-            s.pass(300); shot?.let(s::shot)
-            assertEquals("面は動かない", 1f, a.originalFeed.progress, 0.001f)
-            if (back) for (i in 9 downTo 0) { s.moveTo(down, at + (to - at) * (i / 10f)); s.pass(16) }
-            s.lift(down, if (back) at else to)
-        }
-        slide(-150f, back = true); s.pass(700)
-        assertEquals("戻して離した", 0 to 0, hidden().size to saved())
-        slide(0f, dy = 60f); s.pass(700)
-        assertEquals("縦にずれた", 0 to 0, hidden().size to saved())
-        slide(-50f); s.pass(700)
-        assertEquals("境まで届いていない", 0 to 0, hidden().size to saved())
-        slide(-150f, shot = "h1_left"); s.pass(120); s.shot("h2_out")
-        // お知らせの時間切れは実時間で数える。描くのが遅いと先に消えるので、出たらすぐ押す
-        var n = 0; while (s.find("元に戻す") == null) { assertTrue("お知らせが出る", n++ < 60); s.pass(16) }
-        assertEquals(1 to 0, hidden().size to saved())
-        val name = hidden()[0].title.substringBefore(" 折り") + " "
-        assertNotNull(s.find("記事を非表示にしました"))
-        s.touch(s.find("元に戻す")!!.boundsInRoot.center, 40); s.pass(1200); s.shot("h4_undone")
-        assertEquals(0, hidden().size); assertTrue(s.reads(name))
-        assertNull("戻った記事を、新しい記事と数えない", s.find("新しい記事 1 件"))
-        slide(-150f); s.pass(1500); s.shot("h3_closed")
-        assertTrue("一覧から消える", !s.reads(hidden().single().title.substringBefore(" 折り") + " "))
-        slide(150f, shot = "h5_right"); s.pass(1500)
-        assertEquals(1 to 1, hidden().size to saved())
-        assertEquals("ただ左へ払えば、いつもどおり閉じる", 1f, a.originalFeed.progress, 0.001f)
-        s.swipe(s.at(0.85f, 0.4f), s.at(0.15f, 0.4f)); s.pass(700)
-        assertEquals(0f, a.originalFeed.progress, 0.001f); assertEquals(1, hidden().size)
     }
 
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.invite"]) fun asksBeforeConnecting() = home(count = 0, consent = false, withSites = false) { s, a ->

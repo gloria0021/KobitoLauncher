@@ -13,11 +13,11 @@ object FeedOrder {
 
     fun isFresh(a: FeedArticle, now: Long) = now - a.time < KEEP_DAYS * DAY_MS
 
-    /** 7 日以内の、非表示にしていない記事を新しい順に。同じ記事はまとめ、同じ日の中で 1 つのサイトが続きすぎないように混ぜる。 */
+    /** 7 日以内の記事を新しい順に。同じ記事はまとめ、同じ日の中で 1 つのサイトが続きすぎないように混ぜる。 */
     fun arrange(articles: List<FeedArticle>, sites: Set<String>, muted: List<String>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<FeedArticle> {
         val words = muted.map(FeedText::titleKey).filter { it.isNotEmpty() }
         val left = articles.asSequence()
-            .filter { !it.hidden && it.site in sites && isFresh(it, now) }
+            .filter { it.site in sites && isFresh(it, now) }
             .filterNot { a -> words.isNotEmpty() && (FeedText.titleKey(a.title) + " " + FeedText.titleKey(a.summary)).let { t -> words.any { it in t } } }
             .sortedWith(compareByDescending<FeedArticle> { it.time }.thenBy { it.id })
             .distinctBy { it.id }
@@ -41,7 +41,7 @@ object FeedOrder {
     /** 並びを作り直さなくてよいか（画像が届いた・読んだ、だけの違い）。[words] は、ミュートの言葉があって説明の文も見るとき。 */
     fun sameOrder(a: List<FeedArticle>, b: List<FeedArticle>, words: Boolean): Boolean = a === b || a.size == b.size && a.indices.all { i ->
         val x = a[i]; val y = b[i]
-        x === y || x.id == y.id && x.time == y.time && x.site == y.site && x.saved == y.saved && x.hidden == y.hidden && x.title == y.title && (!words || x.summary == y.summary)
+        x === y || x.id == y.id && x.time == y.time && x.site == y.site && x.saved == y.saved && x.title == y.title && (!words || x.summary == y.summary)
     }
 
     fun day(time: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()

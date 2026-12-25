@@ -285,9 +285,6 @@
     <string name="feed_now">たった今</string>
     <string name="feed_save">保存</string>
     <string name="feed_unsave">保存を外す</string>
-    <string name="feed_hide">一覧から消す</string>
-    <string name="feed_hidden">記事を非表示にしました</string>
-    <string name="feed_unsaved">保存から外しました</string>
     <string name="feed_saved_cd">保存済み</string>
     <string name="feed_share">共有</string>
     <string name="feed_read_site">サイトで読む</string>

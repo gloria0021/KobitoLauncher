@@ -204,7 +204,7 @@ class FeedRepository(
                 FeedArticle(
                     id = id, site = had?.site ?: g.site.url, siteName = had?.siteName ?: g.site.name, title = e.title,
                     summary = e.summary.ifEmpty { had?.summary.orEmpty() }, added = e.summary.isEmpty() && had?.added == true, link = e.link, time = time, feedImage = e.image,
-                    saved = had?.saved == true, read = had?.read == true, hidden = had?.hidden == true,
+                    saved = had?.saved == true, read = had?.read == true,
                     picture = had?.picture?.takeIf { image == null && !it.retry },
                 )
             }
@@ -425,14 +425,6 @@ class FeedRepository(
     }
 
     suspend fun markRead(id: String) = update { c -> c.copy(articles = c.articles.map { if (it.id == id && !it.read) it.copy(read = true) else it }) }
-
-    /** 一覧から消す・戻す。画像は「元に戻す」のために、7 日の片付けまで残す。 */
-    suspend fun setHidden(article: FeedArticle, hidden: Boolean) = update { c ->
-        val has = c.articles.any { it.id == article.id }
-        if (!has && hidden) c
-        else if (!has) mended(c.copy(articles = c.articles + article.copy(hidden = false)))
-        else c.copy(articles = c.articles.map { if (it.id == article.id) it.copy(hidden = hidden) else it })
-    }
 
     /** 画像の設定が変わった: 調べられなかった記事を試し直す。 */
     suspend fun retryPictures() = update { c -> c.copy(articles = c.articles.map { if (it.picture != null && it.picture.key == null) it.copy(picture = null) else it }) }

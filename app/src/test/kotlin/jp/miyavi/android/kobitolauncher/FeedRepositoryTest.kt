@@ -224,21 +224,6 @@ class FeedRepositoryTest {
         assertTrue(store.feedConsent.first())
     }
 
-    /** 消した記事は、更新でまた届いても消えたまま。戻せば戻る。保存と読んだ印はそのまま。 */
-    @Test @Config(instrumentedPackages = ["kobito.repo.hide"]) fun hiddenStaysHidden(): Unit = runBlocking {
-        setUp(site("a"))
-        web["https://a.example/feed"] = rss("a", 1 to "", 2 to "")
-        val r = repo()
-        r.ready(); r.setConsent(true); r.refresh(force = true)
-        fun of(n: Int) = r.cache.value!!.articles.first { it.title == "a $n" }
-        r.setSaved(of(1), true); r.setHidden(of(1), true); r.setHidden(of(2), true)
-        web["https://a.example/feed"] = rss("a", 1 to "", 2 to "", 3 to "")
-        r.refresh(force = true)
-        assertEquals(listOf(true, true, false), listOf(1, 2, 3).map { of(it).hidden })
-        assertTrue("保存はそのまま", of(1).saved)
-        r.setHidden(of(2), false); assertFalse(of(2).hidden)
-    }
-
     /** 保存した記事の画像は勝手に消えない場所へ、外したらキャッシュの場所へ戻る。消えた画像は取り直し、7 日を過ぎたら通信なしで片付ける。 */
     @Test @Config(instrumentedPackages = ["kobito.repo.places"]) fun savedPicturesStay(): Unit = runBlocking {
         val s = setUp(site("a"))

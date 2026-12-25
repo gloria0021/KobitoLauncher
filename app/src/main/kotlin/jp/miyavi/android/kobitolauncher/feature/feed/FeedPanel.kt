@@ -297,9 +297,7 @@ fun FeedPanel(
     LaunchedEffect(shown.lastOrNull()?.id) { lastShown = shown.lastOrNull()?.id ?: lastShown }
     val more = list != null && list.size > limit
     // 一度出したカードの形は、画像の結果で変えない。上に新しい記事が入ったら、並びごと決め直す
-    val kept = remember(tab, settings.feedLayout) { HashMap<String, FeedOrder.Kind>() }
-    // 一番上を消しただけ（次の記事はもう出ていた）なら、ほかのカードの形は変えない
-    if (shown.firstOrNull()?.id.let { it != null && it !in kept }) kept.clear()
+    val kept = remember(tab, settings.feedLayout, shown.firstOrNull()?.id) { HashMap<String, FeedOrder.Kind>() }
     val templates = remember(cache?.status) { cache?.status.orEmpty().filterValues { it.template }.keys }
     val entries = remember(shown, settings.feedLayout, settings.feedFillImages, sites, templates, kept) { entriesOf(context, shown, settings, templates, kept) }
     // 画像が無かった場所が閉じる間は、下のカードをその動きにぴったり付ける（別のばねで追わせると、間が空いて見える）
@@ -415,17 +413,6 @@ fun FeedPanel(
         return when (b.index - a.index) { 1 -> 1f; -1 -> -1f; 2 -> 0.4f; -2 -> -0.4f; else -> 0f }
     }
     fun save(a: FeedArticle, on: Boolean) { scope.launch { repo.setSaved(a, on) } }
-    /** 一覧から消す。保存の一覧では、保存から外す。どちらも「元に戻す」で戻せる。 */
-    fun hide(a: FeedArticle) {
-        val fromSaved = tab == TAB_SAVED
-        flights.drop(a.id)
-        scope.launch { if (fromSaved) repo.setSaved(a, false) else repo.setHidden(a, true) }
-        notify(resources.getString(if (fromSaved) R.string.feed_unsaved else R.string.feed_hidden)) {
-            // 戻った記事を、新しく届いた記事とみなさない
-            known = known?.plus(a.id)
-            scope.launch { if (fromSaved) repo.setSaved(a, true) else repo.setHidden(a, false) }
-        }
-    }
     fun openArticle(card: Entry.Card, from: Rect) {
         scope.launch { repo.markRead(card.article.id) }
         open = OpenArticle(card.article, card.kind, card.picture, card.waiting, from)
@@ -517,7 +504,7 @@ fun FeedPanel(
                                 article = e.article.translated(wordsOf(e.article)), kind = e.kind, picture = e.picture, waiting = e.waiting,
                                 sink = Modifier.feedSink(state, e, feed, pull, fresh, { fresh = fresh - e.key }, removed, side, with(density) { bar.toPx() }),
                                 onOpen = { openArticle(e, it) },
-                                onSave = { save(e.article, !e.article.saved) }, onHide = { hide(e.article) }, flights = flights,
+                                onSave = { save(e.article, !e.article.saved) }, flights = flights,
                                 extraActions = listOf(stringResource(R.string.feed_share) to { actions.shareLink(e.article.title, e.article.link) }, stringResource(R.string.feed_open_site) to { actions.openLink(e.article.link, Rect.Zero) }),
                                 modifier = place.padding(horizontal = Dimens.feedSide).padding(bottom = if (e.bottom) Spacing.m else 3.dp)
                                     // 開いた記事は、開いた面がそのカード自身なので、元の場所には出さない

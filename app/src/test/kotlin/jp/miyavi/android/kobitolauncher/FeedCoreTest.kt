@@ -186,9 +186,6 @@ class FeedCoreTest {
         val b = a.map { it.copy(read = true, picture = jp.miyavi.android.kobitolauncher.core.feed.FeedPicture("k")) }
         assertTrue(FeedOrder.sameOrder(a, b, words = true))
         assertFalse(FeedOrder.sameOrder(a, a.map { it.copy(saved = true) }, words = false))
-        val hid = a.map { if (it.id == "1") it.copy(hidden = true) else it }
-        assertFalse(FeedOrder.sameOrder(a, hid, words = false))
-        assertEquals("消した記事だけが並びから抜ける", listOf("2", "0"), FeedOrder.arrange(hid, setOf("s"), emptyList(), 10).map { it.id })
         assertTrue(FeedOrder.sameOrder(a, a.map { it.copy(summary = "別") }, words = false))
         assertFalse("ミュートの言葉は説明の文も見る", FeedOrder.sameOrder(a, a.map { it.copy(summary = "別") }, words = true))
         assertFalse(FeedOrder.sameOrder(a, a.drop(1), words = false))
