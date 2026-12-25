@@ -389,7 +389,7 @@ class FeedScreenTest {
             assertEquals("先に組んだだけでは通信しない", emptyList<String>(), asked.toList())
             s.openFeed(a); s.pass(300)
             assertTrue(asked.isNotEmpty())
-            repeat(10) { s.swipe(s.at(0.5f, 0.9f), s.at(0.5f, 0.15f), steps = 6); s.pass(300) }
+            repeat(10) { s.swipe(s.at(0.5f, 0.9f), s.at(0.5f, 0.15f), steps = 6); s.pass(100) }
             assertTrue("画像が 1 枚も届かなくても、続きが読める", (12..24).any { s.reads("記事 $it ") })
             assertTrue(app.feed.cache.value!!.articles.all { it.picture == null })
             s.swipe(s.at(0.85f, 0.5f), s.at(0.15f, 0.5f)); s.pass(900)
