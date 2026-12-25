@@ -299,7 +299,7 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
             },
         )
         GlassInk(face, band) {
-        // 選んだものの後ろの、透ける背景と透ける縁（伸びる円の 2。マスター選択 2026-12-25）
+        // 選んだものの後ろの、透ける背景（縁は付けない。マスター指定 2026-12-25）
         val mark = glassMark()
         val fill = if (mark.luminance() > 0.5f) PICK_FILL_BRIGHT else PICK_FILL_DEEP
         fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChosen() {
@@ -307,7 +307,6 @@ fun FolderSlideLayer(slide: FolderSlide, folder: FolderItem, state: HomeUiState,
             if (shown <= 0f) return
             row.mark(chosen)
             drawPath(chosen, mark, alpha = fill * shown)
-            drawPath(chosen, mark, alpha = PICK_EDGE * shown, style = androidx.compose.ui.graphics.drawscope.Stroke(PICK_EDGE_WIDTH.toPx()))
         }
         Box(Modifier.fillMaxSize().drawWithContent {
             row.watch()
@@ -400,11 +399,9 @@ private fun smooth(from: Float, to: Float, v: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-/** 選んだものの後ろの背景の濃さ（明るい色・濃い色）と、重ねる縁の濃さ・太さ。 */
+/** 選んだものの後ろの背景の濃さ（明るい色・濃い色）。 */
 private const val PICK_FILL_BRIGHT = 0.46f
 private const val PICK_FILL_DEEP = 0.38f
-private const val PICK_EDGE = 0.5f
-private val PICK_EDGE_WIDTH = Dp(2.6f)
 /** 選んだものの名前の大きさ（ふだんの名前に対する倍率）・隣の名前との間。 */
 private const val PICK_TEXT = 1.16f
 private val NAME_GAP = androidx.compose.ui.unit.Dp(6f)
