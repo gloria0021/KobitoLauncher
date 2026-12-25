@@ -224,6 +224,10 @@ private fun Block(
         val titleStyle = title.copy(fontWeight = FontWeight.SemiBold)
         val metaStyle = if (ongoing) meta.copy(fontWeight = FontWeight.Bold) else meta
         val ownerStyle = meta.copy(lineHeight = 1.2.em)
+        // 詰めたときの題 1 行の高さ。字体ごとに違うので、実際に測る
+        val tightStyle = titleStyle.copy(lineHeight = 1.2.em)
+        val tightLine = remember(name, tightStyle, density) { with(density) { measurer.measure(name, tightStyle, maxLines = 1, softWrap = false).size.height.toDp() } }
+        val leastLine = tightLine * FIT_LEAST
         // 名前を置く場所。題・時刻・上に重なる予定のどれとも重ならない所を探す
         val ownerSize = remember(owner, ownerStyle, padX, density) { owner?.let { with(density) { measurer.measure(it, ownerStyle, maxLines = 1, softWrap = false).size.let { t -> t.width.toDp() + padX * 2 to t.height.toDp() + Spacing.xs } } } }
         val inside = w - stackPad; val bottom = h - stackPad
@@ -254,13 +258,18 @@ private fun Block(
             }
         }
         // 入らなければ、時刻をやめて題を詰める（いつの予定かは、帯の位置で分かる）
-        val tight = normal == null && owner != null && inner - ownerH >= line * TIGHT_TITLE + Spacing.xxs * 2
+        // 下げる 3dp と上下の余白 2dp ずつを引いても、いちばん低い 1 行が入るときだけよける
+        val tightUnder = under(inner - ownerH, leastLine + 3.dp)
+        // 名前を入れると題が今の線をよけられなくなるなら、題を先にする（名前は出さない）
+        val tight = normal == null && owner != null && inner - ownerH >= leastLine + Spacing.xxs * 2 && (tightUnder || !fullUnder)
         val titleRoom = if (tight) inner - ownerH else inner
         val ownerAt = normal ?: if (tight) spot(listOf(OwnerSpot.Area(0f, 0f, inside.value, titleRoom.value))) else null
         val showMeta = roomForMeta && !(tight && ownerAt != null)
         // 詰めたときは、名前の分を引いた高さの中だけでよける
         val packed = tight && ownerAt != null
-        val under = if (packed) under(titleRoom, line * TIGHT_TITLE) else fullUnder
+        val under = if (packed) tightUnder else fullUnder
+        // 自動の縮小は、1 行に収まる題の高さを見ない（字の下が切れた）。使える高さから上限を決める
+        val titleMost = if (packed) title.fontSize * ((titleRoom - (if (under) lineAt!! + 3.dp else 0.dp) - Spacing.xxs * 2) / tightLine).coerceIn(FIT_LEAST, 1f) else title.fontSize
         val split = !packed && fullSplit
         val slide by animateFloatAsState(if (under) lineAt!!.value + 3f else 0f, motion.defaultSpatialSpec(), label = "dayTitleDodge")
         val slideMeta by animateFloatAsState(if (split) lineAt!!.value + 2f - line.value else 0f, motion.defaultSpatialSpec(), label = "dayMetaDodge")
@@ -285,10 +294,11 @@ private fun Block(
         ) {
             Column(Modifier.size(w, (if (ownerAt != null) titleRoom else inner).coerceAtLeast(1.dp)).padding(horizontal = padX, vertical = Spacing.xxs)) {
                 Text(
-                    name, color = text, style = if (packed) titleStyle.copy(lineHeight = 1.2.em) else titleStyle, overflow = TextOverflow.Ellipsis,
-                    maxLines = if (packed) ((titleRoom - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / (line * TIGHT_TITLE)).toInt().coerceIn(1, 4) else ((inner - (if (showMeta) metaLine else 0.dp) - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4),
-                    autoSize = TextAutoSize.StepBased(minFontSize = title.fontSize * FIT_LEAST, maxFontSize = title.fontSize, stepSize = 0.5.sp),
-                    modifier = Modifier.weight(1f, fill = false).graphicsLayer { translationY = slide.dp.toPx() },
+                    name, color = text, style = if (packed) tightStyle else titleStyle, overflow = TextOverflow.Ellipsis,
+                    maxLines = if (packed) ((titleRoom - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / leastLine).toInt().coerceIn(1, 4) else ((inner - (if (showMeta) metaLine else 0.dp) - slide.dp.coerceAtLeast(0.dp) - Spacing.xs) / line).toInt().coerceIn(1, 4),
+                    autoSize = TextAutoSize.StepBased(minFontSize = title.fontSize * FIT_LEAST, maxFontSize = titleMost, stepSize = 0.5.sp),
+                    // 詰めたときは、下げた残りの高さに合わせて字を縮める（絵だけ下げると、短い題が縮まず名前に重なった。レビュー 2026-12-25）
+                    modifier = Modifier.weight(1f, fill = false).then(if (packed) Modifier.padding(top = slide.dp.coerceAtLeast(0.dp)) else Modifier.graphicsLayer { translationY = slide.dp.toPx() }),
                 )
                 if (showMeta) Text(left ?: range, color = text.copy(alpha = if (ongoing) 1f else 0.85f), style = metaStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { translationY = (slide + slideMeta).dp.toPx() })
             }
@@ -299,8 +309,6 @@ private fun Block(
 
 private const val LIFT = 0.015f
 private const val FIT_LEAST = 0.72f
-/** 詰めたときの題の、いちばん低い 1 行（ふだんの行の高さに対する割合）。 */
-private const val TIGHT_TITLE = 0.61f
 private val GLOW = 46.dp
 /** これより細い帯は、時刻をやめて題だけにする。 */
 private val MIN_META = 84.dp
