@@ -6,6 +6,7 @@
 #
 #   scripts/release.sh 1.0.0              # 外に出す前（Push の前）に一度確かめる
 #   scripts/release.sh 1.0.0 --yes        # 確かめずに最後まで進める
+#   scripts/release.sh 1.0.0 --skip=FeedScreenTest,FolderSlideScreenTest   # 直前に済ませた重い試験を除く（マスターが認めた版だけ）
 #
 # 署名の鍵（アップロード鍵）は ~/.gradle/gradle.properties の KOBITO_* から読む（レポジトリには置かない）:
 #   KOBITO_STORE_FILE=/path/to/kobito-upload.jks
@@ -16,9 +17,11 @@ cd "$(git rev-parse --show-toplevel)"
 VERSION=${1:?版を指定してください（例: scripts/release.sh 1.0.0）}
 shift
 YES=false
+SKIP=
 for arg in "$@"; do
   case $arg in
     --yes) YES=true ;;
+    --skip=*) SKIP=${arg#--skip=} ;;
     *) echo "知らない指定です: $arg" >&2; exit 1 ;;
   esac
 done
@@ -49,7 +52,8 @@ sed -i "s/versionCode = $CODE/versionCode = $((CODE + 1))/; s/versionName = \"[^
 grep -E 'versionCode|versionName' "$GRADLE_FILE"
 
 step "確認一式（Release の lint・テスト）"
-./gradlew :app:lintRelease :app:testDebugUnitTest -q \
+[ -z "$SKIP" ] || echo "除く試験: $SKIP"
+./gradlew :app:lintRelease :app:testDebugUnitTest ${SKIP:+-PskipTests="$SKIP"} -q \
   || { git checkout -- "$GRADLE_FILE"; fail "確認一式が通りませんでした（版は元に戻しました）"; }
 
 step "コミットとタグ v$VERSION"

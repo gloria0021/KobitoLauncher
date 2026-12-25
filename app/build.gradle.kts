@@ -76,6 +76,8 @@ android {
                 it.maxHeapSize = "3g"
                 // 選んで走らせるとき（--tests）は作り直さない（走らせないクラスの分まで作り直して、2 倍以上かかった）
                 it.forkEvery = if (gradle.startParameter.taskRequests.any { r -> "--tests" in r.args }) 0 else 1
+                // リリースの前に済ませた重い試験だけを除く（scripts/release.sh の --skip）
+                (project.findProperty("skipTests") as String?)?.split(',')?.forEach { name -> it.filter.excludeTestsMatching("*.$name") }
             }
         }
     }
