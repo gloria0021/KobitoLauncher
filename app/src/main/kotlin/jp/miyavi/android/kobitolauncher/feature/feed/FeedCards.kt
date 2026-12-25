@@ -23,7 +23,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +58,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -275,7 +280,8 @@ internal fun FeedCardFace(article: FeedArticle, kind: FeedOrder.Kind, picture: S
 }
 
 /**
- * 一覧の 1 枚。押すと開き、長押しで保存する・外す（マスター指定 2026-12-24。前は右へ払って保存、長押しでメニュー）。横の動きは取らずに面へ渡す（FR-034）。[sink] は奥へ沈む動き（FeedPanel）。
+ * 一覧の 1 枚。押すと開き、長押しで浮く。そのまま離すか右で保存する・外す、左で一覧から消す（[FeedSwipe]。マスター選択 2026-12-25）。
+ * 浮く前の横の動きは取らずに面へ渡す（FR-034）。[sink] は奥へ沈む動き（FeedPanel）。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -288,6 +294,8 @@ internal fun FeedCard(
     sink: Modifier,
     onOpen: (Rect) -> Unit,
     onSave: () -> Unit,
+    /** 左へ払い出した。 */
+    onHide: () -> Unit,
     /** 保存の印を、保存ボタンへ飛ばす所。 */
     flights: SaveFlights,
     extraActions: List<Pair<String, () -> Unit>>,
@@ -298,12 +306,17 @@ internal fun FeedCard(
     val colors = MaterialTheme.colorScheme
     val bounds = rememberBoundsRef()
     var pressed by remember { mutableStateOf(false) }
-    val press by animateFloatAsState(if (pressed) PRESS_SCALE + (1f - PRESS_SCALE) / 2 else 1f, motion.fastSpatialSpec(), label = "feedPress")
+    val side = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val swipe = remember(article.id, density, side) { with(density) { FeedSwipe(FeedSwipe.GO.toPx(), FeedSwipe.STILL.toPx(), side) } }
+    val swiping by remember(swipe) { derivedStateOf { swipe.lifted || swipe.x != 0f } }
+    val press by animateFloatAsState(if (swipe.lifted) LIFT_SCALE else if (pressed) PRESS_SCALE + (1f - PRESS_SCALE) / 2 else 1f, motion.fastSpatialSpec(), label = "feedPress")
     val burst = remember(article.id) { SaveBurst() }
     val scope = rememberCoroutineScope()
     val removed = rememberAnimationsRemoved()
     val badge by animateFloatAsState(if (article.saved && !burst.running) 1f else 0f, motion.defaultSpatialSpec(), label = "feedSaved")
     val save by rememberUpdatedState(onSave)
+    val hide by rememberUpdatedState(onHide)
     val open by rememberUpdatedState(onOpen)
     val saved by rememberUpdatedState(article.saved)
     // 演出はカードと一緒に終わる。途中で画面の外へ出ても、保存は済んでいる
@@ -319,8 +332,11 @@ internal fun FeedCard(
             } finally { if (!flown) flights.drop(article.id) }
         }
     }
+    fun toggleSave() { haptics.toggle(!saved); if (saved) flights.drop(article.id) else celebrate(); save() }
+    val back = motion.defaultSpatialSpec<Float>()
     val listMoving = LocalFeedMoving.current
     val context = LocalContext.current
+    val hideLabel = stringResource(R.string.feed_hide)
     val saveLabel = stringResource(if (article.saved) R.string.feed_unsave else R.string.feed_save)
     val spoken = listOfNotNull(article.title, article.siteName, feedAge(context, article.time), if (article.saved) stringResource(R.string.feed_saved_cd) else null).joinToString("、")
     Box(modifier.fillMaxWidth()) {
@@ -329,23 +345,63 @@ internal fun FeedCard(
                 .fillMaxWidth()
                 .graphicsLayer { scaleX = press; scaleY = press }
                 .then(sink)
-                .feedFace(kind) { listMoving(); press }
                 .trackBounds(bounds)
-                .then(burst.paint(colors.primaryContainer, colors.primary, over = kind == FeedOrder.Kind.Hero && picture != null))
-                .pointerInput(article.id) {
-                    detectTapGestures(
-                        onPress = { at -> pressed = true; val up = kotlinx.coroutines.CompletableDeferred<Unit>(); if (!removed && !saved) scope.launch { burst.press(at) { up.await() } }; try { tryAwaitRelease() } finally { up.complete(Unit); pressed = false } },
-                        onTap = { open(bounds.value) },
-                        onLongPress = { pressed = false; haptics.toggle(!saved); if (saved) flights.drop(article.id) else celebrate(); save() },
-                    )
+                .pointerInput(article.id, swipe) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        if (swipe.leaving) return@awaitEachGesture
+                        pressed = true
+                        val up = kotlinx.coroutines.CompletableDeferred<Unit>()
+                        if (!removed && !saved) scope.launch { burst.press(down.position) { up.await() } }
+                        try {
+                            var tap: PointerInputChange? = null
+                            // 決まる前に動いたら、スクロールか面の出し入れが取る（ここでは何もしない）
+                            val long = try { withTimeout(viewConfiguration.longPressTimeoutMillis) { tap = waitForUpOrCancellation() }; false } catch (_: PointerEventTimeoutCancellationException) { true }
+                            if (!long) { tap?.let { it.consume(); open(bounds.value) }; return@awaitEachGesture }
+                            pressed = false
+                            swipe.grab(); haptics.grab()
+                            var done = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val c = event.changes.firstOrNull { it.id == down.id }
+                                // 指が増えた・ほかに取られたら、何もせずに戻す
+                                if (c == null || c.isConsumed || event.changes.count { it.pressed } > 1) break
+                                if (c.changedToUpIgnoreConsumed()) { c.consume(); done = true; break }
+                                val d = c.position - down.position
+                                if (swipe.move(d.x, d.y)) haptics.threshold()
+                                if (swipe.hasMoved) up.complete(Unit)
+                                c.consume()
+                            }
+                            when (if (done) swipe.verdict() else FeedSwipe.Verdict.Nothing) {
+                                FeedSwipe.Verdict.Hide -> scope.launch { try { swipe.leave(bounds.value.width, removed) } finally { hide() } }
+                                FeedSwipe.Verdict.Save -> { toggleSave(); scope.launch { swipe.back(back, removed) } }
+                                FeedSwipe.Verdict.Nothing -> scope.launch { swipe.back(back, removed) }
+                            }
+                        } finally { up.complete(Unit); pressed = false }
+                    }
                 }
                 .clearAndSetSemantics {
                     contentDescription = spoken
                     onClick { open(bounds.value); true }
                     onLongClick(saveLabel) { save(); true }
-                    customActions = extraActions.map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
+                    customActions = listOf(CustomAccessibilityAction(hideLabel) { hide(); true }) + extraActions.map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
                 },
         ) {
+            if (swiping) FeedSwipeUnder(swipe, side) { bounds.value.width }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val x = swipe.x
+                        translationX = x
+                        // ずれるほど、カードの角が丸く育つ
+                        clip = x != 0f
+                        if (x != 0f) shape = androidx.compose.foundation.shape.RoundedCornerShape(FEED_CORNER * (kotlin.math.abs(x) / 40.dp.toPx()).coerceAtMost(1f))
+                    }
+                    .feedFace(kind) { listMoving(); press; swipe.x }
+                    .then(burst.paint(colors.primaryContainer, colors.primary, over = kind == FeedOrder.Kind.Hero && picture != null)),
+            ) {
             FeedCardFace(article, kind, picture, waiting)
             // 保存した記事の印
             Box(
@@ -357,9 +413,13 @@ internal fun FeedCard(
                     .background(colors.primary, MaterialShapes.Cookie9Sided.toShape()),
                 contentAlignment = Alignment.Center,
             ) { Icon(painterResource(R.drawable.ic_huge_bookmark), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(Dimens.smallIcon)) }
+            }
         }
     }
 }
+
+/** 長押しで浮いたカードの大きさ。 */
+private const val LIFT_SCALE = 1.02f
 
 /** 見出しの行の数。 */
 private const val FEED_TITLE_LINES = 3

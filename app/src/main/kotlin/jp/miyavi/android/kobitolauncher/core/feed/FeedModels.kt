@@ -22,6 +22,8 @@ data class FeedArticle(
     val picture: FeedPicture? = null,
     /** [summary] は、記事のページの説明で補ったもの（決まり文句だと分かったら外す）。 */
     val added: Boolean = false,
+    /** 利用者が一覧から消した（マスター指定 2026-12-25）。7 日で片付くまで覚えておき、更新でまた出さない。保存していれば、保存の一覧には残る。 */
+    val hidden: Boolean = false,
 )
 
 /**

@@ -290,6 +290,9 @@
     <string name="feed_now">Just now</string>
     <string name="feed_save">Save</string>
     <string name="feed_unsave">Remove from saved</string>
+    <string name="feed_hide">Hide from feed</string>
+    <string name="feed_hidden">Article hidden</string>
+    <string name="feed_unsaved">Removed from saved</string>
     <string name="feed_saved_cd">Saved</string>
     <string name="feed_share">Share</string>
     <string name="feed_read_site">Read on site</string>
