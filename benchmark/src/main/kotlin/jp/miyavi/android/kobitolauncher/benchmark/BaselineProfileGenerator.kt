@@ -28,18 +28,27 @@ class BaselineProfileGenerator {
     private fun shell(command: String): String =
         androidx.test.uiautomator.UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()).executeShellCommand(command)
 
+    /** 閉じると画面が消えてロック画面になることがある。 */
+    private fun unlock() {
+        shell("input keyevent KEYCODE_WAKEUP")
+        shell("wm dismiss-keyguard")
+        android.os.SystemClock.sleep(1_000)
+    }
+
     private fun collect() = rule.collect(packageName = TARGET_PACKAGE, maxIterations = 4, stableIterations = 2) {
         // 画面が静まるのを待ちすぎない（ウィジェットが動いていると静まらず、1 操作ごとに 10 秒待っていた）
         androidx.test.uiautomator.Configurator.getInstance().waitForIdleTimeout = 800
+        unlock()
         seedHome()
+        // 初回は配置が裏で入るので、出るまで待つ
+        openHome()
+        target("app")
         for (state in postures()) {
             if (state != null) { device.executeShellCommand("cmd device_state state $state"); android.os.SystemClock.sleep(2_500) }
-            // 閉じると画面が消えてロック画面になることがある
-            device.wakeUp()
-            device.executeShellCommand("wm dismiss-keyguard")
-            android.os.SystemClock.sleep(1_000)
+            unlock()
+            // 落としてから開く。準備の画面から続けると、ホームの組み立てが「起動」に数えられない
+            killProcess()
             openHome()
-            // 初回は配置が裏で入るので、出るまで待つ
             target("app")
             try {
                 if (!wide) swipePages()

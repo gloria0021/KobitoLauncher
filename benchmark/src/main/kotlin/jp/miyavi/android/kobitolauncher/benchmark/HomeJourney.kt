@@ -29,7 +29,12 @@ fun MacrobenchmarkScope.openHome() {
             .setClassName(pkg, "$NAMESPACE.LauncherActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
-    check(device.wait(Until.hasObject(androidx.test.uiautomator.By.pkg(pkg)), 3_000))
+    // GPU を持たないエミュレーターは初めの描画に 5 秒以上かかり、「応答していません」が前に出ることがある。「待つ」を押して続ける
+    val until = android.os.SystemClock.uptimeMillis() + 20_000
+    while (!device.wait(Until.hasObject(By.pkg(pkg)), 3_000)) {
+        check(android.os.SystemClock.uptimeMillis() < until) { "ホームが前に出ていません" }
+        device.findObject(By.res("android", "aerr_wait"))?.click()
+    }
 }
 
 /** 2 面で出る広さか（specs/005-foldable FR-001）。 */
