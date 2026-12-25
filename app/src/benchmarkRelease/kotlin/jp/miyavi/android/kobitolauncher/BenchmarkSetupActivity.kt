@@ -44,6 +44,8 @@ class BenchmarkSetupActivity : ComponentActivity() {
                     translucency = true, dockBackground = true, glassStrength = 10,
                     calendarEnabled = true, feedEnabled = true, feedSites = SITES,
                     drawerPins = apps.take(7).map { "${it.component.packageName}/${it.component.className}" },
+                    // アプリの少ないエミュレーターでは、一覧が 1 画面に収まってスクロールを通らない
+                    home = if (apps.size < 40) s.home.copy(iconScale = 130) else s.home,
                 )
             }
             seedFeed()

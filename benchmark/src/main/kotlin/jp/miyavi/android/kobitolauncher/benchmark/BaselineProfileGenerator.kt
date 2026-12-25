@@ -34,14 +34,27 @@ class BaselineProfileGenerator {
         seedHome()
         for (state in postures()) {
             if (state != null) { device.executeShellCommand("cmd device_state state $state"); android.os.SystemClock.sleep(2_500) }
+            // 閉じると画面が消えてロック画面になることがある
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            android.os.SystemClock.sleep(1_000)
             openHome()
-            swipePages()
-            openAndScrollDrawer()
-            openAndCloseFolder()
-            slideInFolder()
-            dragInPlace("app")
-            walkSides()
-            openAppSettings()
+            // 初回は配置が裏で入るので、出るまで待つ
+            target("app")
+            try {
+                if (!wide) swipePages()
+                openAndScrollDrawer()
+                openAndCloseFolder()
+                slideInFolder()
+                dragInPlace("app")
+                walkSides()
+                openAppSettings()
+            } catch (e: Throwable) {
+                // 止まった所の画面を残す（失敗すると計測版が閉じ、あとからは見えない）
+                @Suppress("DEPRECATION")
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.externalMediaDirs.firstOrNull()?.let { device.takeScreenshot(java.io.File(it, "stopped-$state.png")) }
+                throw e
+            }
         }
     }
 }

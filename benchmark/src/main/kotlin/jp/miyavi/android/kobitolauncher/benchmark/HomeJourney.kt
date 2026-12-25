@@ -44,21 +44,44 @@ private fun MacrobenchmarkScope.sideSwipe(toRight: Boolean) {
     device.waitForIdle()
 }
 
-/** カレンダーとフィードを順に引き出し、ビューを切り替え、記事を開いて閉じ、ホームへ戻る。 */
+private val CALENDAR = By.pkg(TARGET_PACKAGE).desc(Pattern.compile("カレンダーの設定|Calendar settings"))
+private val FEED = By.pkg(TARGET_PACKAGE).desc(Pattern.compile("フィードの設定|Feed settings"))
+
+/** 左の [width] の中に、その面が出ているか。 */
+private fun MacrobenchmarkScope.stands(side: androidx.test.uiautomator.BySelector, width: Int) =
+    device.findObjects(side).any { o -> runCatching { o.visibleBounds.let { !it.isEmpty && it.centerX() in 0..width } }.getOrDefault(false) }
+
+private fun MacrobenchmarkScope.awaitSide(side: androidx.test.uiautomator.BySelector, width: Int, name: String) {
+    val until = android.os.SystemClock.uptimeMillis() + 3_000
+    while (!stands(side, width) && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(100)
+    check(stands(side, width)) { "$name が開いていません" }
+}
+
+/** カレンダーとフィードを順に引き出し、ビューを切り替え、記事を開いて閉じ、ホームへ戻る。ホームの 1 ページ目から始める。 */
 fun MacrobenchmarkScope.walkSides() {
     val w = (device.displayWidth * if (wide) 0.5f else 1f).toInt()
     val h = device.displayHeight
+    check(!stands(CALENDAR, device.displayWidth) && !stands(FEED, device.displayWidth)) { "ホームから始まっていません" }
     sideSwipe(toRight = true)
+    awaitSide(CALENDAR, w, "カレンダー")
     device.swipe(w / 2, (h * 0.7f).toInt(), w / 2, (h * 0.3f).toInt(), 14)
     device.waitForIdle()
     sideSwipe(toRight = true)
+    awaitSide(FEED, w, "フィード")
     repeat(3) { device.swipe(w / 2, (h * 0.8f).toInt(), w / 2, (h * 0.3f).toInt(), 10); device.waitForIdle() }
     device.click((w * 0.4f).toInt(), h / 2)
-    android.os.SystemClock.sleep(900)
+    val share = By.pkg(TARGET_PACKAGE).desc(Pattern.compile("共有|Share"))
+    check(device.wait(Until.hasObject(share), 3_000)) { "記事が開いていません" }
+    android.os.SystemClock.sleep(600)
     device.pressBack()
-    android.os.SystemClock.sleep(900)
+    check(device.wait(Until.gone(share), 3_000)) { "記事が閉じていません" }
+    android.os.SystemClock.sleep(600)
     repeat(2) { device.swipe(w / 2, (h * 0.35f).toInt(), w / 2, (h * 0.85f).toInt(), 10); device.waitForIdle() }
-    repeat(2) { sideSwipe(toRight = false) }
+    // 一覧が戻り切る前の払いは効かないことがあるので、ホームに着くまで払う
+    fun out() = stands(CALENDAR, device.displayWidth) || stands(FEED, device.displayWidth)
+    var left = 5
+    while (out() && left-- > 0) { sideSwipe(toRight = false); android.os.SystemClock.sleep(500) }
+    check(!out()) { "ホームへ戻っていません" }
 }
 
 /** 小のフォルダに指を置いて広げ、少し動かして選び、外へ出してやめる（アプリは開かない）。 */
@@ -71,8 +94,9 @@ fun MacrobenchmarkScope.slideInFolder() {
     device.waitForIdle()
 }
 
-/** ページ送り（左右）。 */
+/** ページ送り（左右）。2 面では計測用の 2 ページが両方見えていて送り先が無く、右への払いがカレンダーを引き出すので使わない。 */
 fun MacrobenchmarkScope.swipePages() {
+    check(!wide) { "2 面ではページ送りを測れません" }
     val w = device.displayWidth
     val h = device.displayHeight
     repeat(2) {
