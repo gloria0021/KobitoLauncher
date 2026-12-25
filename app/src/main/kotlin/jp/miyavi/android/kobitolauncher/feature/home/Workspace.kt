@@ -270,7 +270,8 @@ fun HomeGrid(
                             move(position.value.x.toFloat(), position.value.y + size.height / 2f)
                             // 大きくしたウィジェットは、新しい大きさで描いて、前の大きさから切り抜きを広げる（引き伸ばすと文字が歪む）
                             val d = drawnSize.value
-                            if (item is WidgetItem && (d.width < size.width || d.height < size.height)) {
+                            // 1px 未満の差は枠の大きさの端数（止まっていても切り抜かれたままになり、面の影が枠の形に途切れた。マスター指摘 2026-12-25）
+                            if (item is WidgetItem && (size.width - d.width >= 1f || size.height - d.height >= 1f)) {
                                 clip = true
                                 shape = RevealShape(d)
                             }

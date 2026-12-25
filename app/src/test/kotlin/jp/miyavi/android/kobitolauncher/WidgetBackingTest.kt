@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.FrameLayout
 import org.robolectric.RuntimeEnvironment
 import jp.miyavi.android.kobitolauncher.core.widgets.BackingShape
+import jp.miyavi.android.kobitolauncher.core.widgets.LauncherAppWidgetHostView
 import jp.miyavi.android.kobitolauncher.core.widgets.backgroundShape
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,6 +30,33 @@ class WidgetBackingTest {
     private fun shapeOf(v: View) = backgroundShape(v, listOf(v))
 
     private fun pill(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = 50f }
+
+    /** 余白 10px の中に [child] を置いたホストを描いた絵。 */
+    private fun drawn(child: View): android.graphics.Bitmap {
+        val host = LauncherAppWidgetHostView(RuntimeEnvironment.getApplication())
+        host.setPadding(10, 10, 10, 10)
+        host.addView(child, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        host.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY))
+        host.layout(0, 0, 300, 200)
+        return android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).also { host.draw(android.graphics.Canvas(it)) }
+    }
+
+    @Test fun squareWidgetsAreRoundedByTheLauncher() {
+        val context = RuntimeEnvironment.getApplication()
+        // ColorOS の天気: 印の無い入れ物に、角ばった絵を全面に置くだけ
+        val weather = FrameLayout(context).apply { addView(android.widget.ImageView(context).apply { background = ColorDrawable(Color.BLUE) }) }
+        for (widget in listOf(weather, View(context).apply { background = ColorDrawable(Color.DKGRAY) })) {
+            val b = drawn(widget)
+            for ((x, y) in listOf(11 to 11, 288 to 11, 11 to 188, 288 to 188)) assertEquals("角 $x,$y", 0, Color.alpha(b.getPixel(x, y)))
+            assertEquals("辺の真ん中は端まで残る", 255, Color.alpha(b.getPixel(150, 11)))
+            assertEquals(255, Color.alpha(b.getPixel(150, 100)))
+        }
+    }
+
+    @Test fun widgetsThatRoundThemselvesAreLeftAlone() {
+        val b = drawn(View(RuntimeEnvironment.getApplication()).apply { id = android.R.id.background; clipToOutline = true; background = ColorDrawable(Color.DKGRAY) })
+        assertEquals(255, Color.alpha(b.getPixel(11, 11)))
+    }
 
     @Test fun pillBackgroundIsCutToItsShape() {
         val shape = shapeOf(viewWith(pill(Color.DKGRAY)))

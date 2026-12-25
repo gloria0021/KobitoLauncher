@@ -246,7 +246,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
         super.updateAppWidget(remoteViews)
         // 中身が組み直されると背景の不透明度とフォントも元に戻るので、毎回かけ直す
-        post { applyTranslucency(); applyFont(force = false) }
+        post { applyTranslucency(); applyFont(force = false); roundCorners() }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -255,6 +255,39 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         // 背景のビューが入れ替わっていたらここでかけ直す（かけ直さず、ときどき元の濃さに戻っていた。2026-12-18）
         val bg = backgroundView()
         if (bg !== appliedTo) applyTranslucency() else reportBackgroundBounds()
+        roundCorners()
+    }
+
+    /** 角を丸めて切り抜く所（このビューの中の px）。丸めないなら空。 */
+    private val rounded = android.graphics.RectF()
+    private val roundedPath = android.graphics.Path()
+
+    /**
+     * 角ばったまま出すウィジェットを、システムのウィジェットの角丸に切り抜く（AOSP のホームと同じ決まり。ColorOS の天気・テーマストアは自分では丸めず、
+     * OPPO のホームが丸めるのに任せている。マスター指摘 2026-12-25）。背景が無ければ中身の全体を丸める。
+     * 背景（android:id/background）に clipToOutline を付けたウィジェットは、自分で丸めているので触らない。
+     */
+    private fun roundCorners() {
+        val marked = findViewById<android.view.View>(android.R.id.background)
+        val target = if (marked?.clipToOutline == true) null else backgroundView() ?: getChildAt(0)
+        val r = android.graphics.Rect(0, 0, target?.width ?: 0, target?.height ?: 0)
+        if (target != null) offsetDescendantRectToMyCoords(target, r)
+        val now = android.graphics.RectF(r)
+        if (now == rounded) return
+        rounded.set(now)
+        val radius = resources.getDimension(android.R.dimen.system_app_widget_background_radius)
+        roundedPath.rewind()
+        roundedPath.addRoundRect(rounded, radius, radius, android.graphics.Path.Direction.CW)
+        invalidate()
+    }
+
+    /** ビューの輪郭ではなくここで切り抜く（スタックの編集のカード [record] にも効くように）。 */
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        if (rounded.isEmpty) return super.dispatchDraw(canvas)
+        val saved = canvas.save()
+        canvas.clipPath(roundedPath)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(saved)
     }
 
     /** 透過効果をかけた背景のビュー（入れ替わりを見分ける）。 */
