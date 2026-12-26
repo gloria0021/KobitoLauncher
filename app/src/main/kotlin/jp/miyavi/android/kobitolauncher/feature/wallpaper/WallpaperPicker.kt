@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -39,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -66,6 +69,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -230,6 +234,12 @@ fun WallpaperPickerSheet(
     val spatial = LargeMotionScheme.defaultSpatialSpec<Float>()
     val progress = remember { Animatable(if (removed) 1f else 0f) }
     var height by remember { mutableFloatStateOf(1f) }
+    /** 持ち手と見出しだけを残して下げている（後ろのホームを広く見る。調整したものは消えない）。 */
+    var lowered by remember { mutableStateOf(false) }
+    var header by remember { mutableFloatStateOf(0f) }
+    val bar = rememberUpdatedState(WindowInsets.navigationBars.getBottom(density))
+    /** 下げて止まる所の開き具合。 */
+    fun low() = ((header + bar.value) / height).coerceIn(0f, 1f)
     var closing by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<WallpaperChoice?>(null) }
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -254,13 +264,19 @@ fun WallpaperPickerSheet(
             done()
         }
     }
+    fun rest(low: Boolean, velocity: Float = 0f) {
+        if (closing) return
+        lowered = low
+        scope.launch { (if (low) low() else 1f).let { if (removed) progress.snapTo(it) else progress.animateTo(it, spatial, initialVelocity = velocity) } }
+    }
     LaunchedEffect(Unit) { if (!removed) progress.animateTo(1f, spatial) }
     PredictiveBackHandler(enabled = !closing) { events ->
+        val from = if (lowered) low() else 1f
         try {
-            events.collect { e -> progress.snapTo(1f - e.progress * BACK_PEEK) }
+            events.collect { e -> progress.snapTo(from * (1f - e.progress * BACK_PEEK)) }
             close()
         } catch (e: CancellationException) {
-            scope.launch { progress.animateTo(1f, spatial) }
+            rest(lowered)
             throw e
         }
     }
@@ -279,8 +295,8 @@ fun WallpaperPickerSheet(
     val title = stringResource(R.string.menu_pick_wallpaper)
     val fling = with(density) { FLING_VELOCITY_DP.dp.toPx() }
     Box(modifier.fillMaxSize().semantics { paneTitle = title }) {
-        // 後ろは暗くもぼかしもしない（壁紙が替わるのを見せる）。押すと閉じる
-        Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = stringResource(R.string.cancel)) { close() })
+        // 後ろは暗くもぼかしもしない（壁紙が替わるのを見せる）。押すと閉じる。下げて見ている間は、閉じずにシートを戻す（調整したものを消さない）
+        Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = stringResource(if (lowered) R.string.wallpaper_raise else R.string.cancel)) { if (lowered) rest(false) else close() })
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -293,19 +309,47 @@ fun WallpaperPickerSheet(
                 }
                 .clip(RoundedCornerShape(topStart = SHEET_CORNER, topEnd = SHEET_CORNER))
                 .background(colors.surfaceContainer)
-                // シートの上は、後ろに指を渡さない。下へ引くと閉じる
+                // シートの上は、後ろに指を渡さない。下へ引くと、持ち手と見出しを残して止まり、そこからさらに引くと閉じる
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 .draggable(
                     rememberDraggableState { d -> scope.launch { progress.snapTo((progress.value - d / height).coerceIn(0f, 1f)) } }, Orientation.Vertical,
                     onDragStarted = { progress.stop() },
-                    onDragStopped = { v -> if (v > fling || v >= 0f && progress.value < DISMISS_THRESHOLD) close(-v / height) else progress.animateTo(1f, spatial, initialVelocity = -v / height) },
+                    onDragStopped = { v ->
+                        val low = low()
+                        val p = progress.value
+                        when {
+                            v < -fling -> rest(false, -v / height)
+                            // 下げた所から下へ払う・半分より下まで引くと閉じる
+                            p < low * CLOSE_SHARE || v > fling && lowered && p <= low -> close(-v / height)
+                            v > fling || p < (1f + low) / 2f -> rest(true, -v / height)
+                            else -> rest(false, -v / height)
+                        }
+                    },
                 )
                 .navigationBarsPadding()
-                .padding(horizontal = Spacing.xl, vertical = Spacing.l),
-            verticalArrangement = Arrangement.spacedBy(Spacing.l),
+                .padding(start = Spacing.xl, end = Spacing.xl, bottom = Spacing.l),
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface, modifier = Modifier.semantics { heading() })
-            // 文字を大きくしている・画面が低いときだけ、ここだけスクロールする（収まっていれば、下へ引くとシートが閉じる）
+            // 持ち手と見出し。押しても、下げる・戻すができる
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { header = it.height.toFloat() }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button,
+                        onClickLabel = stringResource(if (lowered) R.string.wallpaper_raise else R.string.wallpaper_lower),
+                    ) { rest(!lowered) },
+            ) {
+                Box(Modifier.fillMaxWidth().height(HANDLE_AREA), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = HANDLE_WIDTH, height = HANDLE_HEIGHT).background(colors.onSurfaceVariant.copy(alpha = 0.6f), CircleShape))
+                }
+                Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface, modifier = Modifier.padding(bottom = Spacing.l).semantics { heading() })
+            }
+            Column(
+                // 下げている間は、見出しの下の物を画面の下の端に覗かせない
+                Modifier.weight(1f, fill = false).fillMaxWidth().graphicsLayer { val low = low(); alpha = ((progress.value - low) / ((1f - low).coerceAtLeast(0.01f) * BODY_FADE)).coerceIn(0f, 1f) },
+                verticalArrangement = Arrangement.spacedBy(Spacing.l),
+            ) {
+            // 文字を大きくしている・画面が低いときだけ、ここだけスクロールする（収まっていれば、下へ引くとシートが下がる）
             val scroll = rememberScrollState()
             Column(
                 Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll, enabled = scroll.canScrollForward || scroll.canScrollBackward),
@@ -351,6 +395,7 @@ fun WallpaperPickerSheet(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { close() }) { Text(stringResource(R.string.wallpaper_close)) }
                 Button(onClick = { if (chosen != null) asking = true else decide(null) }, enabled = chosen != null || look != start) { Text(stringResource(R.string.wallpaper_set)) }
+            }
             }
         }
     }
@@ -436,7 +481,13 @@ private val RING_GAP = 3.dp
 private const val PHOTO_SCRIM = 0.45f
 private val SHEET_CORNER = 28.dp
 private val SHEET_WIDTH = 560.dp
-/** これより下がっていたら、離すと閉じる。 */
-private const val DISMISS_THRESHOLD = 0.75f
+/** 下げて止まる所の、どこまで引いたら閉じるか（止まる所の開き具合に対する割合）。 */
+private const val CLOSE_SHARE = 0.5f
+/** 見出しの下の物が、上げきるまでのどこで濃くなりきるか。 */
+private const val BODY_FADE = 0.5f
+/** 持ち手の大きさと、持ち手に使う高さ。 */
+private val HANDLE_WIDTH = 36.dp
+private val HANDLE_HEIGHT = 4.dp
+private val HANDLE_AREA = 28.dp
 /** 予測型「戻る」の途中で下がる量。 */
 private const val BACK_PEEK = 0.15f

@@ -46,6 +46,8 @@
     <string name="wallpaper_more">詳細設定</string>
     <string name="wallpaper_more_open">開いています</string>
     <string name="wallpaper_more_closed">閉じています</string>
+    <string name="wallpaper_lower">シートを下げてホームを見る</string>
+    <string name="wallpaper_raise">シートを元に戻す</string>
     <string name="wallpaper_set">設定</string>
     <string name="wallpaper_target_title">壁紙を設定する場所</string>
     <string name="wallpaper_target_home">ホーム画面</string>
