@@ -7,9 +7,14 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -227,6 +233,8 @@ fun WallpaperPickerSheet(
     var closing by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<WallpaperChoice?>(null) }
     var asking by rememberSaveable { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
+    val motion = MaterialTheme.motionScheme
     val done by rememberUpdatedState(onDismiss)
     val failed by rememberUpdatedState(onFailed)
     val tryLook by rememberUpdatedState(onTry)
@@ -323,13 +331,21 @@ fun WallpaperPickerSheet(
                     else -> R.string.wallpaper_pick_summary
                 }
                 if (note != null) Text(stringResource(note), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                Column(Modifier.fillMaxWidth()) {
-                    if (on) {
-                        SheetSlider(stringResource(R.string.glass_strength), look.commonStrength, LauncherSettings.STRENGTH, 1) { tune(if (glass) look.copy(glassStrength = it) else look.copy(blurKindStrength = it)) }
-                        // 今の種類の値（ガラスとぼかしで別に覚える。マスター指定 2026-12-18）
-                        SheetSlider(stringResource(R.string.glass_opacity), look.commonOpacity, LauncherSettings.OPACITY, 5, suffix = "%") { tune(if (glass) look.copy(glassKindOpacity = it) else look.copy(blurKindOpacity = it)) }
+                // 細かい調整は畳んでおく（はじめは、準備で見た形のまま。案 B。マスター指定 2026-12-26）
+                MoreRow(more) { more = !more }
+                AnimatedVisibility(
+                    more,
+                    enter = expandVertically(LargeMotionScheme.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(LargeMotionScheme.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (on) {
+                            SheetSlider(stringResource(R.string.glass_strength), look.commonStrength, LauncherSettings.STRENGTH, 1) { tune(if (glass) look.copy(glassStrength = it) else look.copy(blurKindStrength = it)) }
+                            // 今の種類の値（ガラスとぼかしで別に覚える。マスター指定 2026-12-18）
+                            SheetSlider(stringResource(R.string.glass_opacity), look.commonOpacity, LauncherSettings.OPACITY, 5, suffix = "%") { tune(if (glass) look.copy(glassKindOpacity = it) else look.copy(blurKindOpacity = it)) }
+                        }
+                        SheetSlider(stringResource(R.string.wallpaper_blur), look.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, enabled = canBlur) { tune(look.copy(wallpaperBlur = it)) }
                     }
-                    SheetSlider(stringResource(R.string.wallpaper_blur), look.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, enabled = canBlur) { tune(look.copy(wallpaperBlur = it)) }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
@@ -337,6 +353,22 @@ fun WallpaperPickerSheet(
                 Button(onClick = { if (chosen != null) asking = true else decide(null) }, enabled = chosen != null || look != start) { Text(stringResource(R.string.wallpaper_set)) }
             }
         }
+    }
+}
+
+/** 細かい調整を開く・畳む行。印は開くと上を向く。 */
+@Composable
+private fun MoreRow(open: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val turn by animateFloatAsState(if (open) -90f else 90f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "wallpaperMore")
+    val state = stringResource(if (open) R.string.wallpaper_more_open else R.string.wallpaper_more_closed)
+    Row(
+        Modifier.clip(RoundedCornerShape(TILE_CORNER)).clickable(role = Role.Button, onClick = onClick).semantics { stateDescription = state }
+            .heightIn(min = Dimens.minTouchTarget).padding(horizontal = Spacing.s),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Text(stringResource(R.string.wallpaper_more), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+        Icon(painterResource(R.drawable.ic_huge_chevron_right), contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turn })
     }
 }
 

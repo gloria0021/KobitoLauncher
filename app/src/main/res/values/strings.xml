@@ -45,6 +45,9 @@
     <string name="wallpaper_glow">Light on black</string>
     <string name="wallpaper_from_photos">Choose photo</string>
     <string name="wallpaper_close">Close</string>
+    <string name="wallpaper_more">More settings</string>
+    <string name="wallpaper_more_open">Expanded</string>
+    <string name="wallpaper_more_closed">Collapsed</string>
     <string name="wallpaper_set">Set</string>
     <string name="wallpaper_target_title">Set wallpaper on</string>
     <string name="wallpaper_target_home">Home screen</string>

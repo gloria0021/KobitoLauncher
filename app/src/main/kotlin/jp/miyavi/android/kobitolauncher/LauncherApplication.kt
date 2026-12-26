@@ -78,7 +78,8 @@ class LauncherApplication : Application() {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             if (iconCache.isInitialized()) icons.trimMemory()
             if (feedRepository.isInitialized()) feed.pictures.trimMemory()
-            if (wallpaperSource.isInitialized()) wallpaper.trimMemory()
+            // 壁紙の絵は捨てない。捨てると、戻った直後に後ろの端末の壁紙（OS が 1.1 倍で描く）が見え、読み直した所で大きさが変わって見えた
+            // （マスター指摘 2026-12-26）。持つのは画面 1 枚ぶん
         }
     }
 
