@@ -84,6 +84,15 @@ object WidgetStacks {
     fun area(id: Long): Rect? = areas[id]?.takeIf { it.isAttached }?.boundsInRoot()
     internal fun put(id: Long, c: LayoutCoordinates) { areas[id] = c }
     internal fun remove(id: Long) { areas.remove(id) }
+
+    /**
+     * 前に見せているウィジェットの ID。ページの部品に持たせると、別の画面へ移したときに作り直されて最初の 1 枚に戻った
+     * （マスター指摘 2026-12-26）。スタックの ID は先頭のウィジェットのものなので、並べ替えても追えるように中の ID で持つ。
+     */
+    private val fronts = mutableSetOf<Long>()
+    /** [members] の中で前に見せていた番号。覚えていなければ null。 */
+    internal fun frontOf(members: List<Long>): Int? = members.indexOfFirst { it in fronts }.takeIf { it >= 0 }
+    internal fun show(members: List<Long>, index: Int) { fronts -= members.toSet(); members.getOrNull(index)?.let { fronts += it } }
 }
 
 /** 置いたウィジェットの描画を写す層（ドラッグ中にそのままの見た目で運ぶ）。メインスレッドだけで触る。 */
@@ -145,8 +154,14 @@ fun WidgetStack(
 ) {
     val members = item.members
     val n = members.size
+    val ids = members.map { it.id }
     var saved by rememberSaveable(item.id) { mutableIntStateOf(0) }
-    val pos = remember(item.id) { Animatable(saved.toFloat()) }
+    // 見本（[face]）は、いつも最初の 1 枚から
+    val pos = remember(item.id) {
+        if (face == null) WidgetStacks.frontOf(ids)?.let { saved = it }
+        Animatable(saved.toFloat())
+    }
+    fun keep(index: Int) { saved = index; if (face == null) WidgetStacks.show(ids, index) }
     val indicator = remember { Animatable(0f) }
     /** 入れ物の中でカードとして浮いている割合（0: ふだんの見た目、1: 縮んだカードが台の上で並ぶ）。 */
     val lift = remember { Animatable(0f) }
@@ -160,13 +175,12 @@ fun WidgetStack(
     var lastDetent by remember(item.id) { mutableIntStateOf(saved) }
 
     // 新しく重ねたウィジェットを見せる
-    val ids = members.map { it.id }
     var known by remember(item.id) { mutableStateOf(ids) }
     LaunchedEffect(ids) {
         val added = ids.indexOfFirst { it !in known }
         known = ids
         if (added >= 0) pos.snapTo(added.toFloat())
-        saved = Math.floorMod(pos.value.roundToInt(), n)
+        keep(Math.floorMod(pos.value.roundToInt(), n))
         lastDetent = saved
     }
     DisposableEffect(item.id) { onDispose { WidgetStacks.remove(item.id) } }
@@ -190,7 +204,7 @@ fun WidgetStack(
             launch { if (removed) lift.snapTo(0f) else lift.animateTo(0f, motion.defaultSpatialSpec()) }
             if (removed) pos.snapTo(target) else pos.animateTo(target, LargeMotionScheme.defaultSpatialSpec(), initialVelocity = velocity)
             pos.snapTo(index.toFloat())
-            saved = index
+            keep(index)
             indicator.animateTo(0f, motion.fastEffectsSpec())
         }
     }

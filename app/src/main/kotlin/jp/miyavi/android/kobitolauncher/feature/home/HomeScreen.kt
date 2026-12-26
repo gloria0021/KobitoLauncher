@@ -327,6 +327,8 @@ fun HomeScreen(
 
     val pageCount = remember { mutableIntStateOf(1) }
     val pager = rememberPagerState { pageCount.intValue }
+    /** 実際にあるページの数（[pageCount] から、ドラッグの間だけ足す空のページを除いたもの）。壁紙の位置はこちらで決める。 */
+    val realPages = remember { mutableIntStateOf(1) }
     val drawer = remember { DrawerController(scope, { hapticsRef.value }, { removed }) }
     var menu by remember { mutableStateOf<MenuRequest?>(null) }
     var bubble by remember { mutableStateOf<AppEntry?>(null) }
@@ -627,6 +629,7 @@ fun HomeScreen(
     }
     // 広い画面では、1 ページだけでも隣に空きのページを並べる
     pageCount.intValue = (layout.pages.size + if (drag.extraPage) 1 else 0).coerceAtLeast(if (two) 2 else 1)
+    realPages.intValue = layout.pages.size.coerceAtLeast(if (two) 2 else 1)
     geometry.screenWidth = screen.width.toFloat()
     geometry.slots = if (!two) null else {
         slots@{
@@ -730,17 +733,18 @@ fun HomeScreen(
     }
     // システムの壁紙の位置も同じ値で合わせる（research R2）
     val wallpaperScroll = settings.wallpaperScroll
+    val wallpaperAt = remember(pager, wallpaperScroll) { { wallpaperFraction(pager, wallpaperScroll, realPages.intValue) } }
     LaunchedEffect(pager, view, wallpaperScroll) {
         val wm = WallpaperManager.getInstance(context)
         // 刻みはページの数が変わったときだけ、位置は最新の値だけを送る（同じ値は送らない。コードレビュー 2026-12-19）
         launch {
-            snapshotFlow { pager.pageCount }.distinctUntilChanged().collect { count ->
+            snapshotFlow { realPages.intValue }.distinctUntilChanged().collect { count ->
                 wm.setWallpaperOffsetSteps(if (wallpaperScroll && count > 1) 1f / (count - 1) else 1f, 1f)
             }
         }
         // 自分の絵を見せているときは、後ろのシステムの壁紙は見えない。ページ送りの間は送らず、止まったら 1 回だけ合わせる
         // （毎フレーム送ると、見えない壁紙のために OS とのやり取りが続いた。レビュー 2026-12-22）
-        snapshotFlow { if (stateRef.value.wallpaperImage != null && ownShown() && pager.isScrollInProgress) null else wallpaperFraction(pager, wallpaperScroll) }
+        snapshotFlow { if (stateRef.value.wallpaperImage != null && ownShown() && pager.isScrollInProgress) null else wallpaperAt() }
             .filterNotNull().distinctUntilChanged().conflate().collect { fraction ->
             val token = view.windowToken ?: return@collect
             wm.setWallpaperOffsets(token, fraction, 0.5f)
@@ -1322,18 +1326,18 @@ fun HomeScreen(
                 if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (ownShown()) 1f else 0f }) {
                     WallpaperLayer(
-                        wallpaperImage, pager, dim, scroll = settings.wallpaperScroll,
+                        wallpaperImage, wallpaperAt, dim,
                         modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f).glassSource(original.haze, HAZE_KEY_WALLPAPER, 0f),
                         revealKey = state.wallpaperImageId,
                     )
                 }
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 if (!two) state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
-                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, slide.depth) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
+                    WallpaperDepthLayer(depth, wallpaperAt, dim, progress = { maxOf(drawer.progress.value, slide.depth) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
                 }
                 // カレンダー・フィードを引き出す割合で、強くぼかした壁紙と読むための色を重ねる
                 if (!two && sideOn) state.wallpaperSide?.let { side ->
-                    WallpaperDepthLayer(side, pager, settings.wallpaperScroll, dim, progress = { feedDepth() }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.6f), veil = sideVeil)
+                    WallpaperDepthLayer(side, wallpaperAt, dim, progress = { feedDepth() }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.6f), veil = sideVeil)
                 }
             } else {
                 if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
@@ -1343,7 +1347,7 @@ fun HomeScreen(
             // 広い画面では、隣の面・アプリ一覧・広げたフォルダのある面だけをぼかす（折り目へ向かって晴れる）
             if (two) {
                 val depth = state.wallpaperDepth?.takeIf { wallpaperImage != null && !state.powerSave && settings.translucency && settings.commonStrength > 0 }
-                PaneDepthLayer(if (sideOn) state.wallpaperSide else depth, pager, settings.wallpaperScroll, dim, HOME_DEPTH_SCRIM, zones = {
+                PaneDepthLayer(if (sideOn) state.wallpaperSide else depth, wallpaperAt, dim, HOME_DEPTH_SCRIM, zones = {
                     val w = paneW
                     val flat = 1f - stand.value.coerceIn(0f, 1f)
                     fun zone(from: Float, to: Float, alpha: Float, soft: Int) = if (feedDirection > 0f) DepthZone(from, to, alpha, soft) else DepthZone(w * 2 - to, w * 2 - from, alpha, -soft)
@@ -1356,7 +1360,7 @@ fun HomeScreen(
                         if (edge > 0f) add(zone(0f, edge.coerceAtMost(w * 2), (if (masked) nearOpen.coerceIn(0f, 1f) else 1f) * reveal.value.coerceIn(0f, 1f) * flat, if (edge < w * 2 - 1f) 1 else 0))
                     }
                 }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f), veil = sideVeil)
-                PaneDepthLayer(depth, pager, settings.wallpaperScroll, dim, HOME_DEPTH_SCRIM, zones = {
+                PaneDepthLayer(depth, wallpaperAt, dim, HOME_DEPTH_SCRIM, zones = {
                     val w = paneW
                     fun zone(from: Float, to: Float, alpha: Float, soft: Int) = if (feedDirection > 0f) DepthZone(from, to, alpha, soft) else DepthZone(w * 2 - to, w * 2 - from, alpha, -soft)
                     buildList {
@@ -1597,12 +1601,12 @@ fun HomeScreen(
             // カードの面と、形で切り抜く面が映す壁紙（アプリ一覧の後ろと同じ、ぼけた絵）。絵はまだでも壁紙は描いている間は、ベタ塗りで待つ
             val cardBackdrop = remember(state.wallpaperDepth, wallpaperImage != null, windowBlur, dim, settings.wallpaperScroll) {
                 if (state.wallpaperDepth == null && (wallpaperImage != null || !windowBlur)) null
-                else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperDepth, dim) { wallpaperFraction(pager, settings.wallpaperScroll) }
+                else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperDepth, dim) { wallpaperAt() }
             }
             // カレンダーとフィードの面と、その中のカードが映すほう
             val sideBackdrop = if (!sideOn) cardBackdrop else remember(state.wallpaperSide, wallpaperImage != null, dim, sideVeil, settings.wallpaperScroll) {
                 if (state.wallpaperSide == null && wallpaperImage != null) null
-                else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperSide, dim, sideVeil) { wallpaperFraction(pager, settings.wallpaperScroll) }
+                else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperSide, dim, sideVeil) { wallpaperAt() }
             }
             val paneTone = sideTone ?: wallpaperTone
             /** 隣の面を置く所。広い画面では始まりの側の半分で、アプリ一覧が重なる間は薄れる。 */

@@ -56,7 +56,7 @@ import kotlin.math.roundToInt
  * 面の外の絵がずれない（SC-005）。毎フレームの値は描画の中で読む。
  */
 @Composable
-fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Boolean, modifier: Modifier = Modifier, revealKey: Any? = null) {
+fun WallpaperLayer(image: ImageBitmap, at: () -> Float, dim: Float, modifier: Modifier = Modifier, revealKey: Any? = null) {
     val scrim = MaterialTheme.colorScheme.scrim
     val removed = rememberAnimationsRemoved()
     // 壁紙が変わったら（壁紙の ID が変わったとき。ぼかしの段を変えただけでは出さない）、新しい壁紙が画面の真ん中から
@@ -87,7 +87,7 @@ fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Bo
             val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
             val layerPaint = androidx.compose.ui.graphics.Paint()
             onDrawBehind {
-                val fraction = wallpaperFraction(pager, scroll)
+                val fraction = at()
                 fun drawWallpaper(img: ImageBitmap, alpha: Float = 1f) {
                     val r = wallpaperRect(img.width, img.height, size, fraction)
                     drawImage(img, dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()), dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()), alpha = alpha)
@@ -123,7 +123,7 @@ class DepthZone(val from: Float, val to: Float, val alpha: Float, val soft: Int)
 
 /** 広い画面の、面ごとのぼけた壁紙（[WallpaperDepthLayer] の、画面の一部だけの版）。[image] が無ければ [scrimAlpha] の濃さで暗くする。 */
 @Composable
-fun PaneDepthLayer(image: ImageBitmap?, pager: PagerState, scroll: Boolean, dim: Float, scrimAlpha: Float, zones: () -> List<DepthZone>, modifier: Modifier = Modifier, veil: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent) {
+fun PaneDepthLayer(image: ImageBitmap?, at: () -> Float, dim: Float, scrimAlpha: Float, zones: () -> List<DepthZone>, modifier: Modifier = Modifier, veil: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent) {
     val scrim = MaterialTheme.colorScheme.scrim
     Spacer(
         modifier.fillMaxSize().drawWithCache {
@@ -137,7 +137,7 @@ fun PaneDepthLayer(image: ImageBitmap?, pager: PagerState, scroll: Boolean, dim:
                     drawContext.canvas.saveLayer(area, paint)
                     clipRect(area.left, area.top, area.right, area.bottom) {
                         if (image != null) {
-                            val r = wallpaperRect(image.width, image.height, size, wallpaperFraction(pager, scroll))
+                            val r = wallpaperRect(image.width, image.height, size, at())
                             drawImage(image, dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()), dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()))
                             if (dim > 0f) drawRect(scrim.copy(alpha = dim))
                             if (veil.alpha > 0f) drawRect(veil)
@@ -172,14 +172,14 @@ private const val REVEAL_OVERSHOOT = 1.25f
  * 透かす元（haze）には入れない（ドックや検索欄のガラスを毎フレーム描き直さない）。
  */
 @Composable
-fun WallpaperDepthLayer(image: ImageBitmap, pager: PagerState, scroll: Boolean, dim: Float, progress: () -> Float, modifier: Modifier = Modifier, veil: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent) {
+fun WallpaperDepthLayer(image: ImageBitmap, at: () -> Float, dim: Float, progress: () -> Float, modifier: Modifier = Modifier, veil: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent) {
     val scrim = MaterialTheme.colorScheme.scrim
     Spacer(
         modifier.fillMaxSize().drawWithCache {
             onDrawBehind {
                 val p = progress()
                 if (p <= 0f) return@onDrawBehind
-                val r = wallpaperRect(image.width, image.height, size, wallpaperFraction(pager, scroll))
+                val r = wallpaperRect(image.width, image.height, size, at())
                 drawImage(
                     image,
                     dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()),
@@ -195,17 +195,20 @@ fun WallpaperDepthLayer(image: ImageBitmap, pager: PagerState, scroll: Boolean, 
 }
 
 /** システムの壁紙の横の位置（0〜1。setWallpaperOffsets）。「ページに合わせて壁紙を動かす」がオフなら真ん中で止める。 */
-fun wallpaperFraction(pager: PagerState, scroll: Boolean): Float = if (scroll) pagerFraction(pager) else WALLPAPER_CENTER
+fun wallpaperFraction(pager: PagerState, scroll: Boolean, pages: Int): Float = if (scroll) pagerFraction(pager, pages) else WALLPAPER_CENTER
 
 /** 壁紙を動かさないときの位置。 */
 const val WALLPAPER_CENTER = 0.5f
 
-/** ページ送りの割合（0〜1）。システムの壁紙と同じ規則（1 ページなら 0）。 */
-fun pagerFraction(pager: PagerState): Float {
+/**
+ * ページ送りの割合（0〜1）。システムの壁紙と同じ規則（1 ページなら 0）。[pages] は実際にあるページの数で、ドラッグの間だけ足す空のページは
+ * 数えない（数えると、2 ページ目より後で物を持ち上げている間だけ壁紙がずれた。マスター指摘 2026-12-26）。
+ */
+fun pagerFraction(pager: PagerState, pages: Int): Float {
     // 一度に見えている分は送れない（広い画面では 2 ページ）
     val info = pager.layoutInfo
     val shown = if (info.pageSize > 0) (info.viewportSize.width / info.pageSize).coerceAtLeast(1) else 1
-    val steps = pager.pageCount - shown
+    val steps = pages - shown
     if (steps <= 0) return 0f
     return ((pager.currentPage + pager.currentPageOffsetFraction) / steps).coerceIn(0f, 1f)
 }
