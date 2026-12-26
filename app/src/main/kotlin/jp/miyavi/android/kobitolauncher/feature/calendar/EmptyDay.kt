@@ -64,7 +64,7 @@ private fun EmptyMood.pose(afloat: Boolean) = when (this) {
     EmptyMood.Morning -> PagePose.Stretch
     EmptyMood.Daytime -> if (afloat) PagePose.Float else PagePose.Sit
     EmptyMood.Night -> PagePose.Sleep
-    EmptyMood.Ahead -> PagePose.Wave
+    EmptyMood.Ahead -> PagePose.Greet
 }
 
 /** 載る所（水面・線）から、体の真ん中まで。 */
@@ -140,7 +140,7 @@ internal fun EmptyOnLine(mood: EmptyMood, day: Int, y: () -> Float, line: () -> 
         })
         val tail = remember { Path() }
         Box(
-            Modifier.fillMaxWidth().padding(start = startPad + Spacing.s, end = (maxWidth - x + if (pose == PagePose.Stretch) 60.dp else 46.dp).coerceAtLeast(0.dp)).layout { m, c ->
+            Modifier.fillMaxWidth().padding(start = startPad + Spacing.s, end = (maxWidth - x + 46.dp).coerceAtLeast(0.dp)).layout { m, c ->
                 val p = m.measure(c.copy(minHeight = 0))
                 layout(p.width, 0) {
                     val at = y()
@@ -164,7 +164,7 @@ internal fun EmptyOnLine(mood: EmptyMood, day: Int, y: () -> Float, line: () -> 
 @Composable
 internal fun EmptyStanding(mood: EmptyMood, day: Int, foot: Offset, words: Float, room: Float, reveal: () -> Float, shift: (Float) -> Float, pane: SidePanel, side: Float, pulse: CalendarPulse, ink: CalendarInk, style: TextStyle, startPad: Dp) {
     val kid = rememberPageKid(day)
-    val pose = mood.pose(afloat = false).let { if (it == PagePose.Sit) PagePose.Wave else it }
+    val pose = mood.pose(afloat = false).let { if (it == PagePose.Sit) PagePose.Greet else it }
     Box(Modifier.fillMaxSize().drawBehind {
         // 狭い所では、入る大きさまで小さくする
         val s = (room / 82.dp.toPx()).coerceIn(0f, LARGE)

@@ -481,7 +481,7 @@ private fun NowCard(
             .padding(horizontal = CalendarDimens.nowPad, vertical = CalendarDimens.nowPad * 0.75f),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        if (mood != null) Text(title, style = name, color = on, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = name.fontSize * 0.45f, maxFontSize = name.fontSize, stepSize = 0.5.sp), modifier = Modifier.padding(end = if (crowded) 114.dp else 0.dp))
+        if (mood != null) Text(title, style = name, color = on, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = name.fontSize * 0.45f, maxFontSize = name.fontSize, stepSize = 0.5.sp), modifier = Modifier.padding(end = if (crowded) 104.dp else 0.dp))
         else Text(title, style = name, color = on, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             // 数字だけを大きく。長いとき（1 時間 25 分）は、入る大きさまで縮める

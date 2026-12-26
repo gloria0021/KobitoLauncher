@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -50,7 +51,7 @@ private object PageKidColors {
 
 /** めくりの子の様子。 */
 enum class PagePose {
-    /** 朝。片手を上げてのびをし、もう片手を口に添えてあくび。 */
+    /** 朝。体ごと縦にのびて、あくび。 */
     Stretch,
     /** うきわで浮かぶ。 */
     Float,
@@ -58,8 +59,8 @@ enum class PagePose {
     Sit,
     /** 眠る。 */
     Sleep,
-    /** 手を振る。 */
-    Wave,
+    /** 体をかしげて笑う。 */
+    Greet,
 }
 
 /**
@@ -112,12 +113,26 @@ fun rememberPageKid(day: Int): PageKid {
 }
 
 /**
- * 原点が体の真ん中。単位は設計の単位（呼ぶ側が拡大する）。[swing] は手足の揺れ、[tail] は帽子の先の揺れ（どちらも -1〜1）、[ink] は寝息の色。
- * 手は、帽子の先が垂れない左側を大きく動かす（帽子の後ろから出すと、棒が刺さったように見えた。マスター指摘 2026-12-26）。
+ * 原点が体の真ん中。単位は設計の単位（呼ぶ側が拡大する）。[swing] は体の揺れ、[tail] は帽子の先の揺れ（どちらも -1〜1）、[ink] は寝息の色。
+ * 手は描かず、体の伸びと傾きで見せる（手はどう描いても取って付けたように見えた。マスター選択 2026-12-26）。
  */
 fun DrawScope.pageKid(kid: PageKid, pose: PagePose, swing: Float, tail: Float, ink: Color) {
+    val foot = Offset(0f, FOOT)
+    withTransform({
+        if (pose == PagePose.Stretch) scale(0.93f - 0.03f * swing, 1.12f + 0.04f * swing, foot)
+        if (pose == PagePose.Greet) rotate(-7f + 7f * swing, foot)
+    }) { whole(kid, pose, swing, tail) }
+    if (pose == PagePose.Sleep) snore(ink)
+}
+
+private fun DrawScope.whole(kid: PageKid, pose: PagePose, swing: Float, tail: Float) {
     val c = PageKidColors
-    if (pose == PagePose.Sit) for ((x, k) in listOf(-10f to 2f, 10f to 3f)) limb(kid, Offset(x, 26f), Offset(x, 36f), Offset(x - k * swing, 45f))
+    // 線に腰かけた足
+    if (pose == PagePose.Sit) for ((x, k) in listOf(-10f to 2f, 10f to 3f)) {
+        val from = Offset(x, 26f); val to = Offset(x - k * swing, 44f)
+        drawLine(c.paperEdge, from + Offset(0f, 2f), to + Offset(0f, 2f), 9f, StrokeCap.Round)
+        drawLine(c.paperLow, from, to, 9f, StrokeCap.Round)
+    }
     if (pose == PagePose.Float) {
         drawPath(kid.tubeBack, Brush.verticalGradient(listOf(c.tubeBack, c.tubeBackLow), 4f, 27f))
         kid.stripesBack.forEach { drawPath(it, c.stripeBack) }
@@ -129,33 +144,12 @@ fun DrawScope.pageKid(kid: PageKid, pose: PagePose, swing: Float, tail: Float, i
         drawPath(kid.body, Brush.verticalGradient(listOf(c.paper, c.paperLow), -5f, 31f))
         translate(0f, 10.5f) { face(pose) }
     }
-    when (pose) {
-        PagePose.Float -> {
-            drawPath(kid.tubeFront, Brush.verticalGradient(0f to c.paper, 0.45f to c.paper, 1f to c.tubeLow, startY = 22f, endY = 50f))
-            kid.stripesFront.forEach { drawPath(it, Brush.verticalGradient(0f to c.stripe, 0.45f to c.hatLow, 1f to c.stripeLow, startY = 22f, endY = 50f)) }
-            drawPath(kid.line.apply { rewind(); moveTo(-47f, 25.5f); quadraticTo(-41f, 37f, -22f, 41.5f) }, c.paper, alpha = 0.85f, style = Stroke(3.6f, cap = StrokeCap.Round))
-            // 腕を輪に乗せる
-            for (s in listOf(-1f, 1f)) limb(kid, Offset(25f * s, 17f), Offset(36f * s, 15f), Offset(43f * s, 23f))
-        }
-        PagePose.Stretch -> {
-            limb(kid, Offset(-27f, 15f), Offset(-46f, 12f), Offset(-46f - 2f * swing, -13f - 3f * swing))
-            limb(kid, Offset(27f, 22f), Offset(20f, 25f), Offset(12f, 20f))
-        }
-        PagePose.Wave -> {
-            limb(kid, Offset(-27f, 15f), Offset(-43f, 13f), Offset(-47f - 7f * swing, -11f - 2f * swing))
-            limb(kid, Offset(27f, 18f), Offset(33f, 21f), Offset(35f, 28f))
-        }
-        else -> Unit
+    if (pose == PagePose.Float) {
+        drawPath(kid.tubeFront, Brush.verticalGradient(0f to c.paper, 0.45f to c.paper, 1f to c.tubeLow, startY = 22f, endY = 50f))
+        kid.stripesFront.forEach { drawPath(it, Brush.verticalGradient(0f to c.stripe, 0.45f to c.hatLow, 1f to c.stripeLow, startY = 22f, endY = 50f)) }
+        drawPath(kid.line.apply { rewind(); moveTo(-47f, 25.5f); quadraticTo(-41f, 37f, -22f, 41.5f) }, c.paper, alpha = 0.85f, style = Stroke(3.6f, cap = StrokeCap.Round))
     }
     translate(0f, down + DEEP) { hat(kid, tail) }
-    if (pose == PagePose.Sleep) snore(ink)
-}
-
-/** 手足。白い紙の上でも見えるように、薄い縁を付ける。 */
-private fun DrawScope.limb(kid: PageKid, from: Offset, by: Offset, to: Offset) {
-    val path = kid.line.apply { rewind(); moveTo(from.x, from.y); quadraticTo(by.x, by.y, to.x, to.y) }
-    drawPath(path, PageKidColors.paperEdge, style = Stroke(10.5f, cap = StrokeCap.Round))
-    drawPath(path, PageKidColors.paperLow, style = Stroke(8f, cap = StrokeCap.Round))
 }
 
 private fun DrawScope.face(pose: PagePose) {
@@ -164,7 +158,7 @@ private fun DrawScope.face(pose: PagePose) {
     fun curve(x: Float, y: Float, w: Float, bend: Float) = drawPath(Path().apply { moveTo(x, y); quadraticTo(x + w / 2f, y + bend, x + w, y) }, on, style = pen)
     when (pose) {
         PagePose.Sleep -> { curve(-16f, -1f, 10f, 5f); curve(6f, -1f, 10f, 5f); drawOval(on, Offset(-2.8f, 5.3f), Size(5.6f, 5.4f)) }
-        PagePose.Wave -> { curve(-16f, 0f, 10f, -7f); curve(6f, 0f, 10f, -7f); drawPath(Path().apply { moveTo(-7.5f, 5f); quadraticTo(0f, 17f, 7.5f, 5f); close() }, on) }
+        PagePose.Greet -> { curve(-16f, 0f, 10f, -7f); curve(6f, 0f, 10f, -7f); drawPath(Path().apply { moveTo(-7.5f, 5f); quadraticTo(0f, 17f, 7.5f, 5f); close() }, on) }
         PagePose.Stretch -> {
             drawPath(Path().apply { moveTo(-16f, -3f); lineTo(-8f, 0f); lineTo(-16f, 3f); moveTo(16f, -3f); lineTo(8f, 0f); lineTo(16f, 3f) }, on, style = pen)
             drawOval(on, Offset(-4.5f, 3.5f), Size(9f, 11f))
@@ -220,3 +214,5 @@ private const val DATE = 13f
 private const val DATE_FINE = 4f
 /** 帽子をかぶる深さ。折り返しが目のすぐ上に来る（マスター選択 2026-12-26）。 */
 private const val DEEP = 15f
+/** 体の下の端（ここを軸に、のびる・かしぐ）。 */
+private const val FOOT = 34.5f

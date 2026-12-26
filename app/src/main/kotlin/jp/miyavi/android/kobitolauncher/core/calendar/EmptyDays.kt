@@ -11,7 +11,7 @@ enum class EmptyMood {
     Daytime,
     /** 夜・終わった日: 眠る。 */
     Night,
-    /** 先の日: 手を振る。 */
+    /** 先の日: 笑って挨拶する。 */
     Ahead;
 
     companion object {
