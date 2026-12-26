@@ -66,7 +66,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -97,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
+import jp.miyavi.android.kobitolauncher.core.designsystem.OnWallpaper
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved
 import jp.miyavi.android.kobitolauncher.core.feed.FeedCatalog
@@ -171,6 +171,7 @@ fun SetupHost(setup: SetupProgress, viewModel: HomeViewModel, isDefaultHome: Boo
 private fun Modifier.stage(state: HomeUiState, frame: StageFrame): Modifier {
     val brush = lookBrush(state.wallpaperLook)
     val edge = MaterialTheme.colorScheme.outline
+    val shade = MaterialTheme.colorScheme.scrim
     // 端末で選んだ壁紙は、ふだんは窓の後ろに透けて見える。見本の中では、壁紙の色で描いた代わりを敷く
     val standIn = state.wallpaperImage == null
     val path = remember { Path() }
@@ -188,7 +189,7 @@ private fun Modifier.stage(state: HomeUiState, frame: StageFrame): Modifier {
             clipPath(path) {
                 if (standIn) drawRect(brush, alpha = 1f - g)
                 this@drawWithContent.drawContent()
-                if (a < 1f) drawRect(Color.Black, alpha = 1f - a)
+                if (a < 1f) drawRect(shade, alpha = 1f - a)
             }
             if (g < 1f) drawPath(path, edge, alpha = 0.5f * (1f - g) * a, style = Stroke(1.dp.toPx() / s))
         }
@@ -472,7 +473,7 @@ private fun Dots(at: Int, modifier: Modifier) {
 }
 
 /** 見本の後ろは、いつも暗くした壁紙なので、文字は白。 */
-private val OnBackdrop = Color.White
+private val OnBackdrop = OnWallpaper
 private const val BACKDROP_DIM = 0.55f
 private val TOP_BAR = 48.dp
 private val SHEET_CORNER = 32.dp

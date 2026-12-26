@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import jp.miyavi.android.kobitolauncher.R
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.FLING_VELOCITY_DP
@@ -157,9 +158,13 @@ private fun Tile(choice: WallpaperChoice?, on: Boolean, modifier: Modifier, onCl
         if (photo) {
             if (image != null) Box(Modifier.fillMaxSize().background(colors.scrim.copy(alpha = PHOTO_SCRIM)))
             val ink = if (image != null) colors.inverseSurface.takeIf { it.luminanceAbove() } ?: colors.inverseOnSurface else colors.onPrimaryContainer
-            Column(Modifier.padding(horizontal = Spacing.xs), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Column(Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.s), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 Icon(painterResource(R.drawable.ic_huge_image), contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
-                Text(stringResource(R.string.wallpaper_from_photos), style = MaterialTheme.typography.labelMedium, color = ink, textAlign = TextAlign.Center, maxLines = 2)
+                // 文字を大きくしている人でも、切れずに入る大きさまで縮める
+                Text(
+                    stringResource(R.string.wallpaper_from_photos), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = ink, textAlign = TextAlign.Center, maxLines = 2,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize, stepSize = 0.5.sp),
+                )
             }
         }
     }

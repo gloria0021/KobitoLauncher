@@ -1,6 +1,6 @@
 # KobitoLauncher プライバシーポリシー / Privacy Policy
 
-最終更新日 / Last updated: 2026-12-24
+最終更新日 / Last updated: 2026-12-26
 
 [日本語](#日本語) ・ [English](#english)
 
@@ -12,7 +12,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 ### 集める情報・通信
 
-本アプリの作者は、利用者の情報を受け取りません。インターネットに接続するのは、利用者が設定で「接続を許可」を押したフィードの機能だけです（下の「フィード」）。許可するまで、本アプリは一切通信しません。作者のアカウントの作成も不要です。広告・解析・トラッキングの仕組みは入っていません。
+本アプリの作者は、利用者の情報を受け取りません。インターネットに接続するのは、利用者が、はじめての起動の画面か設定で「接続を許可」を押したフィードの機能だけです（下の「フィード」）。許可するまで、本アプリは一切通信しません。作者のアカウントの作成も不要です。広告・解析・トラッキングの仕組みは入っていません。
 
 利用者の操作に応じて、次のものは端末の別のアプリ・サービスに任せます。
 
@@ -21,7 +21,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 ### フィード（許可したときだけ）
 
-設定の「フィード」で接続を許可すると、本アプリは次の所に直接つなぎます。
+はじめての起動の画面か、設定の「フィード」で接続を許可すると、本アプリは次の所に直接つなぎます。
 
 - 利用者が登録したサイトのフィード（新しい記事の一覧）
 - 画面に出る記事のページと、その画像（「画像を補完」がオンのとき。ページからは画像と短い説明の場所だけを読みます）
@@ -40,13 +40,14 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 - ホームの配置（アイコン・フォルダ・ウィジェットの位置）、非表示にしたアプリ、利用者が変えたアプリの名前とアイコン（写真から選んだアイコンの絵を含む）、設定
 - フィードで受け取った記事と画像（7 日分）、保存した記事、読んだ印、記事の翻訳
-- 本アプリで選んだ壁紙の画像（写真の選択画面で利用者が選んだもの。同じ画像を端末の壁紙にも設定します）
+- 本アプリで選んだ壁紙の画像（付属の壁紙か、写真の選択画面で利用者が選んだもの。同じ画像を端末の壁紙にも設定します）
+- はじめての起動の画面をどこまで進めたか
 
 これらは Android のバックアップには含めません。利用者が設定の「エクスポート」を選んだときだけ、配置と設定を 1 つのファイルにして、利用者が選んだ保存先に書き出します。壁紙の画像・写真から選んだアイコンの絵・通知の件数は書き出しません。本アプリを削除すると、これらの情報も削除されます。
 
 ### 権限と使い方
 
-いずれも、利用者が設定で許可したときだけ使います。
+いずれも、利用者が許可したときだけ使います。はじめての起動の画面に出る予定と記事は見本で、許可の前に端末の予定を読んだり通信したりはしません。
 
 - 通知へのアクセス：アプリのアイコンに通知の件数（通知ドット）を出すため。読み取るのはアプリごとの件数だけで、通知の本文・タイトル・送り主は読み取らず、保存も送信もしません。
 - ユーザー補助：設定でオンにしたジェスチャーのため。「ホームを下へスワイプで通知を開く」「何も無い所をダブルタップで画面をロックする」の 2 つの操作をシステムに頼むことだけに使います。画面の内容や入力した文字は読み取りません。
@@ -80,7 +81,7 @@ KobitoLauncher ("the app") is a home screen app (launcher) for Android. The auth
 
 ### Information collected and network access
 
-The author does not receive any information from you. The app connects to the internet only for the feed, and only after you tap "Allow connection" in settings (see "Feed" below). Until then the app does not communicate at all. No account is needed. The app contains no advertising, analytics, or tracking.
+The author does not receive any information from you. The app connects to the internet only for the feed, and only after you tap "Allow connection" on the first-run screens or in settings (see "Feed" below). Until then the app does not communicate at all. No account is needed. The app contains no advertising, analytics, or tracking.
 
 When you choose to, the following is handed to other apps and services on your device:
 
@@ -89,7 +90,7 @@ When you choose to, the following is handed to other apps and services on your d
 
 ### Feed (only if you allow it)
 
-When you allow the connection under "Feed" in settings, the app connects directly to:
+When you allow the connection on the first-run screens or under "Feed" in settings, the app connects directly to:
 
 - the feeds (lists of new articles) of the sites you added
 - the top pages of the sites you added and their site icons (once per site; retried some days later if unavailable)
@@ -108,13 +109,14 @@ The app stores the following on your device only, to work:
 
 - Your home screen layout (positions of icons, folders, and widgets), hidden apps, app names and icons you changed (including icons you picked from your photos), and settings
 - Articles and images received for the feed (7 days), saved articles, which articles you opened, and translations of articles
-- The wallpaper image you chose in the app (picked by you in the photo picker; the same image is also set as the device wallpaper)
+- The wallpaper image you chose in the app (a built-in one, or one picked by you in the photo picker; the same image is also set as the device wallpaper)
+- How far you got through the first-run screens
 
 These are not included in Android backups. Only when you choose "Export" in settings, the layout and settings are written to one file at the location you choose. The wallpaper image, icons picked from your photos, and notification counts are not exported. Uninstalling the app deletes this information.
 
 ### Permissions
 
-Each is used only after you allow it in settings.
+Each is used only after you allow it. The events and articles shown on the first-run screens are examples; before you allow it, the app does not read your calendar or connect to the internet.
 
 - Notification access: to show notification counts (notification dots) on app icons. The app reads only the number of notifications for each app. It does not read, store, or send the content, title, or sender of notifications.
 - Accessibility: only for the gestures you turn on in settings. It is used only to ask the system to perform two actions: "swipe down on the home screen to open notifications" and "double-tap an empty space to lock the screen". It does not read the screen's content or what you type.
