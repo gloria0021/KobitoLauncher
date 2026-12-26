@@ -1645,18 +1645,15 @@ fun HomeScreen(
                 else -> Offset.Zero
             }
 
-            // 次の面・前のページへ払う側の端では、端末の「戻る」を出さずにスワイプを受ける（ホームアプリには高さ 200dp の上限が無い）。
-            // いちばん奥の面と、上に何か開いている間は「戻る」に返す（マスター指定 2026-12-25）。ホームそのものには戻る先が無いので、
-            // 反対の端でも出さない（右の端で「戻る」の矢印が出ていた。マスター指摘 2026-12-26）
-            val lastSide = secondSide() ?: firstSide()
-            // 隣の面が 1 つも無いときも、ホームに戻る先は無いので出さない（1 ページ目で「戻る」が出ていた。マスター指摘 2026-12-26）
-            val moreBefore by remember(lastSide) { derivedStateOf { lastSide == null || lastSide.progress <= 0.5f } }
-            val nearSide = firstSide()
-            val atHome by remember(nearSide) { derivedStateOf { nearSide == null || nearSide.progress <= 0.5f } }
-            val covered = drawerOpen || menu != null || folder != null || resizing != null || slide.staying || showPicker || showWallpapers || appSettings != null || stackEdit != null || standing.value || original.reading
+            // ホーム・カレンダー・フィードでは、左右どちらの端でも端末の「戻る」を出さず、面を行き来するスワイプに使う（マスター指定 2026-12-26。
+            // 前は、始まりの側の端・奥に面がある間だけだった）。面を閉じるのは、逆向きのスワイプかホームボタン。ホームアプリには高さ 200dp の上限が無い。
+            // 記事や、上に開いた物（アプリ一覧・フォルダ・メニューなど）は「戻る」で閉じるので返す
+            val covered = drawerOpen || menu != null || folder != null || resizing != null || slide.staying || showPicker || showWallpapers || appSettings != null || stackEdit != null || original.reading
             // 準備の見本として縮めている間は、準備の画面の「戻る」に使う
-            if (moreBefore && !covered && !staged) Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(WindowInsets.systemGestures).systemGestureExclusion())
-            if (atHome && !covered && !staged) Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().windowInsetsEndWidth(WindowInsets.systemGestures).systemGestureExclusion())
+            if (!covered && !staged) {
+                Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(WindowInsets.systemGestures).systemGestureExclusion())
+                Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().windowInsetsEndWidth(WindowInsets.systemGestures).systemGestureExclusion())
+            }
 
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
             // 開くたびに一から組み立てない。ホームが落ち着いたら画面の下に先に組んでおき、閉じている間は描かない（[prepared]）

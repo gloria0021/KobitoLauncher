@@ -94,6 +94,25 @@ class CalendarScreenTest {
         const val FAILED = "予定を読み込めませんでした。カレンダーを閉じて開き直すと、もう一度読み込みます。"
     }
 
+    /** ホーム・カレンダー・フィードのどれでも、左右の端で「戻る」を出さない。端から払って面を行き来できる。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.back"]) fun neverOffersBackAtTheEdges() = home { s, a ->
+        fun excluded(v: android.view.View): List<android.graphics.Rect> = v.systemGestureExclusionRects + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { excluded(g.getChildAt(it)) } } ?: emptyList())
+        fun check(where: String) {
+            // 試験の画面には、端末の「戻る」が反応する幅が無い
+            s.decor.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.systemGestures(), android.graphics.Insets.of(80, 0, 80, 0)).build())
+            s.pass(300)
+            val tall = excluded(s.decor).filter { it.width() > 0 && it.height() > s.decor.height / 2 }
+            assertTrue("$where の左", tall.any { it.left <= 0 }); assertTrue("$where の右", tall.any { it.right >= s.decor.width })
+        }
+        check("ホーム")
+        s.right(); assertEquals(true to false, a.open()); check("カレンダー")
+        s.right(); assertEquals(true to true, a.open()); check("フィード")
+        s.swipe(s.at(0.99f, 0.62f), s.at(0.2f, 0.62f)); s.pass(900)
+        assertEquals("右の端から払うと、手前の面へ", true to false, a.open())
+        s.swipe(s.at(0.99f, 0.62f), s.at(0.2f, 0.62f)); s.pass(900)
+        assertEquals("もう一度で、ホームへ", false to false, a.open())
+    }
+
     /** ホーム → カレンダー → フィード。戻りは逆。上下でビューが替わる。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.walk"]) fun walksThroughAndSwitchesViews() = home { s, a ->
         s.shot("c1_home")
