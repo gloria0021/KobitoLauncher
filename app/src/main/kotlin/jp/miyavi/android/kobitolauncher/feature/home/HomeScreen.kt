@@ -793,7 +793,10 @@ fun HomeScreen(
     /** 隣の面の後ろに見える色（ぼかしと、敷いた色を含む）。使わないときは null。 */
     val sideTone = remember(sideOn, sideBare, sideVeil) {
         if (!sideOn || sideBare == null) null
-        else jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { top, bottom -> sideVeil.compositeOver(sideBare.at(top, bottom)) }
+        else object : jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone {
+            override fun at(top: Float, bottom: Float) = sideVeil.compositeOver(sideBare.at(top, bottom))
+            override fun across(top: Float, bottom: Float) = sideBare.across(top, bottom).map { sideVeil.compositeOver(it) }
+        }
     }
     /** ライトのアプリ一覧で、後ろを暗くする濃さ。ぼかせずに暗くしているときは、もう暗いので重ねない。 */
     val drawerDim = if (!darkTheme && !dimsDepth) DRAWER_DIM_LIGHT else 0f
@@ -2644,12 +2647,13 @@ private fun rememberWallpaperTone(
     return remember(bands, state.wallpaperLook, dim, scrim, screen, image?.width, image?.height) {
         val flat = state.wallpaperLook?.primary?.let { androidx.compose.ui.graphics.Color(it) }
         if (bands == null && flat == null) null
-        else jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { top, bottom ->
+        else object : jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone {
             // 壁紙の上下が切れている分だけ、見えている高さを読み替える
-            val r = image?.let { wallpaperRect(it.width, it.height, Size(screen.width.toFloat(), screen.height.toFloat()), 0f) }
-            fun high(v: Float) = if (r == null || r.top >= -1f) v else ((v * screen.height - r.top) / r.height).coerceIn(0f, 1f)
-            val c = bands?.average(high(top), high(bottom)) ?: flat!!
-            if (dim > 0f) scrim.copy(alpha = dim).compositeOver(c) else c
+            private val r = image?.let { wallpaperRect(it.width, it.height, Size(screen.width.toFloat(), screen.height.toFloat()), 0f) }
+            private fun high(v: Float) = if (r == null || r.top >= -1f) v else ((v * screen.height - r.top) / r.height).coerceIn(0f, 1f)
+            private fun dimmed(c: androidx.compose.ui.graphics.Color) = if (dim > 0f) scrim.copy(alpha = dim).compositeOver(c) else c
+            override fun at(top: Float, bottom: Float) = dimmed(bands?.average(high(top), high(bottom)) ?: flat!!)
+            override fun across(top: Float, bottom: Float) = bands?.across(high(top), high(bottom))?.map(::dimmed) ?: listOf(dimmed(flat!!))
         }
     }
 }

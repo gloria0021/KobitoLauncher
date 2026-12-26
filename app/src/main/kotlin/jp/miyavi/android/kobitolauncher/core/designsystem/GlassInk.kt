@@ -36,29 +36,36 @@ import androidx.core.graphics.ColorUtils
  * 読める方を選ぶ。テーマの明暗では決めない（検索欄の G と同じ考え方）。
  */
 
-/** 壁紙の上から下への色の帯（各帯は横いっぱいの平均）。ランチャーで選んだ壁紙から 1 回だけ作る。 */
+/** 壁紙の上から下への色の帯。[colors] は各帯の横いっぱいの平均、[cells] は各帯を左右 [CELLS] つに分けた平均。壁紙から 1 回だけ作る。 */
 @Immutable
-class WallpaperBands(private val colors: IntArray) {
+class WallpaperBands(private val colors: IntArray, private val cells: IntArray = IntArray(0)) {
     /** 画面の高さに対する割合 [top]〜[bottom] の平均の色（壁紙は画面の高さいっぱいに描く）。 */
-    fun average(top: Float, bottom: Float): Color {
-        val n = colors.size
-        val from = (top.coerceIn(0f, 1f) * n).toInt().coerceIn(0, n - 1)
-        val to = (bottom.coerceIn(0f, 1f) * n).toInt().coerceIn(from, n - 1)
+    fun average(top: Float, bottom: Float): Color = mean(colors, 1, 0, top, bottom)
+
+    /** 同じ高さの、左右に分けたそれぞれの色。左右で明暗が大きく違う壁紙では、平均だけを見ると文字の沈む所を見落とす。 */
+    fun across(top: Float, bottom: Float): List<Color> = if (cells.isEmpty()) listOf(average(top, bottom)) else List(CELLS) { mean(cells, CELLS, it, top, bottom) }
+
+    private fun mean(from: IntArray, step: Int, offset: Int, top: Float, bottom: Float): Color {
+        val n = from.size / step
+        val first = (top.coerceIn(0f, 1f) * n).toInt().coerceIn(0, n - 1)
+        val last = (bottom.coerceIn(0f, 1f) * n).toInt().coerceIn(first, n - 1)
         var r = 0f
         var g = 0f
         var b = 0f
-        for (i in from..to) {
-            val c = colors[i]
+        for (i in first..last) {
+            val c = from[i * step + offset]
             r += android.graphics.Color.red(c)
             g += android.graphics.Color.green(c)
             b += android.graphics.Color.blue(c)
         }
-        val k = (to - from + 1) * 255f
+        val k = (last - first + 1) * 255f
         return Color(r / k, g / k, b / k)
     }
 
     companion object {
         const val COUNT = 24
+        /** 帯を左右に分ける数。 */
+        private const val CELLS = 4
         private const val SAMPLE_WIDTH = 16
 
         /** 小さく縮めてから帯ごとに平均する（一気に 1 画素へ縮めると、数か所しか拾わない）。 */
@@ -68,20 +75,22 @@ class WallpaperBands(private val colors: IntArray) {
             val px = IntArray(SAMPLE_WIDTH * COUNT * rowsPerBand)
             small.getPixels(px, 0, SAMPLE_WIDTH, 0, 0, SAMPLE_WIDTH, COUNT * rowsPerBand)
             if (small !== bitmap) small.recycle()
-            val out = IntArray(COUNT) { band ->
+            /** [band] 番目の帯の、横 [from] から [width] 画素の平均。 */
+            fun mean(band: Int, from: Int, width: Int): Int {
                 var r = 0
                 var g = 0
                 var b = 0
-                val start = band * rowsPerBand * SAMPLE_WIDTH
-                val count = rowsPerBand * SAMPLE_WIDTH
-                for (i in start until start + count) {
-                    r += android.graphics.Color.red(px[i])
-                    g += android.graphics.Color.green(px[i])
-                    b += android.graphics.Color.blue(px[i])
+                for (y in band * rowsPerBand until (band + 1) * rowsPerBand) for (x in from until from + width) {
+                    val c = px[y * SAMPLE_WIDTH + x]
+                    r += android.graphics.Color.red(c)
+                    g += android.graphics.Color.green(c)
+                    b += android.graphics.Color.blue(c)
                 }
-                android.graphics.Color.rgb(r / count, g / count, b / count)
+                val count = rowsPerBand * width
+                return android.graphics.Color.rgb(r / count, g / count, b / count)
             }
-            return WallpaperBands(out)
+            val wide = SAMPLE_WIDTH / CELLS
+            return WallpaperBands(IntArray(COUNT) { mean(it, 0, SAMPLE_WIDTH) }, IntArray(COUNT * CELLS) { mean(it / CELLS, it % CELLS * wide, wide) })
         }
     }
 }
@@ -89,6 +98,9 @@ class WallpaperBands(private val colors: IntArray) {
 /** 画面の高さの割合 top〜bottom の後ろに見える壁紙の色（ダークの暗さ込み）。ホームが与える。null なら決めない（テーマのまま）。 */
 fun interface WallpaperTone {
     fun at(top: Float, bottom: Float): Color
+
+    /** 同じ高さの、左右に分けたそれぞれの色（分からなければ [at] だけ）。 */
+    fun across(top: Float, bottom: Float): List<Color> = listOf(at(top, bottom))
 }
 
 val LocalWallpaperTone = staticCompositionLocalOf<WallpaperTone?> { null }
@@ -96,7 +108,7 @@ val LocalWallpaperTone = staticCompositionLocalOf<WallpaperTone?> { null }
 /**
  * カレンダーとフィードで、壁紙と文字の間に敷く色（濃さ込み）。壁紙全体の明るさで読める文字の明るさを決め、その反対の色を敷く
  * （明るい壁紙には明るい色、暗い壁紙には暗い色）。濃さは透過効果の不透明度に付いて変わり、文字が沈む薄さまでは下げない（案 C。マスター選択 2026-12-26）。
- * 上と下で明るさが大きく違う壁紙では、どの高さでも文字が読める所まで濃くする（コードレビュー 2026-12-26）。
+ * 上と下・左と右で明るさが大きく違う壁紙では、どこでも文字が読める所まで濃くする（コードレビュー 2026-12-26）。
  */
 fun sideVeil(back: WallpaperTone, colors: ColorScheme, opacity: Int): Color {
     val (dark, light) = listOf(colors.surface, colors.inverseSurface).sortedBy { it.luminance() }
@@ -104,7 +116,7 @@ fun sideVeil(back: WallpaperTone, colors: ColorScheme, opacity: Int): Color {
     val whiteInk = contrast(OnWallpaper, whole) >= contrast(dark, whole)
     val veil = if (whiteInk) dark else light
     val ink = if (whiteInk) OnWallpaper else listOf(colors.onSurface, colors.inverseOnSurface).minBy { it.luminance() }
-    val backs = List(SIDE_VEIL_SAMPLES) { back.at(it / SIDE_VEIL_SAMPLES.toFloat(), (it + 1) / SIDE_VEIL_SAMPLES.toFloat()) }
+    val backs = List(SIDE_VEIL_SAMPLES) { back.across(it / SIDE_VEIL_SAMPLES.toFloat(), (it + 1) / SIDE_VEIL_SAMPLES.toFloat()) }.flatten()
     var a = maxOf(SIDE_VEIL_LEAST, opacity / 100f)
     while (a < 1f && backs.any { contrast(ink, veil.copy(alpha = a).compositeOver(it)) < SIDE_VEIL_CONTRAST }) a += 0.02f
     return veil.copy(alpha = a.coerceAtMost(1f))

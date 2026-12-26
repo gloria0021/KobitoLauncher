@@ -71,6 +71,16 @@ class GlassInkTest {
             val veil = jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil(split, colors, 10)
             org.junit.Assert.assertTrue("濃くなる: ${veil.alpha}", veil.alpha > 0.4f)
             val ink = listOf(colors.onSurface, colors.inverseOnSurface).minBy { it.luminance() }
+            // 左 4 割が黒、右 6 割が白（横の平均では中くらいの灰色になる）
+            val halves = android.graphics.Bitmap.createBitmap(100, 200, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE); for (y in 0 until 200) for (x in 0 until 40) setPixel(x, y, android.graphics.Color.BLACK) }
+            val bands = jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands.of(halves)
+            val sides = object : jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone {
+                override fun at(top: Float, bottom: Float) = bands.average(top, bottom)
+                override fun across(top: Float, bottom: Float) = bands.across(top, bottom)
+            }
+            val both = jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil(sides, colors, 10)
+            val pen = if (both.copy(alpha = 1f).luminance() > 0.5f) ink else Color.White
+            for (back in listOf(Color.White, Color.Black)) org.junit.Assert.assertTrue("左右: ${both.alpha}", jp.miyavi.android.kobitolauncher.core.designsystem.contrast(pen, both.compositeOver(back)) >= 4.5)
             for (back in listOf(Color.White, Color.Black)) org.junit.Assert.assertTrue(jp.miyavi.android.kobitolauncher.core.designsystem.contrast(ink, veil.compositeOver(back)) >= 4.5)
         }
     }

@@ -88,7 +88,7 @@ fun rememberCalendarInk(band: GlassBand): CalendarInk {
     val quiet by remember(tone, text, colors) {
         androidx.compose.runtime.derivedStateOf {
             val night = text.luminance() > 0.5f
-            val backs = if (tone == null) emptyList() else List(QUIET_SAMPLES) { i -> tone.at(band.top + (band.bottom - band.top) * i / QUIET_SAMPLES, band.top + (band.bottom - band.top) * (i + 1) / QUIET_SAMPLES) }
+            val backs = if (tone == null) emptyList() else List(QUIET_SAMPLES) { i -> tone.across(band.top + (band.bottom - band.top) * i / QUIET_SAMPLES, band.top + (band.bottom - band.top) * (i + 1) / QUIET_SAMPLES) }.flatten()
             fun reads(c: (Color) -> Color) = backs.all { contrast(c(it), it) >= QUIET_CONTRAST }
             val hue = Hct.fromInt(colors.tertiary.toArgb())
             val sub = SUB_ALPHAS.firstOrNull { a -> reads { text.copy(alpha = a).compositeOver(it) } } ?: 1f
