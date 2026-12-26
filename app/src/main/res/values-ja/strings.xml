@@ -500,15 +500,15 @@
     <string name="setup_welcome_summary">ホームアプリから壁紙を選ぶと\n透過効果を適用できます。</string>
     <string name="setup_effect_none">なし</string>
     <string name="setup_calendar_summary">ホームで右へスワイプすると、\n今日の予定が見えます。</string>
-    <string name="setup_calendar_point_read">端末のカレンダーを読むだけ。書き換えません</string>
-    <string name="setup_calendar_point_stay">予定は、端末の外へ送りません</string>
+    <string name="setup_calendar_point_views">1日の流れを追うタイムラインと複数カレンダーを同時に出す日ビューの2つ</string>
+    <string name="setup_calendar_point_swipe">上下スワイプで簡単に切り替えが可能です</string>
     <string name="setup_calendar_sample">見えている予定は見本です</string>
     <string name="setup_calendar_allow">カレンダーを使う</string>
     <string name="setup_feed_title">フィード</string>
     <string name="setup_feed_summary">ホームで右へスワイプすると、\n好きなサイトの記事が。</string>
     <string name="setup_feed_summary_beyond">カレンダーのさらに隣に、\n好きなサイトの記事を。</string>
-    <string name="setup_feed_point_quiet">許可するまで、一切通信しません</string>
-    <string name="setup_feed_point_sites">つなぐ相手は、登録したサイトと記事だけ</string>
+    <string name="setup_feed_point_rss">好きなメディアのRSSを登録できます</string>
+    <string name="setup_feed_point_keep">記事保存、既読の非表示で情報を追いやすく</string>
     <string name="setup_feed_sample">見えている記事は見本です</string>
     <string name="setup_feed_allow">接続を許可</string>
     <string name="setup_next">次へ</string>
@@ -519,4 +519,6 @@
     <string name="setup_make_home">ホームにする</string>
     <string name="setup_start">はじめる</string>
     <string name="setup_progress_cd">%2$d 画面のうち %1$d 画面目</string>
+    <string name="setup_calendar_privacy">予定は読むだけで、端末の外へ送りません</string>
+    <string name="setup_feed_privacy">許可するまで通信なし。つなぐのは登録サイトと記事だけ</string>
 </resources>

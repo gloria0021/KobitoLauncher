@@ -390,8 +390,8 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
                                 },
                             )
                         }
-                        SetupStep.Calendar -> { Sample(R.string.setup_calendar_sample); Points(R.string.setup_calendar_point_read, R.string.setup_calendar_point_stay) }
-                        SetupStep.Feed -> { Sample(R.string.setup_feed_sample); Points(R.string.setup_feed_point_quiet, R.string.setup_feed_point_sites) }
+                        SetupStep.Calendar -> { Sample(R.string.setup_calendar_sample); Points(R.string.setup_calendar_point_views, R.string.setup_calendar_point_swipe); Promise(R.string.setup_calendar_privacy) }
+                        SetupStep.Feed -> { Sample(R.string.setup_feed_sample); Points(R.string.setup_feed_point_rss, R.string.setup_feed_point_keep); Promise(R.string.setup_feed_privacy) }
                         SetupStep.Tips -> Tricks(state)
                     }
                 }
@@ -433,7 +433,11 @@ private fun Sample(text: Int) = Text(
     modifier = Modifier.background(MaterialTheme.colorScheme.secondaryContainer, CircleShape).padding(horizontal = Spacing.m, vertical = Spacing.xs),
 )
 
-/** 許可の前に読んでもらうこと（つながったリストの形）。 */
+/** 許可を押す前に読める、読むだけ・通信しないの約束（FR-009、憲章 IV）。 */
+@Composable
+private fun Promise(text: Int) = Text(stringResource(text), Modifier.padding(horizontal = Spacing.xs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** できることの紹介（つながったリストの形）。 */
 @Composable
 private fun Points(vararg texts: Int) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
     texts.forEachIndexed { i, t ->

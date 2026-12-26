@@ -505,15 +505,15 @@
     <string name="setup_welcome_summary">Choose a wallpaper from this home app to apply translucency effects.</string>
     <string name="setup_effect_none">None</string>
     <string name="setup_calendar_summary">Swipe right on the home screen to see today’s events.</string>
-    <string name="setup_calendar_point_read">Only reads the calendar on this device. It never makes changes</string>
-    <string name="setup_calendar_point_stay">Your events never leave this device</string>
+    <string name="setup_calendar_point_views">Two views: a timeline that follows your day, and a day view that shows several calendars at once</string>
+    <string name="setup_calendar_point_swipe">Swipe up or down to switch between them</string>
     <string name="setup_calendar_sample">The events shown are examples</string>
     <string name="setup_calendar_allow">Use calendar</string>
     <string name="setup_feed_title">Feed</string>
     <string name="setup_feed_summary">Swipe right on the home screen for articles from sites you like.</string>
     <string name="setup_feed_summary_beyond">Articles from sites you like, right next to the calendar.</string>
-    <string name="setup_feed_point_quiet">No connections at all until you allow it</string>
-    <string name="setup_feed_point_sites">Connects only to the sites you add and their articles</string>
+    <string name="setup_feed_point_rss">Add RSS feeds from the media you like</string>
+    <string name="setup_feed_point_keep">Save articles and hide read ones to keep up easily</string>
     <string name="setup_feed_sample">The articles shown are examples</string>
     <string name="setup_feed_allow">Allow connection</string>
     <string name="setup_next">Next</string>
@@ -524,4 +524,6 @@
     <string name="setup_make_home">Set as home app</string>
     <string name="setup_start">Start</string>
     <string name="setup_progress_cd">Step %1$d of %2$d</string>
+    <string name="setup_calendar_privacy">Your events are only read, and never leave this device</string>
+    <string name="setup_feed_privacy">No connections until you allow it, and then only to your sites and their articles</string>
 </resources>

@@ -29,6 +29,14 @@ class SetupScreenTest {
     private val app get() = RuntimeEnvironment.getApplication() as LauncherApplication
     private val step get() = app.setup.step.value
     private fun settings() = runBlocking { app.store.settings.first() }
+    /** 左右の端に、端末の「戻る」が反応する幅を付ける（試験の画面には無い）。 */
+    private fun ScreenDriver.edges() {
+        val edge = android.graphics.Insets.of(80, 0, 80, 0)
+        decor.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.systemGestures(), edge).build())
+    }
+
+    /** 端末の「戻る」を出さない場所。 */
+    private fun excluded(v: android.view.View): List<android.graphics.Rect> = v.systemGestureExclusionRects + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { excluded(g.getChildAt(it)) } } ?: emptyList())
     private fun shown() = runBlocking { app.wallpaper.shown.first() }
     private fun ScreenDriver.choose(name: String) { touch(described(name)!!.boundsInRoot.center, 40); pass(1500) }
 
@@ -100,12 +108,18 @@ class SetupScreenTest {
 
     /** 何も選ばずに飛ばしたら、今までと同じ初めの設定で、通信も許可も無い（FR-004・US2-6）。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.skip"]) fun skippingLeavesEverythingOff() = fresh { s, _ ->
+        // 準備の間は、左の端の「戻る」で前の画面へ戻れるように、払う場所を取らない
+        s.edges(); s.pass(300)
+        assertTrue(excluded(s.decor).isEmpty())
         s.tap("スキップ"); s.pass(2500)
         assertNull(step)
         val now = settings()
         assertFalse(now.translucency || now.feedEnabled || now.calendarEnabled)
         assertEquals(GlassKind.Blur, now.glassKind)
         assertFalse(runBlocking { app.store.feedConsent.first() })
+        // カレンダーもフィードも無いホームの 1 ページ目でも、左の端で「戻る」を出さない
+        s.edges(); s.pass(300)
+        assertTrue(excluded(s.decor).any { it.left <= 0 && it.width() > 0 && it.height() > s.decor.height / 2 })
         // もう一度開いても出ない
         assertNull(SetupProgress.of(app).step.value)
     }

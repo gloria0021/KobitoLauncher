@@ -1647,9 +1647,11 @@ fun HomeScreen(
             // 次の面・前のページへ払う側の端では、端末の「戻る」を出さずにスワイプを受ける（ホームアプリには高さ 200dp の上限が無い）。
             // いちばん奥の面と、上に何か開いている間は「戻る」に返す（マスター指定 2026-12-25）
             val lastSide = secondSide() ?: firstSide()
-            val moreBefore by remember(lastSide) { derivedStateOf { if (lastSide == null) pager.currentPage > 0 else lastSide.progress <= 0.5f } }
+            // 隣の面が 1 つも無いときも、ホームに戻る先は無いので出さない（1 ページ目で「戻る」が出ていた。マスター指摘 2026-12-26）
+            val moreBefore by remember(lastSide) { derivedStateOf { lastSide == null || lastSide.progress <= 0.5f } }
             val covered = drawerOpen || menu != null || folder != null || resizing != null || slide.staying || showPicker || showWallpapers || appSettings != null || stackEdit != null || standing.value || original.reading
-            if (moreBefore && !covered) Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(WindowInsets.systemGestures).systemGestureExclusion())
+            // 準備の見本として縮めている間は、準備の画面の「戻る」に使う
+            if (moreBefore && !covered && !staged) Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(WindowInsets.systemGestures).systemGestureExclusion())
 
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
             // 開くたびに一から組み立てない。ホームが落ち着いたら画面の下に先に組んでおき、閉じている間は描かない（[prepared]）
