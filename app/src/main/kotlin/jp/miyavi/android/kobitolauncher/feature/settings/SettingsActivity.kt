@@ -35,6 +35,12 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // ストアの「開く」やアプリ一覧からは、この設定が開く。はじめての起動の準備がまだなら、先にそちらを見せる（specs/006-first-run）
+        if (intent.hasCategory(android.content.Intent.CATEGORY_LAUNCHER) && launcherApp.setup.step.value != null) {
+            startActivity(android.content.Intent(this, jp.miyavi.android.kobitolauncher.LauncherActivity::class.java))
+            finish()
+            return
+        }
         if (savedInstanceState == null) start = intent.getStringExtra(EXTRA_PAGE)?.let { StartPage(it) }
         setContent {
             // 読み込むまでは描かない（テーマの色が一瞬だけ違って見えないように）

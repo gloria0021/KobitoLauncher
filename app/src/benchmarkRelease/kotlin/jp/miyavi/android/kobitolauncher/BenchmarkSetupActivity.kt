@@ -33,6 +33,8 @@ class BenchmarkSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         check(packageName.endsWith(".measure"))
+        // はじめての起動の準備は、計測の台本の前に終わらせておく
+        launcherApp.setup.finish()
         lifecycleScope.launch {
             // もう配置があれば触らない（本番のバックアップを読み込んで測るとき、設定と壁紙を書き換えない）
             if (launcherApp.store.layout.first().allItems().any()) { finish(); return@launch }
@@ -41,7 +43,7 @@ class BenchmarkSetupActivity : ComponentActivity() {
             // ふだんの使い方に近い重さで測る: 透過効果オン・ガラスの強さ最大・アプリ一覧のピン留めあり
             launcherApp.store.updateSettings { s ->
                 s.copy(
-                    translucency = true, dockBackground = true, glassStrength = 10,
+                    translucency = true, dockBackground = true, glassKind = jp.miyavi.android.kobitolauncher.core.model.GlassKind.Glass, glassStrength = 10,
                     calendarEnabled = true, feedEnabled = true, feedSites = SITES,
                     drawerPins = apps.take(7).map { "${it.component.packageName}/${it.component.className}" },
                     // アプリの少ないエミュレーターでは、一覧が 1 画面に収まってスクロールを通らない

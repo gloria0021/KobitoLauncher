@@ -110,6 +110,17 @@ class SetupScreenTest {
         assertNull(SetupProgress.of(app).step.value)
     }
 
+    /** ストアの「開く」・アプリ一覧から開いても、準備がまだなら準備へ。終わっていれば、いつもの設定。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.open"]) fun openingFromTheStoreLeadsHere() {
+        val open = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        fun settingsOpened() = Robolectric.buildActivity(jp.miyavi.android.kobitolauncher.feature.settings.SettingsActivity::class.java, open).create().get()
+        val first = settingsOpened()
+        assertTrue(first.isFinishing)
+        assertEquals(LauncherActivity::class.java.name, org.robolectric.Shadows.shadowOf(first).nextStartedActivity.component?.className)
+        app.setup.finish()
+        assertFalse(settingsOpened().isFinishing)
+    }
+
     /** 前の版から使っている人・バックアップから戻した人には出ない（FR-011）。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.used"]) fun neverComesUpForExistingUsers() {
         runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings()) }
