@@ -13,6 +13,9 @@ const val HOME_DEPTH_SCALE = 0.94f
 /** ダークのときに壁紙へ重ねる scrim の不透明度（固定。マスター指定 2026-12-18）。 */
 const val WALLPAPER_DIM_DARK = 0.3f
 
+/** ライトのとき、アプリ一覧を開くほど後ろの壁紙を暗くする濃さ（ダークの [WALLPAPER_DIM_DARK] と同じ見え方。白い壁紙で名前が読めなかった。マスター指定 2026-12-26）。 */
+const val DRAWER_DIM_LIGHT = 0.3f
+
 /** 壁紙を描けないとき（システムの壁紙のまま）の、ぼかしの代わりの暗さ。 */
 const val HOME_DEPTH_SCRIM = 0.35f
 

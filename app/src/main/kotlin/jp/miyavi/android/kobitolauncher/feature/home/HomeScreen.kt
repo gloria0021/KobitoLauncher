@@ -150,6 +150,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_DOWN_DP
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
+import jp.miyavi.android.kobitolauncher.core.designsystem.DRAWER_DIM_LIGHT
 import jp.miyavi.android.kobitolauncher.core.designsystem.HOME_DEPTH_SCRIM
 import jp.miyavi.android.kobitolauncher.core.designsystem.WALLPAPER_DIM_DARK
 import jp.miyavi.android.kobitolauncher.core.designsystem.HOME_DEPTH_SCALE
@@ -770,15 +771,21 @@ fun HomeScreen(
     val shade = MaterialTheme.colorScheme.scrim
     val windowBlur = rememberCrossWindowBlurEnabled()
     val dimsDepth = state.powerSave || !settings.translucency || settings.commonStrength == 0 || (state.wallpaperImage == null && !windowBlur)
-    /** 上の端が明るいか。左はホーム、右はアプリ一覧・隣の面の後ろ。 */
+    /** ライトのアプリ一覧で、後ろを暗くする濃さ。ぼかせずに暗くしているときは、もう暗いので重ねない。 */
+    val drawerDim = if (!darkTheme && !dimsDepth) DRAWER_DIM_LIGHT else 0f
+    /** 上の端が明るいか（ホーム・隣の面の後ろ・アプリ一覧の後ろ）。 */
     val topBright = rememberUpdatedState(
-        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged, dimsDepth) {
+        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged, dimsDepth, drawerDim) {
             val top = state.wallpaperBands?.average(wallpaperHeightAt(0f), wallpaperHeightAt(barHeight / screen.height.coerceAtLeast(1)))
                 ?.let { if (darkTheme) shade.copy(alpha = WALLPAPER_DIM_DARK).compositeOver(it) else it }
             when {
-                staged -> false to false
-                top != null -> (top.luminance() > LIGHT_BACK) to ((if (dimsDepth) shade.copy(alpha = HOME_DEPTH_SCRIM).compositeOver(top) else top).luminance() > LIGHT_BACK)
-                else -> (state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme).let { it to (it && !dimsDepth) }
+                staged -> Triple(false, false, false)
+                top != null -> {
+                    fun bright(dim: Float) = shade.copy(alpha = dim).compositeOver(top).luminance() > LIGHT_BACK
+                    val side = if (dimsDepth) HOME_DEPTH_SCRIM else 0f
+                    Triple(bright(0f), bright(side), bright(maxOf(side, drawerDim)))
+                }
+                else -> (state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme).let { Triple(it, it && !dimsDepth, it && !dimsDepth) }
             }
         },
     )
@@ -794,7 +801,8 @@ fun HomeScreen(
             (if (covered) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null) to when {
                 stand.value >= 0.5f -> false
                 drawn && feedPlain -> feedSurface.luminance() > LIGHT_BACK
-                drawn || covered -> topBright.value.second
+                drawn -> topBright.value.third
+                covered -> topBright.value.second
                 else -> topBright.value.first
             }
         }.distinctUntilChanged().collect { (back, wallpaper) ->
@@ -1709,6 +1717,8 @@ fun HomeScreen(
                     state = state,
                     drawer = drawer,
                     active = drawerVisible || drawerOpen,
+                    dim = drawerDim,
+                    crease = if (!two || tableTop != null) 0 else if (drawerAtEnd == (feedDirection > 0f)) -1 else 1,
                     // 折り目ではなく、外側の端でつかむ
                     scrollerAtStart = two && !drawerAtEnd && tableTop == null,
                     columns = if (tableTop != null) settings.columns * 2 else settings.columns,

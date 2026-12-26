@@ -5,6 +5,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.glassLiftOnly
 import jp.miyavi.android.kobitolauncher.core.designsystem.outerShadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
 import jp.miyavi.android.kobitolauncher.core.designsystem.GlassInk
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassBand
 import jp.miyavi.android.kobitolauncher.core.designsystem.onGlass
@@ -239,6 +240,9 @@ fun AppDrawerSheet(
     onLongPress: (AppEntry, Rect, Offset, PinGeometry?) -> Unit,
     onWebSearch: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    /** 後ろを暗くする濃さ（開ききったとき）と、折り目のある側（-1 は左、1 は右、0 は無し）。 */
+    dim: Float = 0f,
+    crease: Int = 0,
     /** ピン留めを並び替えている間、持ち上げているアプリ（一覧では見せない）。 */
     liftedKey: String? = null,
     /** ピン留めを並び替えている間の置き先（持ち上げたアプリと段の中の位置）。ほかのピン留めが場所を空ける。 */
@@ -362,6 +366,28 @@ fun AppDrawerSheet(
         Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = DRAWER_CORNER, topEnd = DRAWER_CORNER)))
     } else if (state.wallpaperImage != null && surface.kind != SurfaceKind.Blur) {
         Box(modifier.fillMaxSize().glassSurface(surface.toDrawerSpec(), RoundedCornerShape(topStart = DRAWER_CORNER, topEnd = DRAWER_CORNER)))
+    }
+    // 名前を読ませるための暗さ。ガラスの面は壁紙を描き直すので、その上に重ねる。シートと一緒に動かさず、面の高さいっぱいを開く割合で暗くする
+    if (active && dim > 0f) {
+        val scrim = MaterialTheme.colorScheme.scrim
+        val fade = with(LocalDensity.current) { DIM_CREASE_FADE.toPx() }
+        Box(
+            modifier.fillMaxSize().drawBehind {
+                val p = drawer.progress.value.coerceIn(0f, 1f)
+                val above = (1f - p) * drawer.heightPx
+                val c = scrim.copy(alpha = dim * p)
+                val top = androidx.compose.ui.geometry.Offset(0f, -above)
+                // 折り目の側は、まっすぐな線を出さずに晴らす
+                if (crease == 0) drawRect(c, top, size)
+                else drawRect(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        0f to Color.Transparent, 1f to c,
+                        startX = if (crease < 0) 0f else size.width, endX = if (crease < 0) fade else size.width - fade,
+                    ),
+                    top, size,
+                )
+            },
+        )
     }
     Column(
         modifier
@@ -1036,6 +1062,9 @@ private fun drawerInk(): Color =
 
 /** ピン留めを外した並びが届くのを待つ上限（届かなくても、隠したままにしない）。 */
 private const val ARRIVAL_WAIT_MS = 1000L
+
+/** 広い画面で、暗さが折り目へ向かって晴れる幅（後ろのぼけと同じ）。 */
+private val DIM_CREASE_FADE = 72.dp
 
 /** アプリ一覧の上端を消す幅。 */
 private val DRAWER_TOP_FADE = Spacing.l
