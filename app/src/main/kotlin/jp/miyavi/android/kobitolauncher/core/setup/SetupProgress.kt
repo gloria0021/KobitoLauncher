@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 /** はじめての起動の「準備」の画面（並びの順。specs/006-first-run）。 */
-enum class SetupStep { Wallpaper, Calendar, Feed, Gestures, Tips }
+enum class SetupStep { Wallpaper, Calendar, Feed, Tips }
 
 /**
  * 準備の進み。端末ごとに持ち、OS のバックアップにもランチャーのバックアップにも入れない（FR-031）。

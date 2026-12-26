@@ -1,8 +1,5 @@
 package jp.miyavi.android.kobitolauncher.feature.setup
 
-import jp.miyavi.android.kobitolauncher.feature.settings.openGesturePermission
-import jp.miyavi.android.kobitolauncher.feature.settings.GestureDisclosure
-import jp.miyavi.android.kobitolauncher.core.gestures.LauncherGestureService
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -240,22 +237,25 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
     val draft = app.setupDraft
     var chosen by remember { mutableStateOf(draft.read().choice) }
     var touched by remember { mutableStateOf(draft.read().touched) }
-    fun keep() { if (setup.step.value == null) return; val now = SetupDraft.Kept(chosen, touched); app.scope.launch { draft.keep(now) } }
+    var suggested by remember { mutableStateOf(draft.read().suggested) }
+    fun keep() { if (setup.step.value == null) return; val now = SetupDraft.Kept(chosen, touched, suggested); app.scope.launch { draft.keep(now) } }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val c = chosen
+        // 初めから選んである壁紙にも、選んだときと同じくぼかしを付ける
+        if (suggested && !touched) viewModel.updateSettings { it.copy(translucency = true, glassKind = GlassKind.Blur) }
         if (!app.wallpaper.preview(c) && chosen == c) { chosen = null; keep() }
     }
     fun choose(c: WallpaperChoice) {
         if (step == null) return
-        chosen = c; failed = false
+        chosen = c; failed = false; suggested = false
         // 自分で透過効果を選ぶまでは、壁紙に合わせてぼかしをオンにする（FR-005）
         if (!touched) viewModel.updateSettings { it.copy(translucency = true, glassKind = GlassKind.Blur) }
         keep()
         scope.launch { if (!app.wallpaper.preview(c) && chosen == c) { chosen = app.wallpaper.trying; failed = true; keep() } }
     }
     fun keepCurrent() {
-        chosen = null
+        chosen = null; suggested = false
         keep()
         if (!touched) viewModel.updateSettings { it.copy(translucency = false) }
         scope.launch { app.wallpaper.preview(null) }
@@ -267,8 +267,11 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
         if (ended) return
         ended = true
         // 端末の壁紙を変えるのは、ここで 1 回だけ（FR-007）。画面を離れても最後まで設定する
-        val c = chosen
+        // 初めから選んであっただけの壁紙は、「次へ」で受け入れるまで使わない（端末の元の壁紙は、後から戻せない）
+        val c = chosen.takeIf { !suggested }
+        if (suggested && !touched) viewModel.updateSettings { it.copy(translucency = false) }
         app.scope.launch {
+            if (c == null) app.wallpaper.preview(null)
             if (c != null && !app.wallpaper.commit(c, WallpaperTarget.Home)) android.widget.Toast.makeText(app, R.string.wallpaper_pick_failed, android.widget.Toast.LENGTH_SHORT).show()
             draft.clear()
         }
@@ -282,6 +285,8 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
             app.scope.launch { app.wallpaper.preview(null) }
         } }
     }
+    /** 使うと決めて許可まで済んだら、そのまま次の画面へ進む（もう一度「次へ」を押させない。マスター指定 2026-12-26）。 */
+    fun decided(at: SetupStep) { if (!ended && shown == at) SetupStep.entries.getOrNull(at.ordinal + 1)?.let(setup::go) }
     fun go(by: Int) { if (!ended) SetupStep.entries.getOrNull(shown.ordinal + by)?.let(setup::go) }
     BackHandler(enabled = !ended) {
         when {
@@ -300,18 +305,18 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
     LifecycleResumeEffect(Unit) { app.calendar.check(); onPauseOrDispose { } }
     val asker = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         app.calendar.check()
-        if (ok) { viewModel.updateSettings { it.copy(calendarEnabled = true) }; haptics.toggle(true) }
+        if (ok) { viewModel.updateSettings { it.copy(calendarEnabled = true) }; haptics.toggle(true); decided(SetupStep.Calendar) }
         // 断られたら、もう聞かずに先へ進む（FR-008）
         else { refused = true; go(1) }
     }
     fun askCalendar() {
-        if (calendarGranted) { viewModel.updateSettings { it.copy(calendarEnabled = true) }; haptics.toggle(true); return }
+        if (calendarGranted) { viewModel.updateSettings { it.copy(calendarEnabled = true) }; haptics.toggle(true); decided(SetupStep.Calendar); return }
         val blocked = refused && (context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR) == false
         if (blocked) runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         else asker.launch(Manifest.permission.READ_CALENDAR)
     }
     // 端末の設定で許可して戻ってきた
-    LaunchedEffect(calendarGranted) { if (calendarGranted && refused && !settings.calendarEnabled && shown == SetupStep.Calendar) viewModel.updateSettings { it.copy(calendarEnabled = true) } }
+    LaunchedEffect(calendarGranted) { if (calendarGranted && refused && !settings.calendarEnabled && shown == SetupStep.Calendar) { viewModel.updateSettings { it.copy(calendarEnabled = true) }; decided(SetupStep.Calendar) } }
     val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
     fun allowFeed() {
         haptics.toggle(true)
@@ -319,14 +324,8 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
             app.feed.setConsent(true)
             app.store.updateSettings { s -> s.copy(feedEnabled = true, feedSites = s.feedSites.ifEmpty { FeedCatalog.starters(language) }) }
         }
+        decided(SetupStep.Feed)
     }
-
-    // ジェスチャー: 同意したら端末の設定を開き、許可して戻ってきたら、下へのスワイプで通知をオンにする
-    var gestureGranted by remember { mutableStateOf(LauncherGestureService.isEnabled) }
-    var agreed by rememberSaveable { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) { gestureGranted = LauncherGestureService.isEnabled; onPauseOrDispose { } }
-    LaunchedEffect(gestureGranted, agreed) { if (gestureGranted && agreed) { agreed = false; viewModel.updateSettings { it.copy(gestureNotifications = true) } } }
-    val gestureOn = gestureGranted && settings.gestureNotifications
 
     // ---- 既定のホーム: 端末の確認から戻ってから終わる
     var asked by rememberSaveable { mutableStateOf(false) }
@@ -411,7 +410,6 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
                         }
                         SetupStep.Calendar -> { Sample(R.string.setup_calendar_sample); Points(R.string.setup_calendar_point_views, R.string.setup_calendar_point_swipe); Promise(R.string.setup_calendar_privacy) }
                         SetupStep.Feed -> { Sample(R.string.setup_feed_sample); Points(R.string.setup_feed_point_rss, R.string.setup_feed_point_keep); Promise(R.string.setup_feed_privacy) }
-                        SetupStep.Gestures -> GestureDisclosure()
                         SetupStep.Tips -> Tricks(state)
                     }
                 }
@@ -421,11 +419,10 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
                 when (shown) {
                     SetupStep.Wallpaper -> {
                         if (chosen != null) TextButton(onClick = ::keepCurrent) { Text(stringResource(R.string.setup_keep)) }
-                        Button(onClick = { go(1) }) { Text(stringResource(R.string.setup_next)) }
+                        Button(onClick = { if (suggested) { suggested = false; keep() }; go(1) }) { Text(stringResource(R.string.setup_next)) }
                     }
                     SetupStep.Calendar -> Ask(calendarOn, R.string.setup_calendar_allow, { askCalendar() }, { go(1) })
                     SetupStep.Feed -> Ask(feedOn, R.string.setup_feed_allow, { allowFeed() }, { go(1) })
-                    SetupStep.Gestures -> Ask(gestureOn, R.string.gesture_consent_agree, { agreed = true; if (!gestureGranted) context.openGesturePermission() }, { go(1) })
                     SetupStep.Tips -> Button(onClick = { if (isDefaultHome) end() else { asked = true; onDefaultHome() } }) { Text(stringResource(if (isDefaultHome) R.string.setup_start else R.string.setup_make_home)) }
                 }
             }
@@ -437,7 +434,6 @@ private fun SetupStep.title() = when (this) {
     SetupStep.Wallpaper -> R.string.setup_welcome
     SetupStep.Calendar -> R.string.section_calendar
     SetupStep.Feed -> R.string.setup_feed_title
-    SetupStep.Gestures -> R.string.section_gestures
     SetupStep.Tips -> R.string.tricks_title
 }
 
@@ -445,7 +441,6 @@ private fun SetupStep.summary(calendar: Boolean): Int? = when (this) {
     SetupStep.Wallpaper -> R.string.setup_welcome_summary
     SetupStep.Calendar -> R.string.setup_calendar_summary
     SetupStep.Feed -> if (calendar) R.string.setup_feed_summary_beyond else R.string.setup_feed_summary
-    SetupStep.Gestures -> R.string.setup_gestures_summary
     SetupStep.Tips -> null
 }
 
@@ -473,7 +468,7 @@ private fun Points(vararg texts: Int) = Column(verticalArrangement = Arrangement
     }
 }
 
-/** 使うか・使わないか。オンにしたら「次へ」だけになる。 */
+/** 使うか・使わないか。オンにしたら次の画面へ進むので、「次へ」だけになるのは戻ってきたとき。 */
 @Composable
 private fun Ask(on: Boolean, allow: Int, onAllow: () -> Unit, onNext: () -> Unit) {
     if (on) Button(onClick = onNext) {

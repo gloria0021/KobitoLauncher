@@ -198,7 +198,6 @@
     <string name="gesture_consent_next">If you agree, your device’s settings will open. Turn on “%s”.</string>
     <string name="gesture_consent_agree">Agree</string>
     <string name="gesture_consent_later">Not now</string>
-    <string name="setup_gestures_summary">Swipe down on the home screen to open notifications.</string>
     <string name="gesture_permission_summary">Gestures need “Accessibility” permission. It only asks the system to open notifications or turn off the screen, and never reads what is on the screen.</string>
 
 
@@ -527,7 +526,7 @@
     <string name="setup_feed_point_rss">Add RSS feeds from the media you like</string>
     <string name="setup_feed_point_keep">Save articles and hide read ones to keep up easily</string>
     <string name="setup_feed_sample">The articles shown are examples</string>
-    <string name="setup_feed_allow">Allow connection</string>
+    <string name="setup_feed_allow">Use feed</string>
     <string name="setup_next">Next</string>
     <string name="setup_keep">Keep current</string>
     <string name="setup_not_now">Not now</string>
@@ -537,5 +536,5 @@
     <string name="setup_start">Start</string>
     <string name="setup_progress_cd">Step %1$d of %2$d</string>
     <string name="setup_calendar_privacy">Your events are only read, and never leave this device</string>
-    <string name="setup_feed_privacy">No connections until you allow it, and then only to your sites and their articles</string>
+    <string name="setup_feed_privacy">No connections until you choose “Use feed”, and then only to your sites and their articles</string>
 </resources>

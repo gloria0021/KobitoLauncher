@@ -16,8 +16,11 @@ import java.io.File
  * アプリが終わっても、選んだものを続きから出せるように持つ。写真は、読む許しがアプリの終わりで切れるので写しを置く。準備が終わったら消す。
  */
 class SetupDraft(private val dir: File, private val resolver: ContentResolver) {
-    /** [touched] は、透過効果を自分で選んだか（選ぶまでは壁紙に合わせてぼかしをオンにする）。 */
-    data class Kept(val choice: WallpaperChoice? = null, val touched: Boolean = false)
+    /**
+     * [touched] は、透過効果を自分で選んだか（選ぶまでは壁紙に合わせてぼかしをオンにする）。
+     * [suggested] は、初めから選んであるだけで、まだ本人が選んでも「次へ」で受け入れてもいないか。このままスキップしたら壁紙は変えない。
+     */
+    data class Kept(val choice: WallpaperChoice? = null, val touched: Boolean = false, val suggested: Boolean = false)
 
     private val file = File(dir, NAME)
     private val turn = Mutex()
@@ -33,13 +36,13 @@ class SetupDraft(private val dir: File, private val resolver: ContentResolver) {
     private fun forget() { if (left && written == asked) now = null }
 
     private fun load(): Kept {
-        val lines = runCatching { file.readLines() }.getOrNull() ?: return Kept()
+        val lines = runCatching { file.readLines() }.getOrNull() ?: return START
         val name = lines.getOrNull(1).orEmpty()
         val choice = when {
             name.startsWith(PHOTO) -> File(dir, name).takeIf { it.isFile }?.let { WallpaperChoice.Photo(Uri.fromFile(it)) }
             else -> BundledWallpaper.entries.firstOrNull { it.name == name }?.let { WallpaperChoice.Bundled(it) }
         }
-        return Kept(choice, lines.getOrNull(0) == TOUCHED)
+        return Kept(choice, lines.getOrNull(0) == TOUCHED, lines.getOrNull(2) == SUGGESTED)
     }
 
     /** 残す。続けて呼んだら、最後のものだけを書く。 */
@@ -50,7 +53,7 @@ class SetupDraft(private val dir: File, private val resolver: ContentResolver) {
             is WallpaperChoice.Photo -> copied(c.uri)
         }
         val next = File(dir, "$NAME.next")
-        next.writeText((if (kept.touched) TOUCHED else "") + "\n" + name)
+        next.writeText((if (kept.touched) TOUCHED else "") + "\n" + name + "\n" + if (kept.suggested) SUGGESTED else "")
         check(next.renameTo(file)) { "rename" }
         photos().forEach { if (it.name != name) it.delete() }
     }
@@ -94,6 +97,9 @@ class SetupDraft(private val dir: File, private val resolver: ContentResolver) {
         private const val NAME = "first-run-wallpaper"
         private const val PHOTO = "first-run-photo-"
         private const val TOUCHED = "touched"
+        private const val SUGGESTED = "suggested"
+        /** 準備の始まり。付属の先頭の壁紙を選んでおく（マスター指定 2026-12-26）。 */
+        val START = Kept(WallpaperChoice.Bundled(BundledWallpaper.entries.first()), suggested = true)
         fun of(context: Context) = SetupDraft(context.noBackupFilesDir, context.contentResolver)
     }
 }

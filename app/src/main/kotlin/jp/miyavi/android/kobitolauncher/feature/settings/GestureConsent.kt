@@ -38,12 +38,12 @@ import kotlinx.coroutines.launch
 /*
  * ジェスチャーに使う「ユーザー補助」の説明と同意（マスター選択 2026-12-26）。許可を求める直前に出し、「同意する」を押したときだけ端末の設定を開く。
  * Google Play の決まり（AccessibilityService を使うアプリは、アプリの中で用途と扱う情報を説明し、同意を得る）に合わせる。
- * 設定の「ジェスチャー」と、はじめての起動の準備で同じ文を使う。ホームを触っている途中には出さない。
+ * 出すのは設定の「ジェスチャー」だけ。ホームを触っている途中にも、はじめての起動の準備にも出さない（準備が長く感じる。マスター指定 2026-12-26）。
  */
 
 /** 何に使うか・何を読まないか。 */
 @Composable
-internal fun GestureDisclosure() {
+private fun GestureDisclosure() {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Text(stringResource(R.string.gesture_consent_why), style = MaterialTheme.typography.bodyMedium, color = quiet)

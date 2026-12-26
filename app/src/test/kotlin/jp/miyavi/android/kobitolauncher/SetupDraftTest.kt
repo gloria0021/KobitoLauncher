@@ -27,7 +27,10 @@ class SetupDraftTest {
     private fun draft() = SetupDraft(folder.root, resolver)
 
     @Test fun keepsTheChoiceAcrossRestarts(): Unit = runBlocking {
-        assertEquals(SetupDraft.Kept(), draft().read())
+        assertEquals("初めは、先頭の壁紙が選んである", SetupDraft.START, draft().read())
+        assertEquals(WallpaperChoice.Bundled(BundledWallpaper.Sage), SetupDraft.START.choice)
+        // 透過効果だけ選んでも、壁紙はまだ勧めているだけ
+        draft().keep(SetupDraft.START.copy(touched = true)); assertEquals(SetupDraft.START.copy(touched = true), draft().read())
         val blue = SetupDraft.Kept(WallpaperChoice.Bundled(BundledWallpaper.Sage), touched = true)
         draft().keep(blue)
         assertEquals(blue, draft().read())

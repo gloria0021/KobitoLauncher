@@ -71,11 +71,11 @@ object WallpaperRules {
     }
 }
 
-/** 付属の壁紙（specs/006-first-run FR-006a）。並びの順。 */
+/** 付属の壁紙（specs/006-first-run FR-006a）。並びの順（マスター指定 2026-12-26）。先頭は、準備で初めに選んでおくもの。 */
 enum class BundledWallpaper(@androidx.annotation.DrawableRes val image: Int, @androidx.annotation.StringRes val title: Int) {
-    Olive(jp.miyavi.android.kobitolauncher.R.drawable.wallpaper_olive, jp.miyavi.android.kobitolauncher.R.string.wallpaper_olive),
     /** ベタ塗りの円と弧（Pixel 11 Pro の本体の Olive に合わせた緑。初めは青と白だった。マスター選択 2026-12-26）。 */
     Sage(jp.miyavi.android.kobitolauncher.R.drawable.wallpaper_sage, jp.miyavi.android.kobitolauncher.R.string.wallpaper_sage),
+    Olive(jp.miyavi.android.kobitolauncher.R.drawable.wallpaper_olive, jp.miyavi.android.kobitolauncher.R.string.wallpaper_olive),
     Glow(jp.miyavi.android.kobitolauncher.R.drawable.wallpaper_glow, jp.miyavi.android.kobitolauncher.R.string.wallpaper_glow),
 }
 

@@ -53,6 +53,11 @@ class SetupScreenTest {
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.all"]) fun goesThroughAllScreens() = fresh { s, _ ->
         assertEquals(SetupStep.Wallpaper, step)
         s.shot("s1_welcome")
+        // 並びは、オリーブと白 → 砂丘 → 黒に光。先頭が初めから選んである
+        val row = listOf("オリーブと白", "オリーブの砂丘", "黒に光").map { s.described(it)!! }
+        assertEquals(row, row.sortedBy { it.boundsInRoot.left })
+        assertEquals(listOf(true, false, false), row.map { it.config[androidx.compose.ui.semantics.SemanticsProperties.Selected] })
+        assertTrue(shown() is WallpaperState.Ready); assertTrue(settings().translucency)
         assertNotNull(s.find("ようこそ。"))
         val before = WallpaperManager.getInstance(app).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
         s.choose("オリーブと白")
@@ -68,21 +73,11 @@ class SetupScreenTest {
         s.tap("使わない"); s.pass(600)
         assertEquals(SetupStep.Feed, step)
         repeat(9) { s.shot("s4_feed$it"); s.pass(1250) }
-        s.tap("接続を許可"); s.pass(900)
+        s.tap("フィードを使う"); s.pass(900)
         assertTrue(runBlocking { app.store.feedConsent.first() })
         assertTrue(settings().feedEnabled && settings().feedSites.isNotEmpty())
         s.shot("s5_allowed")
-        s.tap("次へ"); s.pass(900)
-        // ジェスチャー: 説明を読んで、同意したときだけ端末の設定が開く
-        assertEquals(SetupStep.Gestures, step)
-        s.shot("s5_gestures")
-        assertTrue(s.starting("画面の内容や、入力した文字は読み取りません").isNotEmpty())
-        val phone = org.robolectric.Shadows.shadowOf(app)
-        while (phone.nextStartedActivity != null) Unit
-        s.tap("同意する"); s.pass(300)
-        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, phone.nextStartedActivity?.action)
-        assertFalse("許可されるまではオンにしない", settings().gestureNotifications)
-        s.tap("使わない"); s.pass(500)
+        // 許可したら、押さなくても次へ進む
         assertEquals(SetupStep.Tips, step)
         repeat(9) { s.shot("s6_tips$it"); s.pass(750) }
         // まだ端末の壁紙は変わっていない（変わるのは、ホームに着くとき）
@@ -116,6 +111,30 @@ class SetupScreenTest {
         assertFalse("選んでいないので、壁紙は変えない", app.filesDir.resolve("wallpaper/home.jpg").exists())
     }
 
+    /** 使うと決めて許可まで済んだら、そのまま次の画面へ進む。戻ると「次へ」になっている。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.decided"]) fun allowingMovesOn() = fresh { s, _ ->
+        s.tap("次へ"); s.pass(700)
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.READ_CALENDAR)
+        s.tap("カレンダーを使う"); s.pass(900)
+        assertEquals("許可したらフィードへ", SetupStep.Feed, step); assertTrue(settings().calendarEnabled)
+        s.touch(s.described("前の画面へ戻る")!!.boundsInRoot.center, 40); s.pass(700)
+        assertEquals(SetupStep.Calendar, step); assertNull(s.find("カレンダーを使う"))
+        s.tap("次へ"); s.pass(700)
+        s.tap("フィードを使う"); s.pass(900)
+        assertEquals("許可したら便利な機能へ", SetupStep.Tips, step)
+        assertTrue(runBlocking { app.store.feedConsent.first() })
+    }
+
+    /** 選んである壁紙のまま「次へ」を押したら、その壁紙になる。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.accept"]) fun nextAcceptsTheSuggestedWallpaper() = fresh { s, _ ->
+        s.tap("次へ"); s.pass(700)
+        assertFalse(app.setupDraft.read().suggested)
+        s.tap("スキップ"); s.pass(2500)
+        assertNull(step)
+        assertTrue(app.filesDir.resolve("wallpaper/home.jpg").exists())
+        assertTrue(settings().translucency); assertEquals(GlassKind.Blur, settings().glassKind)
+    }
+
     /** 何も選ばずに飛ばしたら、今までと同じ初めの設定で、通信も許可も無い（FR-004・US2-6）。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.skip"]) fun skippingLeavesEverythingOff() = fresh { s, _ ->
         // 準備の間は、左の端の「戻る」で前の画面へ戻れるように、払う場所を取らない
@@ -123,6 +142,8 @@ class SetupScreenTest {
         assertTrue(excluded(s.decor).isEmpty())
         s.tap("スキップ"); s.pass(2500)
         assertNull(step)
+        // 初めから選んであっただけの壁紙は使わない
+        assertFalse(app.filesDir.resolve("wallpaper/home.jpg").exists()); assertFalse(shown() is WallpaperState.Ready)
         val now = settings()
         assertFalse(now.translucency || now.feedEnabled || now.calendarEnabled)
         assertEquals(GlassKind.Blur, now.glassKind)
@@ -156,7 +177,7 @@ class SetupScreenTest {
     /** 文字を 200% にしても、進むボタンは画面の中にある（FR の Edge Cases）。 */
     @Test @Config(qualifiers = SCREEN, fontScale = 2f, instrumentedPackages = ["kobito.setup.large"]) fun largeTextKeepsTheButtons() = fresh { s, _ ->
         s.shot("l1_welcome")
-        for (button in listOf("次へ", "使わない", "使わない", "使わない")) {
+        for (button in listOf("次へ", "使わない", "使わない")) {
             val b = s.find(button)!!.boundsInRoot
             assertTrue("$button $b", b.bottom <= s.decor.height && b.width > 0f)
             s.tap(button); s.pass(700)
@@ -173,8 +194,7 @@ class SetupScreenTest {
         assertTrue(s.described("オリーブと白")!!.boundsInRoot.left >= s.decor.width / 2f)
         s.tap("次へ"); s.pass(2500); s.shot("w2_calendar")
         s.tap("使わない"); s.pass(2000); s.shot("w3_feed")
-        s.tap("使わない"); s.pass(2000); s.shot("w4_gestures")
-        s.tap("使わない"); s.pass(2000); s.shot("w5_tips")
+        s.tap("使わない"); s.pass(2000); s.shot("w4_tips")
     }
 
     /** 「アニメーションを削除」では見本を動かさず、途中の形を見せる。 */
