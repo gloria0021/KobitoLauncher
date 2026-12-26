@@ -64,6 +64,9 @@ class PageMoveScreenTest {
         page = 1
         s.pass(800)
         assertEquals("移した先でも同じ", 1, WidgetStacks.frontOf(ids))
+        // 配置を丸ごと置き換えたら、別のウィジェットの ID なので忘れる
+        runBlocking { app.store.replaceAll(HomeLayout(), emptySet(), LauncherSettings()) }
+        assertEquals(null, WidgetStacks.frontOf(ids))
         c.pause().stop().destroy()
     }
 
@@ -129,6 +132,32 @@ class PageMoveScreenTest {
         s.pass(1500)
         val after = row()
         assertTrue(before.indices.maxOf { kotlin.math.abs(before[it] - after[it]) } <= 4)
+        c.pause().stop().destroy()
+    }
+
+    /** 5 ページ目を見ているときに消えても、壁紙は途中で飛ばない（4 ページ目へ詰まるだけ）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.move.fifth"]) fun losingTheFifthPageNeverJumps() {
+        ScreenDriver.paced()
+        fun page(id: Long) = Page(id, listOf(AppItem(10 + id, AppKey("a$id", "a"), Cell(1, 1))))
+        runBlocking {
+            app.store.replaceAll(HomeLayout(pages = List(5) { page(it + 1L) }, nextId = 40), emptySet(), LauncherSettings.FRESH_INSTALL.copy(wallpaperBlur = 1))
+            assertTrue(app.wallpaper.preview(WallpaperChoice.Bundled(BundledWallpaper.Sage)))
+            assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Sage), WallpaperTarget.Home))
+        }
+        val c = Robolectric.buildActivity(LauncherActivity::class.java).setup()
+        val s = ScreenDriver(c.get())
+        s.pass(2500)
+        repeat(4) { s.swipe(Offset(s.decor.width * 0.85f, s.decor.height * 0.6f), Offset(s.decor.width * 0.15f, s.decor.height * 0.6f)); s.pass(1200) }
+        fun row(): List<Int> {
+            val b = Bitmap.createBitmap(s.decor.width, s.decor.height, Bitmap.Config.ARGB_8888)
+            s.decor.draw(Canvas(b))
+            return (0 until b.width step 8).map { Color.green(b.getPixel(it, (b.height * 0.6f).toInt())) }
+        }
+        val before = row()
+        runBlocking { app.store.updateLayout { it.copy(pages = it.pages.take(4)) } }
+        var worst = 0
+        repeat(40) { s.pass(16); val now = row(); worst = maxOf(worst, before.indices.maxOf { kotlin.math.abs(before[it] - now[it]) }) }
+        assertTrue("途中でも動かない: $worst", worst <= 4)
         c.pause().stop().destroy()
     }
 

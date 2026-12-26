@@ -9,10 +9,10 @@ import org.junit.Test
 
 /** 行の高さと、今の時刻の線の上の位置。 */
 class RowPlanTest {
-    private fun plan(a: DayAgenda, height: Float, now: java.time.Instant = at(9), card: Float = 0f): RowPlan {
+    private fun plan(a: DayAgenda, height: Float, now: java.time.Instant = at(9), card: Float = 0f, size: Float = 1f): RowPlan {
         val m = TimelineBuilder.build(a, now, 8..21)
         val rows = m.day()
-        return RowPlan(rows, TimelineStretch.minutes(m, rows), rows.map { minuteOf(it.start, a.date, a.zone) }, height, top = 30f, titleH = 24f, subH = 16f, pillH = 28f, gap = 12f, nowH = card)
+        return RowPlan(rows, TimelineStretch.minutes(m, rows), rows.map { minuteOf(it.start, a.date, a.zone) }, height, top = 30f, titleH = 24f * size, subH = 16f * size, pillH = 28f * size, gap = 12f, nowH = card)
     }
 
     @Test fun `今の位置は、始まる前は上の端、終わった後は下の端で、時刻と一緒に下がる`() {
@@ -42,6 +42,23 @@ class RowPlanTest {
         // 混んだ日でも、今のカードは縮めない
         val many = plan(agenda(*Array(12) { ev("$it", at(8 + it), at(8 + it, 45)) }), 560f, at(12, 10), card = 150f)
         assertTrue(many.cardBottom() - many.cardTop() >= 149f); assertEquals(1f, many.scale[many.now]); assertTrue(many.scale.any { it < 1f })
+    }
+
+    @Test fun `混んだ日でも、空きのピルは前後の文字に重ならない`() {
+        val a = agenda(*Array(12) { ev("$it", at(8 + it), at(8 + it, 45)) }, ev("最後", at(20), at(20, 20)))
+        for (height in listOf(120f, 300f, 420f, 560f, 900f)) for (now in listOf(at(7), at(9), at(12, 10), at(20, 10), at(22))) for (card in listOf(0f, 150f)) for (size in listOf(1f, 2f)) {
+            val m = TimelineBuilder.build(a, now, 8..21)
+            val rows = m.day()
+            val p = plan(a, height, now, card, size)
+            rows.forEachIndexed { i, r ->
+                if (r !is TimelineRow.Free || i == p.now) return@forEachIndexed
+                val top = p.freeCenter(i) - p.freeH * p.font(p.scale[i]) / 2; val bottom = p.freeCenter(i) + p.freeH * p.font(p.scale[i]) / 2
+                val f = p.font(p.scale[i - 1])
+                val above = if (i - 1 == p.now) p.cardBottom() else if (rows[i - 1] is TimelineRow.Bound) p.y[i - 1] + 14f * size else p.y[i - 1] + 12f * size * f + if (p.showsSub(p.scale[i - 1])) 16f * size * f else 0f
+                val below = if (i + 1 == p.now) p.cardTop() else if (rows[i + 1] is TimelineRow.Bound) p.y[i + 1] - 14f * size else p.y[i + 1] - 12f * size * p.font(p.scale[i + 1])
+                assertTrue("文字 $size・高さ $height・$now・$i 番目: $above..$top / $bottom..$below", top >= above - 0.01f && bottom <= below + 0.01f)
+            }
+        }
     }
 
     @Test fun `入りきらない日は縮め、それでも入らなければ送る`() {

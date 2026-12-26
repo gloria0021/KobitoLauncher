@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.animate
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
@@ -195,7 +198,7 @@ fun WallpaperDepthLayer(image: ImageBitmap, at: () -> Float, dim: Float, progres
 }
 
 /** システムの壁紙の横の位置（0〜1。setWallpaperOffsets）。「ページに合わせて壁紙を動かす」がオフなら真ん中で止める。 */
-fun wallpaperFraction(pager: PagerState, scroll: Boolean, span: Float): Float = if (scroll) pagerFraction(pager, span) else WALLPAPER_CENTER
+fun wallpaperFraction(travel: WallpaperTravel, scroll: Boolean): Float = if (scroll) travel.at() else WALLPAPER_CENTER
 
 /** 壁紙を動かさないときの位置。 */
 const val WALLPAPER_CENTER = 0.5f
@@ -208,8 +211,34 @@ const val WALLPAPER_CENTER = 0.5f
 fun wallpaperSpan(pages: Int, shown: Int): Int = (pages - shown).coerceAtLeast(WALLPAPER_LEAST_PAGES - 1)
 private const val WALLPAPER_LEAST_PAGES = 4
 
-/** ページ送りの割合（0〜1）。[span] は [wallpaperSpan]（変わるときは滑らかに動かした値）。 */
-fun pagerFraction(pager: PagerState, span: Float): Float = ((pager.currentPage + pager.currentPageOffsetFraction) / span).coerceIn(0f, 1f)
+/**
+ * 壁紙の横の位置（0〜1）。ページの数が変わって位置の決まりが替わったら、見えていた位置から滑らかに寄せる。分母だけを動かすと、最後のページを
+ * 消したとき、ページが詰まった瞬間に一度逆へ飛んで戻った（コードレビュー 2026-12-26）。ページ送りの動きは、そのまま足される。
+ */
+@Stable
+class WallpaperTravel(private val pager: PagerState, span: Float, last: Float) {
+    private var span by mutableFloatStateOf(span)
+    private var last by mutableFloatStateOf(last)
+    private var slack by mutableFloatStateOf(0f)
+
+    /** ページが詰まる前でも後でも同じ値になるように、いちばん後ろのページで止める。 */
+    private fun raw(span: Float, last: Float) = ((pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, last) / span).coerceIn(0f, 1f)
+    fun at(): Float = (raw(span, last) + slack).coerceIn(0f, 1f)
+
+    /** 決まりを替える。見えている位置は、この時点では動かない。 */
+    fun change(span: Float, last: Float) {
+        if (span == this.span && last == this.last) return
+        slack = Snapshot.withoutReadObservation { at() - raw(span, last) }
+        this.span = span
+        this.last = last
+    }
+
+    /** 残った差を 0 へ寄せる。 */
+    suspend fun settle(animate: Boolean) {
+        if (!animate) slack = 0f
+        else if (slack != 0f) animate(slack, 0f, animationSpec = LargeMotionScheme.defaultSpatialSpec()) { v, _ -> slack = v }
+    }
+}
 
 /**
  * 格子（FR-002）。各要素の位置は Animatable で持ち、場所を空ける・置いたときの移動はばねで動かす（FR-044）。

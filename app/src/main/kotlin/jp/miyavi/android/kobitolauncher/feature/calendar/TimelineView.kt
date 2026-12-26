@@ -280,7 +280,7 @@ internal class RowPlan(
     }
     private val dial = TimelineDial.scales(base, TimelineDial.focusIndex(rows), height) { i, s -> heightAt(i, s) }
     val scale: List<Float> = dial?.mapIndexed { i, s -> if (i == now) 1f else s } ?: List(rows.size) { 1f }
-    private val heights: List<Float> = if (dial != null) base.indices.map { heightAt(it, scale[it]) } else TimelineStretch.extras(base, spans.mapIndexed { i, m -> if (i == now) (m * NOW_SIZE).toLong() else m }, height).mapIndexed { i, x -> base[i] + x }
+    private val heights: List<Float> = roomForFree(if (dial != null) base.indices.map { heightAt(it, scale[it]) } else TimelineStretch.extras(base, spans.mapIndexed { i, m -> if (i == now) (m * NOW_SIZE).toLong() else m }, height).mapIndexed { i, x -> base[i] + x })
     val total = heights.sum()
     val scrolls = total > height + 1f
     /** 点（予定は題の真ん中）の高さ。 */
@@ -289,7 +289,21 @@ internal class RowPlan(
     /** 文字の倍率。奥へ回っても、読める大きさより小さくしない。 */
     fun font(s: Float) = 0.62f + 0.38f * s
     fun showsSub(s: Float) = s >= SUB_LEAST
-    private fun heightAt(i: Int, s: Float) = if (bounds[i] || i == now) base[i] else (if (base[i] > 0f && !kinds[i] && !showsSub(s)) base[i] - subH else base[i]) * font(s) * (0.7f + 0.3f * s)
+    /** 縮めた行の高さ。空きは、前後の文字の間にピルが収まる高さより縮めない（足りない分は送る）。 */
+    private fun heightAt(i: Int, s: Float): Float =
+        if (!kinds[i] || i == now || i == 0 || i == base.lastIndex) shrunk(i, s) else maxOf(shrunk(i, s), freeH * font(s) + PILL_AIR * 2 + under(i - 1, s) + over(i + 1, s) - if (i - 1 == now) 0f else shrunk(i - 1, s))
+
+    /** 行の点から、その行の文字の下の端・上の端までの長さ。 */
+    private fun under(i: Int, s: Float) = if (i == now) -(titleH / 2f + gap) else if (bounds[i]) pillH / 2f else titleH * font(s) / 2f + if (showsSub(s)) subH * font(s) else 0f
+    private fun over(i: Int, s: Float) = if (i == now) titleH / 2f else if (bounds[i]) pillH / 2f else titleH * font(s) / 2f
+
+    /** 隣の行と縮み方が違って、まだピルが前後の文字にかかるなら、その空きの行だけ広げる。 */
+    private fun roomForFree(heights: List<Float>): List<Float> = heights.mapIndexed { i, h ->
+        if (!kinds[i] || i == now || i == 0 || i == heights.lastIndex) h
+        else maxOf(h, freeH * font(scale[i]) + PILL_AIR * 2 + under(i - 1, scale[i - 1]) + over(i + 1, scale[i + 1]) - if (i - 1 == now) 0f else heights[i - 1])
+    }
+
+    private fun shrunk(i: Int, s: Float) = if (bounds[i] || i == now) base[i] else (if (base[i] > 0f && !kinds[i] && !showsSub(s)) base[i] - subH else base[i]) * font(s) * (0.7f + 0.3f * s)
 
     /** 今のカードの上下。並びが動いている途中でも、前後の行の位置（[spot]）から決まる。 */
     fun cardTop(spot: (Int) -> Float = { y[it] }): Float = spot(now) - titleH / 2f
@@ -321,7 +335,11 @@ internal class RowPlan(
         return (above + below) / 2f
     }
 
-    private companion object { const val SUB_LEAST = 0.62f }
+    private companion object {
+        const val SUB_LEAST = 0.62f
+        /** 空きのピルと、前後の文字の間に残す隙間（px）。 */
+        const val PILL_AIR = 2f
+    }
 }
 
 /** 今その中にいる予定か空き。 */

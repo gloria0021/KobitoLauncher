@@ -92,7 +92,10 @@ object WidgetStacks {
     private val fronts = mutableSetOf<Long>()
     /** [members] の中で前に見せていた番号。覚えていなければ null。 */
     internal fun frontOf(members: List<Long>): Int? = members.indexOfFirst { it in fronts }.takeIf { it >= 0 }
-    internal fun show(members: List<Long>, index: Int) { fronts -= members.toSet(); members.getOrNull(index)?.let { fronts += it } }
+    /** 1 枚だけのウィジェットは覚えない。 */
+    internal fun show(members: List<Long>, index: Int) { fronts -= members.toSet(); if (members.size > 1) members.getOrNull(index)?.let { fronts += it } }
+    /** 配置を丸ごと置き換えた（バックアップを戻した）。ID は別のウィジェットのことになるので忘れる。 */
+    fun forget() = fronts.clear()
 }
 
 /** 置いたウィジェットの描画を写す層（ドラッグ中にそのままの見た目で運ぶ）。メインスレッドだけで触る。 */

@@ -734,15 +734,17 @@ fun HomeScreen(
     // システムの壁紙の位置も同じ値で合わせる（research R2）
     val wallpaperScroll = settings.wallpaperScroll
     val spanNow = wallpaperSpan(realPages.intValue, if (two) 2 else 1)
-    val span = remember { Animatable(spanNow.toFloat()) }
-    // 5 ページ以上で増減したときも、壁紙を飛ばさずに滑らかに寄せる
-    LaunchedEffect(spanNow, removed) { if (removed) span.snapTo(spanNow.toFloat()) else span.animateTo(spanNow.toFloat(), LargeMotionScheme.defaultSpatialSpec()) }
-    val wallpaperAt = remember(pager, wallpaperScroll) { { wallpaperFraction(pager, wallpaperScroll, span.value) } }
+    val lastNow = (pageCount.intValue - if (two) 2 else 1).coerceAtLeast(0)
+    val travel = remember(pager) { WallpaperTravel(pager, spanNow.toFloat(), lastNow.toFloat()) }
+    // ページが詰まるのと同じ回に替える（描く前。後からだと 1 コマ飛ぶ）
+    androidx.compose.runtime.SideEffect { travel.change(spanNow.toFloat(), lastNow.toFloat()) }
+    LaunchedEffect(travel, spanNow, lastNow, removed) { travel.settle(animate = !removed) }
+    val wallpaperAt = remember(travel, wallpaperScroll) { { wallpaperFraction(travel, wallpaperScroll) } }
     LaunchedEffect(pager, view, wallpaperScroll) {
         val wm = WallpaperManager.getInstance(context)
         // 刻みはページの数が変わったときだけ、位置は最新の値だけを送る（同じ値は送らない。コードレビュー 2026-12-19）
         launch {
-            snapshotFlow { span.targetValue }.distinctUntilChanged().collect { steps ->
+            snapshotFlow { wallpaperSpan(realPages.intValue, if (twoRef.value) 2 else 1) }.distinctUntilChanged().collect { steps ->
                 wm.setWallpaperOffsetSteps(if (wallpaperScroll) 1f / steps else 1f, 1f)
             }
         }
