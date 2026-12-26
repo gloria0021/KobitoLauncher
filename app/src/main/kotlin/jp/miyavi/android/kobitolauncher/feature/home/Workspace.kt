@@ -195,23 +195,21 @@ fun WallpaperDepthLayer(image: ImageBitmap, at: () -> Float, dim: Float, progres
 }
 
 /** システムの壁紙の横の位置（0〜1。setWallpaperOffsets）。「ページに合わせて壁紙を動かす」がオフなら真ん中で止める。 */
-fun wallpaperFraction(pager: PagerState, scroll: Boolean, pages: Int): Float = if (scroll) pagerFraction(pager, pages) else WALLPAPER_CENTER
+fun wallpaperFraction(pager: PagerState, scroll: Boolean, span: Float): Float = if (scroll) pagerFraction(pager, span) else WALLPAPER_CENTER
 
 /** 壁紙を動かさないときの位置。 */
 const val WALLPAPER_CENTER = 0.5f
 
 /**
- * ページ送りの割合（0〜1）。システムの壁紙と同じ規則（1 ページなら 0）。[pages] は実際にあるページの数で、ドラッグの間だけ足す空のページは
- * 数えない（数えると、2 ページ目より後で物を持ち上げている間だけ壁紙がずれた。マスター指摘 2026-12-26）。
+ * 壁紙の端から端までを、何回のページ送りで動かすか。少なくても 4 ページあるとみなす（Pixel のホームと同じ）。実際の数で割ると、ページが増えた・
+ * 減っただけで、残ったページの壁紙の位置が動いた（マスター指摘 2026-12-26）。[pages] は実際にあるページの数で、ドラッグの間だけ足す空のページは
+ * 数えない（2 ページ目より後で物を持ち上げている間だけずれた。同日）。[shown] は一度に見えるページの数。
  */
-fun pagerFraction(pager: PagerState, pages: Int): Float {
-    // 一度に見えている分は送れない（広い画面では 2 ページ）
-    val info = pager.layoutInfo
-    val shown = if (info.pageSize > 0) (info.viewportSize.width / info.pageSize).coerceAtLeast(1) else 1
-    val steps = pages - shown
-    if (steps <= 0) return 0f
-    return ((pager.currentPage + pager.currentPageOffsetFraction) / steps).coerceIn(0f, 1f)
-}
+fun wallpaperSpan(pages: Int, shown: Int): Int = (pages - shown).coerceAtLeast(WALLPAPER_LEAST_PAGES - 1)
+private const val WALLPAPER_LEAST_PAGES = 4
+
+/** ページ送りの割合（0〜1）。[span] は [wallpaperSpan]（変わるときは滑らかに動かした値）。 */
+fun pagerFraction(pager: PagerState, span: Float): Float = ((pager.currentPage + pager.currentPageOffsetFraction) / span).coerceIn(0f, 1f)
 
 /**
  * 格子（FR-002）。各要素の位置は Animatable で持ち、場所を空ける・置いたときの移動はばねで動かす（FR-044）。

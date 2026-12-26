@@ -106,14 +106,15 @@ fun interface WallpaperTone {
 val LocalWallpaperTone = staticCompositionLocalOf<WallpaperTone?> { null }
 
 /**
- * カレンダーとフィードで、壁紙と文字の間に敷く色（濃さ込み）。壁紙全体の明るさで読める文字の明るさを決め、その反対の色を敷く
- * （明るい壁紙には明るい色、暗い壁紙には暗い色）。濃さは透過効果の不透明度に付いて変わり、文字が沈む薄さまでは下げない（案 C。マスター選択 2026-12-26）。
+ * カレンダーとフィードで、壁紙と文字の間に敷く色（濃さ込み）。ダークではいつも暗い色を敷いて文字を白くする（壁紙の明るさだけで決めていて、
+ * 明るい壁紙ではダークでもライトと同じ見え方だった。マスター指摘 2026-12-26）。ライトでは壁紙全体の明るさで決める（明るい壁紙には明るい色、暗い壁紙には暗い色）。
+ * 濃さは透過効果の不透明度に付いて変わり、文字が沈む薄さまでは下げない（案 C。マスター選択 2026-12-26）。
  * 上と下・左と右で明るさが大きく違う壁紙では、どこでも文字が読める所まで濃くする（コードレビュー 2026-12-26）。
  */
 fun sideVeil(back: WallpaperTone, colors: ColorScheme, opacity: Int): Color {
     val (dark, light) = listOf(colors.surface, colors.inverseSurface).sortedBy { it.luminance() }
     val whole = back.at(0f, 1f)
-    val whiteInk = contrast(OnWallpaper, whole) >= contrast(dark, whole)
+    val whiteInk = colors.surface.luminance() < 0.5f || contrast(OnWallpaper, whole) >= contrast(dark, whole)
     val veil = if (whiteInk) dark else light
     val ink = if (whiteInk) OnWallpaper else listOf(colors.onSurface, colors.inverseOnSurface).minBy { it.luminance() }
     val backs = List(SIDE_VEIL_SAMPLES) { back.across(it / SIDE_VEIL_SAMPLES.toFloat(), (it + 1) / SIDE_VEIL_SAMPLES.toFloat()) }.flatten()

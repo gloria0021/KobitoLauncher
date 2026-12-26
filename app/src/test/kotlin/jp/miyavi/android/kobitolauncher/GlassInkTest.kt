@@ -64,13 +64,15 @@ class GlassInkTest {
         for (colors in listOf(androidx.compose.material3.lightColorScheme(), androidx.compose.material3.darkColorScheme())) {
             val bright = jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil({ _, _ -> Color(0xFF9FC0F5) }, colors, 10)
             val dim = jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil({ _, _ -> Color(0xFF101418) }, colors, 60)
-            org.junit.Assert.assertTrue(bright.copy(alpha = 1f).luminance() > 0.5f && dim.copy(alpha = 1f).luminance() < 0.2f)
-            assertEquals(0.35f, bright.alpha, 0.01f); assertEquals(0.6f, dim.alpha, 0.01f)
+            val night = colors.surface.luminance() < 0.5f
+            // ダークでは、明るい壁紙でも暗い色を敷く
+            org.junit.Assert.assertTrue(bright.copy(alpha = 1f).luminance().let { if (night) it < 0.2f else it > 0.5f } && dim.copy(alpha = 1f).luminance() < 0.2f)
+            if (!night) assertEquals(0.35f, bright.alpha, 0.01f); assertEquals(0.6f, dim.alpha, 0.01f)
             // 上が白、下が黒の壁紙でも、どの高さでも読める
             val split = jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { top, bottom -> if (bottom - top > 0.9f) Color(0xFFB0B0B0) else if (top < 0.5f) Color.White else Color.Black }
             val veil = jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil(split, colors, 10)
             org.junit.Assert.assertTrue("濃くなる: ${veil.alpha}", veil.alpha > 0.4f)
-            val ink = listOf(colors.onSurface, colors.inverseOnSurface).minBy { it.luminance() }
+            val ink = if (night) Color.White else listOf(colors.onSurface, colors.inverseOnSurface).minBy { it.luminance() }
             // 左 4 割が黒、右 6 割が白（横の平均では中くらいの灰色になる）
             val halves = android.graphics.Bitmap.createBitmap(100, 200, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE); for (y in 0 until 200) for (x in 0 until 40) setPixel(x, y, android.graphics.Color.BLACK) }
             val bands = jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands.of(halves)

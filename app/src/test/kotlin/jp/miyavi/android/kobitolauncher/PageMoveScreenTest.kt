@@ -106,5 +106,31 @@ class PageMoveScreenTest {
         c.pause().stop().destroy()
     }
 
+    /** 最後のページが消えても、残ったページの壁紙は動かない（少なくても 4 ページあるとみなす）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.move.fewer"]) fun losingAPageKeepsTheWallpaper() {
+        ScreenDriver.paced()
+        fun page(id: Long) = Page(id, listOf(AppItem(10 + id, AppKey("a$id", "a"), Cell(1, 1))))
+        runBlocking {
+            app.store.replaceAll(HomeLayout(pages = listOf(page(1), page(2), page(3)), nextId = 40), emptySet(), LauncherSettings.FRESH_INSTALL.copy(wallpaperBlur = 1))
+            assertTrue(app.wallpaper.preview(WallpaperChoice.Bundled(BundledWallpaper.Sage)))
+            assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Sage), WallpaperTarget.Home))
+        }
+        val c = Robolectric.buildActivity(LauncherActivity::class.java).setup()
+        val s = ScreenDriver(c.get())
+        s.pass(2500)
+        s.swipe(Offset(s.decor.width * 0.85f, s.decor.height * 0.6f), Offset(s.decor.width * 0.15f, s.decor.height * 0.6f)); s.pass(1500)
+        fun row(): List<Int> {
+            val b = Bitmap.createBitmap(s.decor.width, s.decor.height, Bitmap.Config.ARGB_8888)
+            s.decor.draw(Canvas(b))
+            return (0 until b.width step 8).map { Color.green(b.getPixel(it, (b.height * 0.6f).toInt())) }
+        }
+        val before = row()
+        runBlocking { app.store.updateLayout { it.copy(pages = it.pages.take(2)) } }
+        s.pass(1500)
+        val after = row()
+        assertTrue(before.indices.maxOf { kotlin.math.abs(before[it] - after[it]) } <= 4)
+        c.pause().stop().destroy()
+    }
+
     private companion object { const val SCREEN = "ja-w411dp-h914dp-420dpi" }
 }

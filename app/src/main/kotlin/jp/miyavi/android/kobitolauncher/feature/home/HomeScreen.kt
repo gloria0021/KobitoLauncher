@@ -733,13 +733,17 @@ fun HomeScreen(
     }
     // システムの壁紙の位置も同じ値で合わせる（research R2）
     val wallpaperScroll = settings.wallpaperScroll
-    val wallpaperAt = remember(pager, wallpaperScroll) { { wallpaperFraction(pager, wallpaperScroll, realPages.intValue) } }
+    val spanNow = wallpaperSpan(realPages.intValue, if (two) 2 else 1)
+    val span = remember { Animatable(spanNow.toFloat()) }
+    // 5 ページ以上で増減したときも、壁紙を飛ばさずに滑らかに寄せる
+    LaunchedEffect(spanNow, removed) { if (removed) span.snapTo(spanNow.toFloat()) else span.animateTo(spanNow.toFloat(), LargeMotionScheme.defaultSpatialSpec()) }
+    val wallpaperAt = remember(pager, wallpaperScroll) { { wallpaperFraction(pager, wallpaperScroll, span.value) } }
     LaunchedEffect(pager, view, wallpaperScroll) {
         val wm = WallpaperManager.getInstance(context)
         // 刻みはページの数が変わったときだけ、位置は最新の値だけを送る（同じ値は送らない。コードレビュー 2026-12-19）
         launch {
-            snapshotFlow { realPages.intValue }.distinctUntilChanged().collect { count ->
-                wm.setWallpaperOffsetSteps(if (wallpaperScroll && count > 1) 1f / (count - 1) else 1f, 1f)
+            snapshotFlow { span.targetValue }.distinctUntilChanged().collect { steps ->
+                wm.setWallpaperOffsetSteps(if (wallpaperScroll) 1f / steps else 1f, 1f)
             }
         }
         // 自分の絵を見せているときは、後ろのシステムの壁紙は見えない。ページ送りの間は送らず、止まったら 1 回だけ合わせる
