@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  * 記事の画像。画面に要る大きさへ縮めて手元に持ち（FR-018）、載せる値打ちの無いものを見分ける（FR-019）。
  * ふだんは [dir]（端末が片付けてよいキャッシュの場所）に、保存した記事の画像だけ [savedDir]（勝手に消えない場所）に置く（[arrange]。FR-018b）。
  */
-class FeedPictures(private val dir: File, private val savedDir: File) {
+class FeedPictures(private val dir: File, private val savedDir: File) : FeedPhotos {
     /** 縮めた絵と、その特徴。 */
     class Look(val key: String, val solid: Boolean, val edge: IntArray, val inner: IntArray)
 
@@ -37,10 +37,10 @@ class FeedPictures(private val dir: File, private val savedDir: File) {
     @Synchronized
     fun names(): Set<String> = listOf(dir, savedDir).flatMapTo(HashSet()) { it.list()?.asList().orEmpty() }
 
-    fun peek(key: String): Photo? = memory.get(key)
+    override fun peek(key: String): Photo? = memory.get(key)
 
     /** 手元の絵を読む。無ければ（端末が片付けた）null。 */
-    suspend fun load(key: String): Photo? = memory.get(key) ?: withContext(Dispatchers.IO) {
+    override suspend fun load(key: String): Photo? = memory.get(key) ?: withContext(Dispatchers.IO) {
         // もう縮めてあるので、そのまま読む
         // 読む間に置き場所が移ることがあるので、無ければもう 1 回だけ探す
         fun read() = runCatching { BitmapFactory.decodeFile(file(key).path)?.let(::photo) }.getOrNull()

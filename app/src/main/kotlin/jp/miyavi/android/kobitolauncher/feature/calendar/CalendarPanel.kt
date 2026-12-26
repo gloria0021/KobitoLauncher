@@ -147,10 +147,13 @@ private class Loaded(val date: LocalDate, val zone: ZoneId, val days: Map<String
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () -> Unit, outer: () -> jp.miyavi.android.kobitolauncher.core.feed.FeedSurface?, side: Float) {
+fun CalendarPanel(
+    pane: SidePanel, settings: LauncherSettings, onSettings: () -> Unit, outer: () -> jp.miyavi.android.kobitolauncher.core.feed.FeedSurface?, side: Float,
+    /** 予定の出どころと今の時刻。準備の見本では、端末の予定を読まずに作り物を見せる（specs/006-first-run）。 */
+    repo: jp.miyavi.android.kobitolauncher.core.calendar.CalendarRepository = LocalContext.current.launcherApp.calendar,
+    clock: () -> Instant = LocalContext.current.launcherApp.calendarClock,
+) {
     val context = LocalContext.current
-    val app = context.launcherApp
-    val repo = app.calendar
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val haptics = LocalLauncherHaptics.current
@@ -160,14 +163,14 @@ fun CalendarPanel(pane: SidePanel, settings: LauncherSettings, onSettings: () ->
     val viewsNow by rememberUpdatedState(views)
 
     // 今。見えている間だけ、分が変わるごとに進める（憲章 V）
-    var at by remember { mutableStateOf(app.calendarClock()) }
+    var at by remember { mutableStateOf(clock()) }
     val zone = ZoneId.systemDefault()
     val today = at.atZone(zone).toLocalDate()
     LaunchedEffect(pane) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow { pane.shown > 0f }.distinctUntilChanged().collectLatest { seen ->
-                at = app.calendarClock()
-                while (seen) { delay(MINUTE - at.toEpochMilli() % MINUTE); at = app.calendarClock() }
+                at = clock()
+                while (seen) { delay(MINUTE - at.toEpochMilli() % MINUTE); at = clock() }
             }
         }
     }

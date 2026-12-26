@@ -244,6 +244,9 @@ interface LauncherActions : jp.miyavi.android.kobitolauncher.feature.feed.FeedAc
     fun openCalendarSettings()
 }
 
+/** 準備の見本の間だけ、カレンダー・フィードの代わりにホームの隣へ出す面。ホームの物は、本物と同じように場所を譲る。 */
+class SideGuest(val panel: jp.miyavi.android.kobitolauncher.feature.feed.SidePanel, val content: @Composable () -> Unit)
+
 /** 長押しのメニューの中身。 */
 private sealed interface MenuRequest {
     val anchor: Rect
@@ -256,7 +259,13 @@ private sealed interface MenuRequest {
 private data class OpenFolder(val id: Long, val origin: Rect, val open: Boolean, val settings: Boolean = false)
 
 @Composable
-fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: Flow<Unit>, isDefaultHome: Boolean) {
+fun HomeScreen(
+    viewModel: HomeViewModel, actions: LauncherActions, homePressed: Flow<Unit>, isDefaultHome: Boolean,
+    /** 準備の見本で、ホームの隣から出す面（specs/006-first-run）。ふだんは null。 */
+    guest: SideGuest? = null,
+    /** 準備の間、縮めた見本として見せている。既定のホームの案内は出さず、ステータスバーの印は白のまま。 */
+    staged: Boolean = false,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val stateRef = rememberUpdatedState(state)
     /** フォルダ設定で選んだ大きさ（フォルダを閉じきってから変える）。 */
@@ -340,11 +349,13 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     original.over = calendarPane.takeIf { !settings.calendarBeforeFeed && !two }
     calendarPane.over = original.takeIf { settings.calendarBeforeFeed && !two }
     val calendarFirst = rememberUpdatedState(settings.calendarBeforeFeed)
+    val guestRef = rememberUpdatedState(guest)
+    guest?.panel?.let { it.stage.entrance = entrance; it.stage.dp = original.stage.dp }
     /** ホームで右へ引くと出る面と、その奥の面（使えるものだけ）。 */
     fun firstSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
-        jp.miyavi.android.kobitolauncher.feature.feed.SideOrder.first(calendarPane.takeIf { it.ready }, feedRef.value.takeIf { it.ready }, calendarFirst.value)
+        guestRef.value?.panel ?: jp.miyavi.android.kobitolauncher.feature.feed.SideOrder.first(calendarPane.takeIf { it.ready }, feedRef.value.takeIf { it.ready }, calendarFirst.value)
     fun secondSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
-        jp.miyavi.android.kobitolauncher.feature.feed.SideOrder.second(calendarPane.takeIf { it.ready }, feedRef.value.takeIf { it.ready }, calendarFirst.value)
+        if (guestRef.value != null) null else jp.miyavi.android.kobitolauncher.feature.feed.SideOrder.second(calendarPane.takeIf { it.ready }, feedRef.value.takeIf { it.ready }, calendarFirst.value)
     /** ホームを押しのけている面。奥の面が重なって開いても、ホームは手前の面に合わせて隠れたまま。 */
     fun leadSide(): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface = firstSide() ?: feedRef.value
     // ---- 広い画面の 2 面
@@ -388,7 +399,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
     // 引き出した割合で、後ろの壁紙をぼかす。オリジナルは、透過効果を切っていればベタ塗りなので要らない
-    fun feedDepth(): Float = if (two) 0f else if (!settings.translucency) (if (feedRef.value === original) 0f else feedRef.value.progress) else maxOf(feedRef.value.progress, calendarPane.progress)
+    fun feedDepth(): Float = if (two) 0f else if (!settings.translucency) (if (feedRef.value === original) 0f else feedRef.value.progress) else maxOf(feedRef.value.progress, calendarPane.progress, guestRef.value?.panel?.progress ?: 0f)
     // オリジナルは、接続を許可するまで出さない（マスター指定 2026-12-24）。読み終わるまで（null）は、場所だけ取っておく
     val feedConsent by androidx.compose.runtime.produceState<Boolean?>(null) { context.launcherApp.store.feedConsent.collect { value = it } }
     LaunchedEffect(usesOriginal, settings.feedEnabled, feedConsent) {
@@ -631,7 +642,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     calendarPane.stage.reveal = { reveal.value }
     val nearPane = near()
     val farPane = far()
-    for (pane in listOf(original, calendarPane)) { pane.stage.beside = two; pane.stage.meetsHome = pane === nearPane }
+    for (pane in listOfNotNull(original, calendarPane, guest?.panel)) { pane.stage.beside = two; pane.stage.meetsHome = pane === nearPane }
     /** 1 面で見ていた面・2 面で左にある面（[Faces] の番号）と、開いたときの両方。 */
     val seen = remember { arrayOfNulls<Int>(1) }
     val unfolded = remember { arrayOfNulls<Pair<Int, Int>>(1) }
@@ -745,9 +756,10 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     val darkTheme = androidx.compose.foundation.isSystemInDarkTheme()
     val shade = MaterialTheme.colorScheme.scrim
     val homeBright = rememberUpdatedState(
-        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade) {
+        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged) {
             val top = state.wallpaperBands?.average(0f, barHeight / screen.height.coerceAtLeast(1))
             when {
+                staged -> false
                 top != null -> (if (darkTheme) shade.copy(alpha = WALLPAPER_DIM_DARK).compositeOver(top) else top).luminance() > LIGHT_BACK
                 else -> state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme
             }
@@ -1108,6 +1120,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     original.stage.height = drawer.heightPx
                     calendarPane.stage.width = original.stage.width
                     calendarPane.stage.height = drawer.heightPx
+                    guestRef.value?.panel?.stage?.let { g -> g.width = original.stage.width; g.height = drawer.heightPx }
                 }
                 // ドラッグ中の指: 子より先に見て、ページをまたいでも追い続ける
                 .pointerInput(drag) {
@@ -1320,7 +1333,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     .navigationBarsPadding(),
             ) {
                 val dockPane = if (two) Modifier.align(Alignment.End).width(paneDp) else Modifier.fillMaxWidth()
-                if (!isDefaultHome) Box(dockPane.ridesOut(moveDock)) { DefaultHomeBanner(actions::requestDefaultHome) }
+                if (!isDefaultHome && !staged) Box(dockPane.ridesOut(moveDock)) { DefaultHomeBanner(actions::requestDefaultHome) }
                 /** 何も無い所の [root]（ルートの座標）なら、その面のページを今いるページにして true。 */
                 fun emptyAt(root: Offset): Boolean {
                     if (!geometry.focusAt(root)) return false
@@ -1512,7 +1525,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             val drawerVisible by remember { derivedStateOf { drawer.progress.value > 0f } }
             // ぼかせないとき（省電力モード、OS がぼかしを切っている）は、代わりに開く割合で暗くする
             val feedVisible by remember { derivedStateOf { feedRef.value.progress > 0f } }
-            val calendarVisible by remember { derivedStateOf { calendarPane.progress > 0f } }
+            val calendarVisible by remember { derivedStateOf { calendarPane.progress > 0f || (guestRef.value?.panel?.progress ?: 0f) > 0f } }
             if (!two && (drawerVisible || feedVisible || calendarVisible || slide.session != null) && (state.powerSave || !settings.translucency || settings.commonStrength == 0 || (wallpaperImage == null && !windowBlur))) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(drawer.progress.value, feedDepth(), slide.depth) * HOME_DEPTH_SCRIM }.background(MaterialTheme.colorScheme.scrim))
             }
@@ -1591,6 +1604,9 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             key(settings.calendarBeforeFeed) {
                 if (settings.calendarBeforeFeed) { calendarContent(); feedPane() } else { feedPane(); calendarContent() }
             }
+
+            // 準備の見本の面
+            guest?.let { g -> Box(sidePane(Modifier)) { CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides cardBackdrop) { g.content() } } }
 
             // 卓上の形: 折り目の上は時計と今の予定、下はさわる物だけ
             table?.let { t ->
@@ -1911,7 +1927,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
 
 /** 1 つの要素の描画（ホームとドックで共通）。 */
 @Composable
-private fun HomeItemView(
+internal fun HomeItemView(
     item: HomeItem,
     state: HomeUiState,
     appearance: ItemAppearance,
@@ -2541,4 +2557,4 @@ private val MEASURING = BuildConfig.BUILD_TYPE == "benchmarkRelease" || BuildCon
 private const val LIGHT_BACK = 0.4f
 
 /** フォルダの列のアイコンの大きさ（設定のアイコンの大きさを掛ける）。 */
-private val SLIDE_ICON = 52.dp
+internal val SLIDE_ICON = 52.dp

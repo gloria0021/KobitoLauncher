@@ -226,10 +226,11 @@ fun FeedPanel(
     outer: () -> SidePanel? = { null },
     /** 広い画面なら、面 1 つの幅（px）。記事は隣の面で開き、一覧は残る。 */
     pane: Float? = null,
+    /** 記事の出どころ。準備の見本では作り物（specs/006-first-run）。 */
+    repo: jp.miyavi.android.kobitolauncher.core.feed.FeedLibrary = LocalContext.current.launcherApp.feed,
 ) {
     val context = LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
-    val repo = context.launcherApp.feed
     val scope = rememberCoroutineScope()
     val haptics = LocalLauncherHaptics.current
     val motion = MaterialTheme.motionScheme
@@ -498,7 +499,7 @@ fun FeedPanel(
     val way = remember(tab) { (if (order.indexOf(tab) >= order.indexOf(turns[0]?.first)) 1f else -1f).also { turns[0] = tab to it } }
     LaunchedEffect(turn) { turn.animateTo(1f, motion.defaultEffectsSpec()) }
     val moving = remember(state, feed, pull, turn) { { state.layoutInfo; pull.shown.value; turn.value; feed.stage.feedShift(0f); Unit } }
-    FeedGlass(feed) { CompositionLocalProvider(LocalFeedIcons provides icons, LocalFeedMoving provides moving, LocalFeedLight provides { light.floatValue }, LocalFeedTranslating provides (translator != null), LocalFeedWorking provides working) { Box(
+    FeedGlass(feed) { CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.feed.LocalFeedPhotos provides repo.pictures, LocalFeedIcons provides icons, LocalFeedMoving provides moving, LocalFeedLight provides { light.floatValue }, LocalFeedTranslating provides (translator != null), LocalFeedWorking provides working) { Box(
         Modifier
             .fillMaxSize()
             // 面そのものは動かさず、中の物が自分の高さの波に乗って入る（案 H。FeedWave.kt）。閉じている間だけ、指を取らないように左の外に置く
@@ -882,7 +883,7 @@ private const val HEADER_BAND = 0.25f
 @Composable
 private fun rememberCardTone(entries: List<Entry>, list: LazyListState, bar: androidx.compose.ui.unit.Dp): WallpaperTone {
     val colors = MaterialTheme.colorScheme
-    val pictures = LocalContext.current.launcherApp.feed.pictures
+    val pictures = jp.miyavi.android.kobitolauncher.core.feed.LocalFeedPhotos.current ?: LocalContext.current.launcherApp.feed.pictures
     val barPx = with(LocalDensity.current) { bar.toPx() }
     val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
     val height = window.height.toFloat()

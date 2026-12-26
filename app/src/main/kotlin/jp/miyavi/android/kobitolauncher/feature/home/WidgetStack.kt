@@ -140,6 +140,8 @@ fun WidgetStack(
     onTap: () -> Unit,
     /** このスタックを編集している（カードがここの描画を借りているので、終わるまで中のウィジェットを作り直さない）。 */
     editing: Boolean = false,
+    /** 中のウィジェットの描き方。準備の見本では、置いていないウィジェットの代わりの絵（specs/006-first-run）。 */
+    face: (@Composable (WidgetItem) -> Unit)? = null,
 ) {
     val members = item.members
     val n = members.size
@@ -329,7 +331,7 @@ fun WidgetStack(
                             }
                         },
                 ) {
-                    WidgetFrame(
+                    if (face != null) face(m) else WidgetFrame(
                         m, widthDp, heightDp,
                         translucent = translucent,
                         opacityPercent = opacityPercent,

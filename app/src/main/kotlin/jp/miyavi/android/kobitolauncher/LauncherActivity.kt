@@ -30,6 +30,7 @@ import jp.miyavi.android.kobitolauncher.feature.home.HomeScreen
 import jp.miyavi.android.kobitolauncher.feature.home.HomeViewModel
 import jp.miyavi.android.kobitolauncher.feature.home.LauncherActions
 import jp.miyavi.android.kobitolauncher.feature.settings.SettingsActivity
+import jp.miyavi.android.kobitolauncher.feature.setup.SetupHost
 import jp.miyavi.android.kobitolauncher.feature.widgets.spanFor
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -102,7 +103,9 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
             LauncherTheme(state.settings.colorTheme, state.settings.customSeedArgb, state.settings.fontFamily) {
                 ProvideLauncherHaptics(state.settings.haptics) {
                     CompositionLocalProvider(LocalAnimationsRemoved provides animationsRemoved) {
-                        HomeScreen(viewModel, this, homePressed, isDefaultHome)
+                        SetupHost(launcherApp.setup, viewModel, isDefaultHome, ::requestDefaultHome) { guest, staged ->
+                            HomeScreen(viewModel, this, homePressed, isDefaultHome, guest, staged)
+                        }
                     }
                 }
             }

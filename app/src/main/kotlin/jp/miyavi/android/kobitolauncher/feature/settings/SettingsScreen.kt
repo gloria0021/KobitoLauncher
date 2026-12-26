@@ -449,6 +449,8 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                     }
                     item { SwitchRow(stringResource(R.string.layout_lock), stringResource(R.string.layout_lock_summary), s.layoutLocked) { commit(s.copy(layoutLocked = it)) } }
                     item { Spacer(Modifier.height(Spacing.s)) }
+                    item { ActionRow(R.drawable.ic_huge_touch, stringResource(R.string.tricks_title), stringResource(R.string.tricks_summary)) { page = SettingsPage.Tricks } }
+                    item { Spacer(Modifier.height(Spacing.s)) }
                     item {
                         TransferCard(
                             R.drawable.ic_huge_layers, stringResource(R.string.section_backup), stringResource(R.string.backup_summary),
@@ -539,6 +541,7 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                     }
 
                     }
+                    SettingsPage.Tricks -> item { jp.miyavi.android.kobitolauncher.feature.setup.Tricks(trickState(s, layout, apps, wallpaper, powerSave), Modifier.padding(horizontal = Spacing.xl, vertical = Spacing.l)) }
                     SettingsPage.Glass -> {
                     // 透過効果と壁紙をここにまとめる（マスター指定 2026-12-19）。壁紙はランチャーで選ぶと透過効果が壁紙まで届く
                     // 透過効果そのもののオン・オフは根幹の設定なので、ページの一番上（使いたくない人もいる。オフは Android 標準の
@@ -1036,30 +1039,37 @@ internal fun SwitchRow(label: String, summary: String?, checked: Boolean, enable
 internal fun <T> Choice(label: String, options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) =
     TextChoice(label, options.map { (v, text) -> v to stringResource(text) }, selected, onSelect)
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun <T> TextChoice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    val toggle = withToggleHaptics { }
     Column(Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s)) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = Spacing.xs))
-        // M3 Expressive のつながったボタン（ToggleButton の群れ）。押すと形が変わり、選んだものはテーマの強い色の面で丸くなる
-        // （古い SegmentedButton の枠線の並びをやめる。SumahoClaw の ConnectedChoiceRow と同じ作り。マスター指摘 2026-12-19）
-        Row(
-            Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        ) {
-            options.forEachIndexed { i, (value, text) ->
-                ToggleButton(
-                    checked = value == selected,
-                    onCheckedChange = { if (value != selected) { toggle(true); onSelect(value) } },
-                    shapes = when (i) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    modifier = Modifier.weight(1f).heightIn(min = Dimens.minTouchTarget).semantics { role = androidx.compose.ui.semantics.Role.RadioButton },
-                ) { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
+        ConnectedChoice(options, selected, onSelect)
+    }
+}
+
+/**
+ * M3 Expressive のつながったボタン（ToggleButton の群れ）。押すと形が変わり、選んだものはテーマの強い色の面で丸くなる
+ * （古い SegmentedButton の枠線の並びをやめる。SumahoClaw の ConnectedChoiceRow と同じ作り。マスター指摘 2026-12-19）
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun <T> ConnectedChoice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val toggle = withToggleHaptics { }
+    Row(
+        modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        options.forEachIndexed { i, (value, text) ->
+            ToggleButton(
+                checked = value == selected,
+                onCheckedChange = { if (value != selected) { toggle(true); onSelect(value) } },
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                modifier = Modifier.weight(1f).heightIn(min = Dimens.minTouchTarget).semantics { role = androidx.compose.ui.semantics.Role.RadioButton },
+            ) { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -1583,12 +1593,35 @@ private enum class SettingsPage(val title: Int, val summary: Int, val icon: Int,
     FeedAdd(R.string.feed_add, R.string.feed_add_summary, R.drawable.ic_huge_plus, parent = Feed),
     FeedMute(R.string.feed_mute, R.string.feed_mute_summary, R.drawable.ic_huge_blocked, parent = Feed),
     CalendarColors(R.string.calendar_colors, R.string.calendar_colors_summary, R.drawable.ic_huge_palette, parent = Calendar),
+    /** 便利な機能の動く見本（最初の画面の「その他」から。specs/006-first-run FR-030）。 */
+    Tricks(R.string.tricks_title, R.string.tricks_summary, R.drawable.ic_huge_touch),
     /** オープンソースのライセンス（最初の画面の「その他」から）。 */
     Licenses(R.string.licenses_title, R.string.licenses_summary, R.drawable.ic_huge_info),
     /** 3 階層目（見た目の下）。 */
     Fonts(R.string.font_setting, R.string.font_page_summary, R.drawable.ic_huge_text_font, parent = Look),
     /** 3 階層目（見た目の下）。マスター指定 2026-12-20。 */
     IconPacks(R.string.icon_pack, R.string.icon_pack_page_summary, R.drawable.ic_huge_grid, parent = Look),
+}
+
+/** 便利な機能の見本に渡す、ホームの様子（今の設定・壁紙・自分のアプリ）。 */
+@Composable
+private fun trickState(s: LauncherSettings, layout: jp.miyavi.android.kobitolauncher.core.model.HomeLayout?, apps: List<AppEntry>?, wallpaper: PreviewBackdrop, powerSave: Boolean): jp.miyavi.android.kobitolauncher.feature.home.HomeUiState {
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val image = wallpaper.image
+    val strength = if (powerSave) 0 else s.commonStrength
+    val soft by produceState<Pair<ImageBitmap?, jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands?>>(null to null, image, strength) {
+        value = if (image == null) null to null else withContext(Dispatchers.Default) {
+            (if (strength == 0) null else jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperSource.depthBlurred(image, jp.miyavi.android.kobitolauncher.core.designsystem.drawerBackdropRadius(strength).value * density)) to
+                jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands.of(image.asAndroidBitmap())
+        }
+    }
+    return remember(s, layout, apps, wallpaper, powerSave, soft) {
+        val all = apps.orEmpty()
+        jp.miyavi.android.kobitolauncher.feature.home.HomeUiState(
+            layout = layout ?: jp.miyavi.android.kobitolauncher.core.model.HomeLayout(), settings = s, appsByComponent = all.associateBy { jp.miyavi.android.kobitolauncher.feature.home.componentKey(it.component.packageName, it.component.className) }, drawerApps = all, allApps = all,
+            wallpaperImage = image, wallpaperDepth = soft.first, wallpaperBands = soft.second, wallpaperLook = wallpaper.look, powerSave = powerSave, appsLoaded = apps != null,
+        )
+    }
 }
 
 /** 階層の深さ（一覧 0・ページ 1・その下 2）。進む向きのアニメーションに使う。 */

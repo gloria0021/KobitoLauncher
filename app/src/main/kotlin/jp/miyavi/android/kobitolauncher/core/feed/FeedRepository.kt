@@ -42,18 +42,18 @@ class FeedRepository(
     private val store: LauncherStore,
     netFactory: (() -> Boolean) -> FeedNet = { FeedNet(it) },
     private val now: () -> Long = System::currentTimeMillis,
-) {
+) : FeedLibrary {
     private val file = KeptFile(File(context.filesDir, FILE), FeedCache.serializer())
-    val pictures = FeedPictures(File(context.cacheDir, "feed"), File(context.filesDir, "feed-saved"))
+    override val pictures = FeedPictures(File(context.cacheDir, "feed"), File(context.filesDir, "feed-saved"))
 
     /** 許可。読み終わるまでは null（通信しない）。 */
     private val _consent = MutableStateFlow<Boolean?>(null)
-    val consent: StateFlow<Boolean?> = _consent
+    override val consent: StateFlow<Boolean?> = _consent
     private val net = netFactory { _consent.value == true }
 
     /** 手元の記事。読み終わるまでは null。 */
     private val _cache = MutableStateFlow<FeedCache?>(null)
-    val cache: StateFlow<FeedCache?> = _cache
+    override val cache: StateFlow<FeedCache?> = _cache
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing
@@ -86,7 +86,7 @@ class FeedRepository(
     }
 
     /** 手元の記事を読む（初めて使うときに 1 回）。 */
-    suspend fun ready(): FeedCache = _cache.value ?: write.withLock {
+    override suspend fun ready(): FeedCache = _cache.value ?: write.withLock {
         _cache.value ?: withContext(Dispatchers.IO) { mended(file.read() ?: FeedCache()) }.also { _cache.value = it }
     }
 
@@ -121,7 +121,7 @@ class FeedRepository(
      * 片付け: 7 日を過ぎた記事と、外したサイトの記事を捨て、画像の置き場所をそろえる。通信しないので、圏外でも、フィードを
      * 切っていても動く。[always] が false なら 1 日に 1 回だけ（ホームが前に出たとき）。
      */
-    suspend fun tend(always: Boolean = false) {
+    override suspend fun tend(always: Boolean) {
         val at = now()
         if (!always && at - tended in 0 until DAY_MS) return
         tended = at
@@ -141,7 +141,7 @@ class FeedRepository(
     fun isStale(): Boolean = (_cache.value?.refreshedAt ?: 0).let { now() - it !in 0 until STALE_MS }
 
     /** 登録したサイトの新しい記事を受け取る。[force] でなければ、前の更新から [STALE_MS] たっていないときは何もしない。 */
-    suspend fun refresh(force: Boolean): Refreshed {
+    override suspend fun refresh(force: Boolean): Refreshed {
         ready()
         if (_consent.value != true) return Refreshed(false)
         return refreshLock.withLock {
@@ -242,7 +242,7 @@ class FeedRepository(
      * 今の並びの先頭から選ぶので、スクロールすれば見えている所へ移る。画像は届いたものから出す（記事の文字は先に出ている）。
      * 1 つの記事に [PREPARE_MS] までかけ、間に合わなかった記事は文字のカードにする（次の更新で試し直す）。取りやめても、届いた分は残す。
      */
-    suspend fun prepare(wanted: StateFlow<List<String>>, settings: LauncherSettings) {
+    override suspend fun prepare(wanted: StateFlow<List<String>>, settings: LauncherSettings) {
         ready()
         if (_consent.value != true) return
         val guard = Any()
@@ -348,7 +348,7 @@ class FeedRepository(
      * 登録したサイトのアイコンを、まだ持っていないサイトだけ取る（1 サイトに 1 回。取れなかったサイトは [ICON_RETRY_MS] たったら試し直す）。
      * 取れないサイトは、名前だけで出す。
      */
-    suspend fun fetchIcons(sites: List<FeedSite>) {
+    override suspend fun fetchIcons(sites: List<FeedSite>) {
         val status = ready().status
         val todo = sites.filter { s -> status[s.url].let { st -> if (st?.icon != null) !pictures.has(st.icon) || !FeedPictures.isIcon(st.icon) else now() - (st?.iconAt ?: 0) !in 0 until ICON_RETRY_MS } }
         if (todo.isEmpty() || _consent.value != true || !online()) return
@@ -415,7 +415,7 @@ class FeedRepository(
     }
 
     /** 保存した記事の画像は勝手に消えない場所へ移し、外したらキャッシュの場所へ戻す（FR-018b。マスター指定 2026-12-24）。 */
-    suspend fun setSaved(article: FeedArticle, saved: Boolean) {
+    override suspend fun setSaved(article: FeedArticle, saved: Boolean) {
         update { c ->
             // 7 日を過ぎて片付いた後に「元に戻す」こともあるので、無ければ足す
             val has = c.articles.any { it.id == article.id }
@@ -424,7 +424,7 @@ class FeedRepository(
         tidy()
     }
 
-    suspend fun markRead(id: String) = update { c -> c.copy(articles = c.articles.map { if (it.id == id && !it.read) it.copy(read = true) else it }) }
+    override suspend fun markRead(id: String) = update { c -> c.copy(articles = c.articles.map { if (it.id == id && !it.read) it.copy(read = true) else it }) }
 
     /** 画像の設定が変わった: 調べられなかった記事を試し直す。 */
     suspend fun retryPictures() = update { c -> c.copy(articles = c.articles.map { if (it.picture != null && it.picture.key == null) it.copy(picture = null) else it }) }

@@ -137,7 +137,7 @@ internal val LocalFeedMoving = staticCompositionLocalOf<() -> Unit> { {} }
 /** 手元の画像。読めるまで null（一覧に出す前に用意してあるので、ふつうは最初から読める）。 */
 @Composable
 internal fun rememberFeedPicture(key: String?): FeedPictures.Photo? {
-    val pictures = LocalContext.current.launcherApp.feed.pictures
+    val pictures = jp.miyavi.android.kobitolauncher.core.feed.LocalFeedPhotos.current ?: LocalContext.current.launcherApp.feed.pictures
     val image by produceState(key?.let(pictures::peek), key) { value = key?.let { pictures.load(it) } }
     return image
 }
