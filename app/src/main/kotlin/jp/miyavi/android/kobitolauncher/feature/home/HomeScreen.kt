@@ -762,21 +762,27 @@ fun HomeScreen(
     }
 
     // ホームでは、壁紙の上の端の明るさでステータスバーの印の明暗を決める（明るい壁紙で白い印が見えなかった。マスター選択 2026-12-26）。
-    // ランチャーで選んだ壁紙ならその絵の上の端、端末で選んだ壁紙なら端末の判断。アプリ一覧などを開くと暗くぼけるので、開ききるまでの半分で白へ替える
+    // ランチャーで選んだ壁紙ならその絵の上の端、端末で選んだ壁紙なら端末の判断。アプリ一覧・カレンダー・フィードの後ろも、同じ壁紙がぼけるだけで
+    // 明るさは変わらないので、同じに決める（暗くなる前提で白に固定していて、時計が見えなかった。マスター指摘 2026-12-26）。
+    // 暗くなるのは、ぼかせなくて代わりに暗くするとき（[HOME_DEPTH_SCRIM]）だけ
     val barHeight = androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility.getTop(density).toFloat()
     val darkTheme = androidx.compose.foundation.isSystemInDarkTheme()
     val shade = MaterialTheme.colorScheme.scrim
-    val homeBright = rememberUpdatedState(
-        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged) {
+    val windowBlur = rememberCrossWindowBlurEnabled()
+    val dimsDepth = state.powerSave || !settings.translucency || settings.commonStrength == 0 || (state.wallpaperImage == null && !windowBlur)
+    /** 上の端が明るいか。左はホーム、右はアプリ一覧・隣の面の後ろ。 */
+    val topBright = rememberUpdatedState(
+        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged, dimsDepth) {
             val top = state.wallpaperBands?.average(wallpaperHeightAt(0f), wallpaperHeightAt(barHeight / screen.height.coerceAtLeast(1)))
+                ?.let { if (darkTheme) shade.copy(alpha = WALLPAPER_DIM_DARK).compositeOver(it) else it }
             when {
-                staged -> false
-                top != null -> (if (darkTheme) shade.copy(alpha = WALLPAPER_DIM_DARK).compositeOver(top) else top).luminance() > LIGHT_BACK
-                else -> state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme
+                staged -> false to false
+                top != null -> (top.luminance() > LIGHT_BACK) to ((if (dimsDepth) shade.copy(alpha = HOME_DEPTH_SCRIM).compositeOver(top) else top).luminance() > LIGHT_BACK)
+                else -> (state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme).let { it to (it && !dimsDepth) }
             }
         },
     )
-    // 記事を開いている間と、透過効果を切っている間は、後ろの明るさでステータスバーの印の明暗を決める
+    // 記事を開いている間は記事の上の端、透過効果を切っている間は面の色で決める
     val feedSurface = MaterialTheme.colorScheme.surface
     val feedPlain = !settings.translucency
     LaunchedEffect(original, calendarPane, feedSurface, feedPlain) {
@@ -784,11 +790,15 @@ fun HomeScreen(
         val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
         snapshotFlow {
             val covered = if (twoRef.value) openSides() == 2 else maxOf(original.progress, calendarPane.progress) > 0.5f
-            (if (covered) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null) to
-                // 隣の面・アプリ一覧・卓上の形の後ろは、壁紙がぼけて暗くなる
-                (homeBright.value && !covered && drawer.progress.value < 0.5f && stand.value < 0.5f)
-        }.distinctUntilChanged().collect { (back, home) ->
-            bars.isAppearanceLightStatusBars = if (back != null) back.first.luminance() > LIGHT_BACK else home
+            val drawn = drawer.progress.value >= 0.5f
+            (if (covered) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null) to when {
+                stand.value >= 0.5f -> false
+                drawn && feedPlain -> feedSurface.luminance() > LIGHT_BACK
+                drawn || covered -> topBright.value.second
+                else -> topBright.value.first
+            }
+        }.distinctUntilChanged().collect { (back, wallpaper) ->
+            bars.isAppearanceLightStatusBars = if (back != null) back.first.luminance() > LIGHT_BACK else wallpaper
             bars.isAppearanceLightNavigationBars = back != null && back.second.luminance() > LIGHT_BACK
         }
     }
@@ -817,7 +827,6 @@ fun HomeScreen(
             androidx.compose.animation.core.animate(ownWallpaper.floatValue, 1f, animationSpec = ownSpec) { v, _ -> ownWallpaper.floatValue = v.coerceIn(0f, 1f) }
         }
     }
-    val windowBlur = rememberCrossWindowBlurEnabled()
     WindowBehindBlur(
         base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
