@@ -6,6 +6,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -239,7 +240,7 @@ internal fun TimelineView(
                                 }.ridesIn(pane, side),
                             )
                             row is TimelineRow.Bound -> BoundPill(row, live, label, place.offset { IntOffset(0, (spot(i) - lay.pillH / 2f).roundToInt()) }.ridesIn(pane, side).then(enter), ink, end = i == rows.lastIndex, railX = railX - with(density) { textX.toPx() }, rise = { rise })
-                            row is TimelineRow.Free -> FreeRow(row, at, zone, sub.sized(f), ink, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (lay.freeCenter(i, spot) - lay.freeH * f / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
+                            row is TimelineRow.Free -> FreeRow(row, at, zone, sub.sized(f), f, ink, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (lay.freeCenter(i, spot) - lay.freeH * f / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
                             else -> EventRow(row, at, zone, title.sized(f), sub.sized(f), span.sized(f), lay.showsSub(scale), ink, live, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (spot(i) - title.lineHeight.toPx() * f / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
                         }
                     }
@@ -498,14 +499,25 @@ private fun Modifier.wholeOrNothing() = layout { measurable, constraints ->
     else measurable.measure(constraints).let { p -> layout(p.width, p.height) { p.place(0, 0) } }
 }
 
-/** 空き: 時刻と、右端に長さ。押すと、その時間を入れて予定を作れる。 */
+/**
+ * 空き: 長さと時刻を 1 つの小さなピルで囲む（始まり・終わりのピルと同じ形）。文字だけだと予定の行と見分けにくかった。大きな面は「今」のカードだけなので、
+ * 広い空きでもピルは大きくしない（マスター選択 2026-12-26。モック kobitolauncher-free-time）。押すと、その時間を入れて予定を作れる。
+ */
 @Composable
-private fun FreeRow(row: TimelineRow.Free, at: Instant, zone: java.time.ZoneId, style: TextStyle, ink: CalendarInk, modifier: Modifier) {
+private fun FreeRow(row: TimelineRow.Free, at: Instant, zone: java.time.ZoneId, style: TextStyle, squeeze: Float, ink: CalendarInk, modifier: Modifier) {
     val context = LocalContext.current
     val res = LocalResources.current
-    Row(modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { CalendarApp.create(context, row.start, row.end, at) }.padding(horizontal = Spacing.s, vertical = Spacing.xs)) {
-        Text(stringResource(R.string.calendar_range, clock(row.start, zone), clock(row.end, zone)), style = style, color = ink.free, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(stringResource(R.string.calendar_free_span, res.span(minutesUp(row.start, row.end))), style = style.copy(fontWeight = FontWeight.Bold), color = ink.free, maxLines = 1)
+    val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val words = style.copy(shadow = null)
+    // 指は行の幅いっぱいで受け、押した印はピルの中だけに出す
+    Row(modifier.fillMaxWidth().clickable(touch, indication = null) { CalendarApp.create(context, row.start, row.end, at) }.padding(horizontal = Spacing.s)) {
+        Row(
+            Modifier.clip(CircleShape).background(ink.freeFace).indication(touch, androidx.compose.material3.ripple()).padding(horizontal = Spacing.m, vertical = Spacing.xs * squeeze),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            Text(stringResource(R.string.calendar_free_span, res.span(minutesUp(row.start, row.end))), style = words.copy(fontWeight = FontWeight.Bold), color = ink.free, maxLines = 1)
+            Text(stringResource(R.string.calendar_range, clock(row.start, zone), clock(row.end, zone)), style = words, color = ink.free, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false).wholeOrNothing())
+        }
     }
 }
 

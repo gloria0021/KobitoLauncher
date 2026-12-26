@@ -34,10 +34,9 @@ class SideLookScreenTest {
     private fun ScreenDriver.at(x: Float, y: Float) = Offset(decor.width * x, decor.height * y)
     private fun ScreenDriver.right() { swipe(at(0.15f, 0.62f), at(0.85f, 0.62f)); pass(1500) }
 
-    private fun look(name: String, wallpaper: BundledWallpaper) {
+    private fun look(name: String, wallpaper: BundledWallpaper, fake: FakeCalendars = FakeCalendars().fill(), then: (ScreenDriver) -> Unit = {}) {
         ScreenDriver.paced()
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(FakeCalendars.ZONE))
-        val fake = FakeCalendars().fill()
         app.calendarReader = { fake }
         app.calendarClock = { FakeCalendars.at(13, 12) }
         val site = FeedSite("https://a.example/feed", "あさの技術")
@@ -55,12 +54,18 @@ class SideLookScreenTest {
         val c = Robolectric.buildActivity(LauncherActivity::class.java).setup()
         val s = ScreenDriver(c.get())
         s.pass(2500)
-        s.right(); s.shot("side_${name}_calendar")
+        s.right(); s.shot("side_${name}_calendar"); then(s)
         s.right(); s.shot("side_${name}_feed")
         c.pause().stop().destroy()
     }
 
     @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.side.sage"]) fun sage() = look("sage", BundledWallpaper.Sage)
     @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.side.glow"]) fun glow() = look("glow", BundledWallpaper.Glow)
+    /** 予定が少ない日。長い空きでも、ピルは小さいまま（大きな面は「今」のカードだけ）。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.side.few"]) fun few() =
+        look("few", BundledWallpaper.Sage, FakeCalendars().apply { add("歯医者", 9.0, 10.0, 1); add("体験レッスン", 12.5, 14.0, 1); add("森照岩MTG", 19.0, 20.0, 1) }) { s ->
+            assertTrue(s.find("14:00〜19:00") != null)
+            assertTrue(s.find("空き 5時間")!!.boundsInRoot.height < 80f)
+        }
     @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.side.night"]) fun night() = look("night", BundledWallpaper.Sage)
 }

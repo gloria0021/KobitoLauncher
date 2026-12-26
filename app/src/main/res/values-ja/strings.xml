@@ -461,7 +461,7 @@
     <string name="calendar_from">%sから</string>
     <string name="calendar_until">%sまで</string>
     <string name="calendar_in">%s後</string>
-    <string name="calendar_free_span">%s空き</string>
+    <string name="calendar_free_span">空き %s</string>
     <string name="calendar_free_title">空き時間</string>
     <string name="calendar_back_today">今日へ戻る</string>
 

@@ -466,7 +466,7 @@
     <string name="calendar_from">from %s</string>
     <string name="calendar_until">until %s</string>
     <string name="calendar_in">in %s</string>
-    <string name="calendar_free_span">%s free</string>
+    <string name="calendar_free_span">Free %s</string>
     <string name="calendar_free_title">Free time</string>
     <string name="calendar_back_today">Back to today</string>
 

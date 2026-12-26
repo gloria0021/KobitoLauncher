@@ -123,8 +123,8 @@ class CalendarScreenTest {
         assertNotNull(s.find("友人とランチ"))
         assertNotNull("今の予定は大きなカード", s.described("友人とランチ、12:30〜14:00 / 進行中 あと 48分"))
         assertNotNull(s.find("12:30から")); assertNotNull(s.find("14:00まで"))
-        assertNotNull(s.find("16:00〜16:30")); assertNotNull("空きは時刻と長さ", s.find("8:15〜10:00")); assertNotNull(s.find("1時間45分空き"))
-        assertTrue("長さは右端", s.find("1時間45分空き")!!.boundsInRoot.right > s.decor.width * 0.93f)
+        assertNotNull(s.find("16:00〜16:30")); assertNotNull("空きは時刻と長さ", s.find("8:15〜10:00")); assertNotNull(s.find("空き 1時間45分"))
+        assertTrue("空きは長さと時刻が並ぶ", s.find("8:15〜10:00")!!.boundsInRoot.left in s.find("空き 1時間45分")!!.boundsInRoot.right..s.find("空き 1時間45分")!!.boundsInRoot.right + 60f)
         s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.5f, 0.75f), s.at(0.5f, 0.25f), atOnce = true) { s.pass(300); s.shot("c4_between") }
         s.pass(1200)
         s.shot("c5_day")
