@@ -71,9 +71,12 @@ fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Bo
             shownKey = revealKey; base = image; incoming = null
             return@LaunchedEffect
         }
+        // 広がっている途中で、同じ壁紙のぼかしの段だけ変わった・絵のまま ID だけ変わった（決めた）なら、続きから広げる
+        // （ぼかしを動かすたびに、前の壁紙から広がり直した。コードレビュー 2026-12-26）
+        val going = incoming != null && (revealKey == shownKey || image === incoming)
         shownKey = revealKey
-        // 広がっている途中の絵のまま ID だけ変わった（決めた）なら、続きから広げる
-        if (image !== incoming) { incoming = image; reveal.snapTo(0f) }
+        incoming = image
+        if (!going) reveal.snapTo(0f)
         reveal.animateTo(1f, LargeMotionScheme.slowSpatialSpec())
         base = image
         incoming = null

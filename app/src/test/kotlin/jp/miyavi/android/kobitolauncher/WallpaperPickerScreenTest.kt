@@ -109,20 +109,37 @@ class WallpaperPickerScreenTest {
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.half"]) fun halfShownPictureGoesAway() = home { s, _ ->
         runBlocking { assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Olive), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
         s.pass(1500)
-        // 真ん中あたりの青み（青と白では大きく、オリーブでは無い）
-        fun blueness(): Int {
-            val b = android.graphics.Bitmap.createBitmap(s.decor.width, s.decor.height, android.graphics.Bitmap.Config.ARGB_8888)
-            s.decor.draw(android.graphics.Canvas(b))
-            return b.getPixel(b.width / 2, (b.height * 0.42f).toInt()).let { android.graphics.Color.blue(it) - android.graphics.Color.red(it) }
-        }
         s.open()
-        s.touch(s.described("青と白")!!.boundsInRoot.center, 40)
-        var seen = false
-        for (i in 0 until 200) { if (blueness() > 60) { seen = true; break }; s.pass(16) }
-        assertTrue("広がり始めた", seen)
+        s.startBlue()
         s.tapFast(s.find("閉じる")!!.boundsInRoot.center); s.pass(1500)
         s.shot("wp5_back")
-        assertTrue("青い絵が残っていない: ${blueness()}", blueness() < 20)
+        assertTrue("青い絵が残っていない: ${s.blueness()}", s.blueness() < 20)
+    }
+
+    /** 新しい絵が広がる途中でぼかしを変えても、前の絵から広がり直さない。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.blur"]) fun blurDoesNotRestartTheReveal() = home { s, _ ->
+        runBlocking { assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Olive), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
+        s.pass(1500)
+        s.open()
+        s.startBlue()
+        runBlocking { app.store.updateSettings { it.copy(wallpaperBlur = 3) } }
+        var least = Int.MAX_VALUE
+        repeat(50) { s.pass(16); least = minOf(least, s.blueness()) }
+        assertTrue("青いまま広がり続ける: $least", least > 50)
+    }
+
+    /** 真ん中あたりの青み（青と白では大きく、オリーブでは無い）。 */
+    private fun ScreenDriver.blueness(): Int {
+        val b = android.graphics.Bitmap.createBitmap(decor.width, decor.height, android.graphics.Bitmap.Config.ARGB_8888)
+        decor.draw(android.graphics.Canvas(b))
+        return b.getPixel(b.width / 2, (b.height * 0.42f).toInt()).let { android.graphics.Color.blue(it) - android.graphics.Color.red(it) }
+    }
+
+    /** 青と白を選び、真ん中が青くなり始めた所まで進める。 */
+    private fun ScreenDriver.startBlue() {
+        tapFast(described("青と白")!!.boundsInRoot.center)
+        repeat(300) { if (blueness() > 60) return; pass(16) }
+        throw AssertionError("広がり始めない")
     }
 
     /** 透過効果を変えて元に戻してから壁紙だけ決めても、試しの見た目が残らない。閉じかけをつかんでも、必ず閉じる。 */
