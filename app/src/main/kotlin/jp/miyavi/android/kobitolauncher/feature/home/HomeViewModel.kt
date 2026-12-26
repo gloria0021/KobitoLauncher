@@ -157,8 +157,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         if (strength == 0) null else image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * screenDensity) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** カレンダーとフィードの後ろの、強くぼかした壁紙と、その色の帯（一組で届ける）。 */
-    private val sideWallpaper = soft.map { (image, strength) ->
+    /** カレンダーとフィードの後ろの、強くぼかした壁紙と、その色の帯（一組で届ける）。透過効果を切っている間は使わないので作らない。 */
+    private val sideWallpaper = combine(soft, latestSettings.map { it.translucency }.distinctUntilChanged()) { (image, strength), on -> if (on) image to strength else null to 0 }.distinctUntilChanged().map { (image, strength) ->
         if (strength == 0) null else image?.let {
             val side = WallpaperSource.sideBlurred(it, sideBackdropRadius(strength).value * screenDensity)
             side to jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands.of(side.asAndroidBitmap())

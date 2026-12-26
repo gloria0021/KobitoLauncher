@@ -55,7 +55,7 @@ class SetupScreenTest {
         s.shot("s1_welcome")
         assertNotNull(s.find("ようこそ。"))
         val before = WallpaperManager.getInstance(app).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
-        s.choose("青と白")
+        s.choose("オリーブと白")
         s.shot("s2_blue")
         // 壁紙を選んだら、ぼかしがオンになる（FR-005）
         assertTrue(settings().translucency)
@@ -158,9 +158,9 @@ class SetupScreenTest {
 
     /** 広い画面では、見本は左、選ぶ所は右の面に収まり、折り目をまたがない。 */
     @Test @Config(qualifiers = "ja-w852dp-h883dp-160dpi", instrumentedPackages = ["kobito.setup.wide"]) fun wideScreenKeepsOffTheCrease() = fresh { s, _ ->
-        s.choose("青と白")
+        s.choose("オリーブと白")
         s.shot("w1_welcome")
-        assertTrue(s.described("青と白")!!.boundsInRoot.left >= s.decor.width / 2f)
+        assertTrue(s.described("オリーブと白")!!.boundsInRoot.left >= s.decor.width / 2f)
         s.tap("次へ"); s.pass(2500); s.shot("w2_calendar")
         s.tap("使わない"); s.pass(2000); s.shot("w3_feed")
         s.tap("使わない"); s.pass(2000); s.shot("w4_tips")

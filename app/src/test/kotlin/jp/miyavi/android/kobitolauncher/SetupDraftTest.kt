@@ -28,7 +28,7 @@ class SetupDraftTest {
 
     @Test fun keepsTheChoiceAcrossRestarts(): Unit = runBlocking {
         assertEquals(SetupDraft.Kept(), draft().read())
-        val blue = SetupDraft.Kept(WallpaperChoice.Bundled(BundledWallpaper.Blue), touched = true)
+        val blue = SetupDraft.Kept(WallpaperChoice.Bundled(BundledWallpaper.Sage), touched = true)
         draft().keep(blue)
         assertEquals(blue, draft().read())
         // 写真は写しで残る

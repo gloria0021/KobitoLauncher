@@ -60,7 +60,7 @@ class SideLookScreenTest {
         c.pause().stop().destroy()
     }
 
-    @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.side.blue"]) fun blue() = look("blue", BundledWallpaper.Blue)
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.side.sage"]) fun sage() = look("sage", BundledWallpaper.Sage)
     @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.side.glow"]) fun glow() = look("glow", BundledWallpaper.Glow)
-    @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.side.night"]) fun night() = look("night", BundledWallpaper.Blue)
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.side.night"]) fun night() = look("night", BundledWallpaper.Sage)
 }

@@ -788,7 +788,7 @@ fun HomeScreen(
     val schemeNow = MaterialTheme.colorScheme
     val sideVeil = remember(sideOn, sideBare, schemeNow, settings.commonOpacity) {
         if (!sideOn || sideBare == null) androidx.compose.ui.graphics.Color.Transparent
-        else jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil(sideBare.at(0f, 1f), schemeNow, settings.commonOpacity)
+        else jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil(sideBare, schemeNow, settings.commonOpacity)
     }
     /** 隣の面の後ろに見える色（ぼかしと、敷いた色を含む）。使わないときは null。 */
     val sideTone = remember(sideOn, sideBare, sideVeil) {
@@ -802,15 +802,16 @@ fun HomeScreen(
         remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged, dimsDepth, drawerDim, sideTone) {
             val top = state.wallpaperBands?.average(wallpaperHeightAt(0f), wallpaperHeightAt(barHeight / screen.height.coerceAtLeast(1)))
                 ?.let { if (darkTheme) shade.copy(alpha = WALLPAPER_DIM_DARK).compositeOver(it) else it }
+            // 隣の面の後ろは、敷いた色も含めた見え方で決める（端末で選んだ壁紙でも同じ）
+            val behind = sideTone?.at(0f, barHeight / screen.height.coerceAtLeast(1))?.let { it.luminance() > LIGHT_BACK }
             when {
                 staged -> Triple(false, false, false)
                 top != null -> {
                     fun bright(dim: Float) = shade.copy(alpha = dim).compositeOver(top).luminance() > LIGHT_BACK
                     val side = if (dimsDepth) HOME_DEPTH_SCRIM else 0f
-                    val behind = sideTone?.at(0f, barHeight / screen.height.coerceAtLeast(1))?.let { it.luminance() > LIGHT_BACK }
                     Triple(bright(0f), behind ?: bright(side), bright(maxOf(side, drawerDim)))
                 }
-                else -> (state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme).let { Triple(it, it && !dimsDepth, it && !dimsDepth) }
+                else -> (state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme).let { Triple(it, behind ?: (it && !dimsDepth), it && !dimsDepth) }
             }
         },
     )

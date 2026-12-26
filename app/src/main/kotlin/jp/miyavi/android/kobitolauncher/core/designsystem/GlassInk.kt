@@ -94,14 +94,24 @@ fun interface WallpaperTone {
 val LocalWallpaperTone = staticCompositionLocalOf<WallpaperTone?> { null }
 
 /**
- * カレンダーとフィードで、壁紙と文字の間に敷く色（濃さ込み）。壁紙全体の明るさ [back] で読める文字の明るさを決め、その反対の色を敷く
+ * カレンダーとフィードで、壁紙と文字の間に敷く色（濃さ込み）。壁紙全体の明るさで読める文字の明るさを決め、その反対の色を敷く
  * （明るい壁紙には明るい色、暗い壁紙には暗い色）。濃さは透過効果の不透明度に付いて変わり、文字が沈む薄さまでは下げない（案 C。マスター選択 2026-12-26）。
+ * 上と下で明るさが大きく違う壁紙では、どの高さでも文字が読める所まで濃くする（コードレビュー 2026-12-26）。
  */
-fun sideVeil(back: Color, colors: ColorScheme, opacity: Int): Color {
+fun sideVeil(back: WallpaperTone, colors: ColorScheme, opacity: Int): Color {
     val (dark, light) = listOf(colors.surface, colors.inverseSurface).sortedBy { it.luminance() }
-    val whiteInk = contrast(OnWallpaper, back) >= contrast(dark, back)
-    return (if (whiteInk) dark else light).copy(alpha = maxOf(SIDE_VEIL_LEAST, opacity / 100f))
+    val whole = back.at(0f, 1f)
+    val whiteInk = contrast(OnWallpaper, whole) >= contrast(dark, whole)
+    val veil = if (whiteInk) dark else light
+    val ink = if (whiteInk) OnWallpaper else listOf(colors.onSurface, colors.inverseOnSurface).minBy { it.luminance() }
+    val backs = List(SIDE_VEIL_SAMPLES) { back.at(it / SIDE_VEIL_SAMPLES.toFloat(), (it + 1) / SIDE_VEIL_SAMPLES.toFloat()) }
+    var a = maxOf(SIDE_VEIL_LEAST, opacity / 100f)
+    while (a < 1f && backs.any { contrast(ink, veil.copy(alpha = a).compositeOver(it)) < SIDE_VEIL_CONTRAST }) a += 0.02f
+    return veil.copy(alpha = a.coerceAtMost(1f))
 }
+private const val SIDE_VEIL_SAMPLES = 12
+/** 控えめな文字の下限（[QUIET_CONTRAST]）に、帯の間の細かい明暗の分だけ余裕を持つ。 */
+private const val SIDE_VEIL_CONTRAST = 5.0
 private const val SIDE_VEIL_LEAST = 0.35f
 
 /** 面が画面のどの高さにあるか（割合）。測るまでは画面全体。 */

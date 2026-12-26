@@ -55,8 +55,8 @@ class WallpaperPickerScreenTest {
         s.open()
         s.shot("wp1_sheet")
         val before = manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
-        s.choose("青と白")
-        s.shot("wp2_blue")
+        s.choose("オリーブと白")
+        s.shot("wp2_sage")
         // 後ろのホームには出るが、端末の壁紙はまだ変わらない
         assertTrue(shown() is WallpaperState.Ready)
         assertEquals(before, manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM))
@@ -86,7 +86,7 @@ class WallpaperPickerScreenTest {
         runBlocking {
             assertTrue(app.wallpaper.preview(WallpaperChoice.Bundled(BundledWallpaper.Olive)))
             val tried = (shown() as WallpaperState.Ready).bitmap
-            assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Blue), home))
+            assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Sage), home))
             assertFalse((shown() as WallpaperState.Ready).bitmap === tried)
             assertNull(app.wallpaper.trying)
             // 読めない写真は、成功したことにしない
@@ -96,7 +96,7 @@ class WallpaperPickerScreenTest {
 
     /** 設定している途中に別の絵を試したら、終わってからその絵が出る。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.next"]) fun triesTheNextWhileSetting() = home { s, _ ->
-        val blue = WallpaperChoice.Bundled(BundledWallpaper.Blue)
+        val blue = WallpaperChoice.Bundled(BundledWallpaper.Sage)
         var tried: Boolean? = null
         app.scope.launch { app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Olive), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home) }
         app.scope.launch { tried = app.wallpaper.preview(blue) }
@@ -107,38 +107,38 @@ class WallpaperPickerScreenTest {
 
     /** 新しい絵が広がる途中で閉じたら、元の絵だけが残る。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.half"]) fun halfShownPictureGoesAway() = home { s, _ ->
-        runBlocking { assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Olive), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
+        runBlocking { assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Glow), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
         s.pass(1500)
         s.open()
-        s.startBlue()
+        s.startSage()
         s.tapFast(s.find("閉じる")!!.boundsInRoot.center); s.pass(1500)
         s.shot("wp5_back")
-        assertTrue("青い絵が残っていない: ${s.blueness()}", s.blueness() < 20)
+        assertTrue("緑の絵が残っていない: ${s.greenness()}", s.greenness() < 50)
     }
 
     /** 新しい絵が広がる途中でぼかしを変えても、前の絵から広がり直さない。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.blur"]) fun blurDoesNotRestartTheReveal() = home { s, _ ->
-        runBlocking { assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Olive), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
+        runBlocking { assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Glow), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
         s.pass(1500)
         s.open()
-        s.startBlue()
+        s.startSage()
         runBlocking { app.store.updateSettings { it.copy(wallpaperBlur = 3) } }
         var least = Int.MAX_VALUE
-        repeat(50) { s.pass(16); least = minOf(least, s.blueness()) }
-        assertTrue("青いまま広がり続ける: $least", least > 50)
+        repeat(50) { s.pass(16); least = minOf(least, s.greenness()) }
+        assertTrue("緑のまま広がり続ける: $least", least > 50)
     }
 
-    /** 真ん中あたりの青み（青と白では大きく、オリーブでは無い）。 */
-    private fun ScreenDriver.blueness(): Int {
+    /** 真ん中あたりの緑の明るさ（オリーブと白では大きく、黒に光ではほぼ無い）。 */
+    private fun ScreenDriver.greenness(): Int {
         val b = android.graphics.Bitmap.createBitmap(decor.width, decor.height, android.graphics.Bitmap.Config.ARGB_8888)
         decor.draw(android.graphics.Canvas(b))
-        return b.getPixel(b.width / 2, (b.height * 0.42f).toInt()).let { android.graphics.Color.blue(it) - android.graphics.Color.red(it) }
+        return b.getPixel(b.width / 2, (b.height * 0.42f).toInt()).let { android.graphics.Color.green(it) }
     }
 
-    /** 青と白を選び、真ん中が青くなり始めた所まで進める。 */
-    private fun ScreenDriver.startBlue() {
-        tapFast(described("青と白")!!.boundsInRoot.center)
-        repeat(300) { if (blueness() > 60) return; pass(16) }
+    /** オリーブと白を選び、真ん中が明るくなり始めた所まで進める。 */
+    private fun ScreenDriver.startSage() {
+        tapFast(described("オリーブと白")!!.boundsInRoot.center)
+        repeat(300) { if (greenness() > 60) return; pass(16) }
         throw AssertionError("広がり始めない")
     }
 
