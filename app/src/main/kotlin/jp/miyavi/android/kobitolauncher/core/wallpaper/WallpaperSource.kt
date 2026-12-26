@@ -34,6 +34,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -68,11 +71,28 @@ object WallpaperRules {
     }
 }
 
+/** 付属の壁紙（specs/006-first-run FR-006a）。並びの順。 */
+enum class BundledWallpaper(@androidx.annotation.DrawableRes val image: Int, @androidx.annotation.StringRes val title: Int) {
+    Olive(jp.miyavi.android.kobitolauncher.R.drawable.wallpaper_olive, jp.miyavi.android.kobitolauncher.R.string.wallpaper_olive),
+    Blue(jp.miyavi.android.kobitolauncher.R.drawable.wallpaper_blue, jp.miyavi.android.kobitolauncher.R.string.wallpaper_blue),
+    Glow(jp.miyavi.android.kobitolauncher.R.drawable.wallpaper_glow, jp.miyavi.android.kobitolauncher.R.string.wallpaper_glow),
+}
+
+/** ランチャーで選べる壁紙。 */
+sealed interface WallpaperChoice {
+    data class Bundled(val wallpaper: BundledWallpaper) : WallpaperChoice
+    data class Photo(val uri: Uri) : WallpaperChoice
+}
+
 /** ランチャーで選んだ壁紙をどこに設定するか。 */
 enum class WallpaperTarget { Home, HomeAndLock }
 
 /** 壁紙の色（許可は要らない）。ランチャーで選んでいない壁紙のときの、設定の見本の背景に使う。 */
-data class WallpaperLook(val primary: Int, val secondary: Int, val tertiary: Int)
+data class WallpaperLook(
+    val primary: Int, val secondary: Int, val tertiary: Int,
+    /** 上に黒い文字を載せて読める明るさか（端末の判断）。 */
+    val bright: Boolean = false,
+)
 
 class WallpaperSource(private val context: Context, private val scope: CoroutineScope) {
     private val manager = WallpaperManager.getInstance(context)
@@ -81,6 +101,15 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
     private val idFile = File(dir, "system-id")
     private val _state = MutableStateFlow<WallpaperState>(WallpaperState.Unknown)
     val state: StateFlow<WallpaperState> = _state
+    /** 試しに見せている壁紙（端末の壁紙はまだ変えていない）。 */
+    private val trial = MutableStateFlow<Trial?>(null)
+    private class Trial(val choice: WallpaperChoice, val ready: WallpaperState.Ready)
+    /** 今ホームに見せる壁紙。試している間はその絵、いつもは [state]。 */
+    val shown: kotlinx.coroutines.flow.Flow<WallpaperState> = kotlinx.coroutines.flow.combine(_state, trial) { s, t -> t?.ready ?: s }.distinctUntilChanged()
+    /** 試している壁紙（無ければ null）。 */
+    val tried: kotlinx.coroutines.flow.Flow<WallpaperChoice?> = trial.map { it?.choice }.distinctUntilChanged()
+    private val turn = kotlinx.coroutines.sync.Mutex()
+    private var trials = 0
     private val _look = MutableStateFlow(readLook())
     val look: StateFlow<WallpaperLook?> = _look
     private var job: Job? = null
@@ -117,53 +146,100 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
     }
 
     /**
-     * 選んだ画像を壁紙にする。画面の高さに合わせて縮め、横は画面の [PARALLAX_WIDTH] 倍までに切り（真ん中を残す）、
-     * 手元に保存してから同じ絵をシステムの壁紙にする。成功したら true。
+     * [choice] を、端末の壁紙を変えずにホームへ見せる。null なら元の壁紙に戻す（FR-006d）。読めなかったら false（見えている壁紙はそのまま）。
+     * 続けて選び替えたら、最後のものだけが残る。
      */
-    suspend fun apply(uri: Uri, target: WallpaperTarget): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val bounds = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
-            val screenW = bounds.width()
-            val screenH = bounds.height()
-            // 折りたたみは、表紙と内側で画面の形が大きく違う。どちらでも足りるように、正方形に近い広さまで残す
-            val folds = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
-            val source = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                // 大きすぎる写真は、読みながら縮める（画面の高さ以上は要らない）
-                val scale = maxOf(screenH.toFloat() / info.size.height, screenW.toFloat() / info.size.width)
-                if (scale < 1f) decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1), (info.size.height * scale).roundToInt().coerceAtLeast(1))
-            }
-            val scale = maxOf(screenH.toFloat() / source.height, screenW.toFloat() / source.width)
-            val scaledW = (source.width * scale).roundToInt()
-            val outW = scaledW.coerceIn(screenW, maxOf((screenW * PARALLAX_WIDTH).roundToInt(), if (folds) screenH else 0))
-            val out = Bitmap.createBitmap(outW, screenH, Bitmap.Config.ARGB_8888)
-            val dx = (outW - scaledW) / 2f
-            val dy = (screenH - source.height * scale) / 2f
-            Canvas(out).drawBitmap(
-                source, null,
-                android.graphics.RectF(dx, dy, dx + scaledW, dy + source.height * scale),
-                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
-            )
-            source.recycle()
-            // 一時ファイルへ書き出し、OS への設定が成功してから手元の絵と壁紙の ID を一組で入れ替える
-            // （先に上書きしていて、OS への設定が失敗すると、ホームと OS の壁紙が食い違っていた。コードレビュー 2026-12-19）
-            dir.mkdirs()
-            val staged = File(dir, STAGED_NAME)
-            try {
-                staged.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
-                val which = when (target) {
-                    WallpaperTarget.Home -> WallpaperManager.FLAG_SYSTEM
-                    WallpaperTarget.HomeAndLock -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                }
-                manager.setBitmap(out, null, true, which)
-                check(staged.renameTo(imageFile)) { "rename" }
-                idFile.writeText(manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM).toString())
-            } finally {
-                staged.delete()
-                out.recycle()
-            }
+    suspend fun preview(choice: WallpaperChoice?): Boolean {
+        val mine = ++trials
+        if (choice == null) { trial.value = null; return true }
+        if (trial.value?.choice == choice) return true
+        return turn.withLock {
+            if (mine != trials) return@withLock true
+            val image = withContext(Dispatchers.IO) { runCatching { cut(choice) }.getOrNull() } ?: return@withLock false
+            // 番号は、端末の壁紙の番号と重ならない負の数（絵が替わったことの見分けにだけ使う）
+            if (mine == trials) trial.value = Trial(choice, WallpaperState.Ready(image.asImageBitmap(), -mine))
             true
-        }.getOrDefault(false).also { refresh(force = true) }
+        }
+    }
+
+    /** 試している壁紙を、手元に保存して端末の壁紙にする。成功したら true。失敗したら元の壁紙に戻す。試していなければ何もしない。 */
+    suspend fun commit(target: WallpaperTarget): Boolean {
+        val chosen = trial.value ?: return true
+        return turn.withLock {
+            val bitmap = chosen.ready.bitmap.asAndroidBitmap()
+            val id = withContext(Dispatchers.IO) { runCatching { store(bitmap, chosen.choice, target) }.getOrNull() }
+            if (id != null) {
+                // 見えている絵をそのまま引き継ぐ（読み直すと、同じ絵がもう一度広がって出る）
+                job?.cancel()
+                checkedId = id
+                _state.value = WallpaperState.Ready(chosen.ready.bitmap, id)
+            }
+            if (trial.value === chosen) trial.value = null
+            if (id == null) refresh(force = true)
+            id != null
+        }
+    }
+
+    /**
+     * 選んだ画像を、画面の高さに合わせて縮め、横は画面の [PARALLAX_WIDTH] 倍（付属の絵は [BUNDLED_WIDTH] 倍）までに切る（真ん中を残す）。
+     */
+    private fun cut(choice: WallpaperChoice): Bitmap {
+        val bounds = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val screenW = bounds.width()
+        val screenH = bounds.height()
+        // 折りたたみは、表紙と内側で画面の形が大きく違う。どちらでも足りるように、正方形に近い広さまで残す
+        val folds = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
+        val from = when (choice) {
+            is WallpaperChoice.Bundled -> ImageDecoder.createSource(context.resources, choice.wallpaper.image)
+            is WallpaperChoice.Photo -> ImageDecoder.createSource(context.contentResolver, choice.uri)
+        }
+        val source = ImageDecoder.decodeBitmap(from) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            // 大きすぎる写真は、読みながら縮める（画面の高さ以上は要らない）
+            val scale = maxOf(screenH.toFloat() / info.size.height, screenW.toFloat() / info.size.width)
+            if (scale < 1f) decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1), (info.size.height * scale).roundToInt().coerceAtLeast(1))
+        }
+        val scale = maxOf(screenH.toFloat() / source.height, screenW.toFloat() / source.width)
+        val scaledW = (source.width * scale).roundToInt()
+        // 付属の絵は構図が決まっているので、ページ送りで動く分を少しだけにする（1 ページ目は左端が見えるので、広く残すと構図が左へ寄る）
+        val wide = if (choice is WallpaperChoice.Bundled) BUNDLED_WIDTH else PARALLAX_WIDTH
+        val outW = scaledW.coerceIn(screenW, maxOf((screenW * wide).roundToInt(), if (folds) screenH else 0))
+        val out = Bitmap.createBitmap(outW, screenH, Bitmap.Config.ARGB_8888)
+        val dx = (outW - scaledW) / 2f
+        val dy = (screenH - source.height * scale) / 2f
+        Canvas(out).drawBitmap(
+            source, null,
+            android.graphics.RectF(dx, dy, dx + scaledW, dy + source.height * scale),
+            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
+        )
+        source.recycle()
+        return out
+    }
+
+    /**
+     * [out] を手元に保存してから同じ絵をシステムの壁紙にし、新しい壁紙の ID を返す。
+     * 一時ファイルへ書き出し、OS への設定が成功してから手元の絵と壁紙の ID を一組で入れ替える
+     * （先に上書きしていて、OS への設定が失敗すると、ホームと OS の壁紙が食い違っていた。コードレビュー 2026-12-19）
+     */
+    private fun store(out: Bitmap, choice: WallpaperChoice, target: WallpaperTarget): Int {
+        dir.mkdirs()
+        val staged = File(dir, STAGED_NAME)
+        try {
+            // 付属の絵は、暗い所のなめらかな移り変わりに縞が出ないよう、劣化しない形で持つ（読むときは中身で見分けるので、名前はそのまま）
+            val (format, quality) = if (choice is WallpaperChoice.Bundled) Bitmap.CompressFormat.PNG to 100 else Bitmap.CompressFormat.JPEG to JPEG_QUALITY
+            staged.outputStream().use { check(out.compress(format, quality, it)) { "compress" } }
+            val which = when (target) {
+                WallpaperTarget.Home -> WallpaperManager.FLAG_SYSTEM
+                WallpaperTarget.HomeAndLock -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+            }
+            manager.setBitmap(out, null, true, which)
+            check(staged.renameTo(imageFile)) { "rename" }
+            val id = manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+            idFile.writeText(id.toString())
+            return id
+        } finally {
+            staged.delete()
+        }
     }
 
     private fun savedId(): Int? = runCatching { idFile.readText().trim().toInt() }.getOrNull()
@@ -186,12 +262,14 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
 
     private fun WallpaperColors.toLook(): WallpaperLook {
         val p = primaryColor.toArgb()
-        return WallpaperLook(p, secondaryColor?.toArgb() ?: p, tertiaryColor?.toArgb() ?: secondaryColor?.toArgb() ?: p)
+        return WallpaperLook(p, secondaryColor?.toArgb() ?: p, tertiaryColor?.toArgb() ?: secondaryColor?.toArgb() ?: p, colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0)
     }
 
     companion object {
         /** 壁紙の横幅の上限（画面の幅の倍数）。ページ送りで少し動く分だけ残す。 */
         private const val PARALLAX_WIDTH = 1.5f
+        /** 付属の壁紙の横幅（画面の幅の倍数）。 */
+        private const val BUNDLED_WIDTH = 1.1f
         private const val JPEG_QUALITY = 95
         /** OS に設定する前の一時ファイル。 */
         private const val STAGED_NAME = "home.staged.jpg"

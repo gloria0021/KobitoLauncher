@@ -4,16 +4,16 @@
 
 ## Phase 1: 土台
 
-- [ ] T001 付属の壁紙 3 枚と記事の写真 5 枚を WebP にして `res/drawable-nodpi/` に入れる。重さと縞を確かめる（FR-006a・021d）
-- [ ] T002 `SetupProgress`: 進みの保存と、初めての起動の決め方。単体試験（FR-011・031・032）
-- [ ] T003 `WallpaperSource` の試し・決定・取り消し。`HomeViewModel` を `shown` に。単体試験（FR-006d・007）
-- [ ] T004 ステータスバーの印の明暗（FR-006b）
-- [ ] T005 `FRESH_INSTALL` の種類をぼかしに（FR-006g）
+- [x] T001 付属の壁紙 3 枚と記事の写真 5 枚を WebP にして `res/drawable-nodpi/` に入れる。重さと縞を確かめる（FR-006a・021d）
+- [x] T002 `SetupProgress`: 進みの保存と、初めての起動の決め方。単体試験（FR-011・031・032）
+- [x] T003 `WallpaperSource` の試し・決定・取り消し。`HomeViewModel` を `shown` に。単体試験（FR-006d・007）
+- [x] T004 ステータスバーの印の明暗（FR-006b）
+- [x] T005 `FRESH_INSTALL` の種類をぼかしに（FR-006g）
 
 ## Phase 2: 壁紙を選ぶ部品
 
-- [ ] T006 `WallpaperChoices` と `WallpaperPickerSheet`。ホームの長押し・設定から開く（FR-006c〜e）
-- [ ] T007 設定の種類の並び（FR-006f）
+- [x] T006 `WallpaperChoices` と `WallpaperPickerSheet`。ホームの長押し・設定から開く（FR-006c〜e）
+- [x] T007 設定の種類の並び（FR-006f）
 
 ## Phase 3: US1 壁紙と透過効果で始まる
 

@@ -40,6 +40,12 @@
     <string name="menu_uninstall">Uninstall</string>
     <string name="menu_widgets">Widgets</string>
     <string name="menu_pick_wallpaper">Wallpaper</string>
+    <string name="wallpaper_olive">Olive dunes</string>
+    <string name="wallpaper_blue">Blue and white</string>
+    <string name="wallpaper_glow">Light on black</string>
+    <string name="wallpaper_from_photos">Choose photo</string>
+    <string name="wallpaper_close">Close</string>
+    <string name="wallpaper_set">Set</string>
     <string name="wallpaper_target_title">Set wallpaper on</string>
     <string name="wallpaper_target_home">Home screen</string>
     <string name="wallpaper_target_home_lock">Home and lock screens</string>
@@ -52,7 +58,6 @@
     <string name="wallpaper_state_changed">Not applied because the wallpaper changed</string>
     <string name="wallpaper_state_live">Can’t be applied to live wallpapers</string>
     <string name="wallpaper_state_failed">Couldn’t read the wallpaper</string>
-    <string name="wallpaper_state_busy">Setting…</string>
     <string name="wallpaper_pick_failed">Couldn’t set the wallpaper</string>
     <string name="menu_lock">Lock layout</string>
     <string name="menu_unlock">Unlock layout</string>

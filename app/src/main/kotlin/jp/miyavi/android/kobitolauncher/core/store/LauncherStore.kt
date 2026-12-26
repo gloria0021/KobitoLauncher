@@ -24,7 +24,7 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
  * ホームの配置・非表示の一覧・見た目の設定を端末の中に置く（research R10、憲章 IV）。
  * どれも JSON 1 つずつ。書き込みは操作を確定したときだけ呼ぶ。
  */
-class LauncherStore(context: Context) {
+class LauncherStore(context: Context, /** 配置・設定をまとめて置き換えた（バックアップから戻した）。 */ private val onReplaced: () -> Unit = {}) {
     private val store = context.applicationContext.launcherDataStore
 
     // 生の JSON が変わったときだけ、画面の処理の外で読む（設定だけを保存しても、配置と非表示まで読み直していた。コードレビュー 2026-12-19）
@@ -101,6 +101,7 @@ class LauncherStore(context: Context) {
             it[HIDDEN] = LauncherJson.encodeToString(hidden.toList())
             it[SETTINGS] = LauncherJson.encodeToString(settings.sanitized())
         }
+        onReplaced()
         return previous
     }
 

@@ -357,8 +357,9 @@ data class LauncherSettings(
         /**
          * 新しく入れたときの設定（透過効果オフ。オンにして初めて使う。ドックの背景もオフ。マスター指定 2026-12-21）。
          * 前の版から上げた人は、保存に無い項目をクラスの既定（どちらもオン）で読むので見た目が変わらない。
+         * 透過効果の種類は、オンにしたときにぼかしから始まる（マスター指定 2026-12-26。クラスの既定はガラスのまま）。
          */
-        val FRESH_INSTALL = LauncherSettings(translucency = false, dockBackground = false)
+        val FRESH_INSTALL = LauncherSettings(translucency = false, dockBackground = false, glassKind = GlassKind.Blur)
         /** 以前 APK に入れていたフォントの名前（保存に残っていたら端末のフォントに戻す）。 */
         const val REMOVED_BUILTIN_FONT = "LINE Seed JP"
         val COLUMNS = 4..6

@@ -26,7 +26,9 @@ import kotlinx.coroutines.launch
 /** 依存の組み立て（ホームと設定で共有する）。 */
 class LauncherApplication : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val store by lazy { LauncherStore(this) }
+    /** はじめての起動の準備の進み。設定の保存（[store]）を作る前に決める。 */
+    val setup by lazy { jp.miyavi.android.kobitolauncher.core.setup.SetupProgress.of(this) }
+    val store by lazy { LauncherStore(this, onReplaced = { setup.finish() }) }
     val apps by lazy { AppRepository(this, scope) }
     private val iconCache = lazy { IconCache(this) }
     val icons by iconCache
@@ -80,6 +82,8 @@ class LauncherApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 新しく入れた端末かは、設定がまだ 1 度も保存されていない今だけ分かる
+        setup
         // 明暗（自動・ライト・ダーク）。アプリ単位の夜のモードにすると、ランチャーの画面もウィジェットも同じ明暗になる。
         // 自動は端末の設定に従う（MODE_NIGHT_AUTO はアプリ単位では「端末に従う」）。値が変われば画面は作り直される
         scope.launch {

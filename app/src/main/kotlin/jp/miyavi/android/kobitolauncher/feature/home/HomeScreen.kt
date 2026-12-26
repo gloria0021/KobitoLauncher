@@ -143,7 +143,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.SurfaceSpec
 import jp.miyavi.android.kobitolauncher.core.designsystem.GoogleMark
 import jp.miyavi.android.kobitolauncher.core.designsystem.SEARCH_MARK_SIZE
 import jp.miyavi.android.kobitolauncher.core.designsystem.HAZE_KEY_WALLPAPER
-import jp.miyavi.android.kobitolauncher.core.wallpaper.rememberWallpaperPicker
+import jp.miyavi.android.kobitolauncher.feature.wallpaper.WallpaperPickerSheet
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.SWIPE_DOWN_DP
@@ -417,6 +417,8 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
     /** 編集しているスタックの中のウィジェットの ID と、広がり始める場所（並べ替えで先頭の ID が変わっても追えるように中の ID で持つ）。 */
     var stackEdit by remember { mutableStateOf<Pair<Set<Long>, Rect>?>(null) }
     var showPicker by remember { mutableStateOf(false) }
+    /** 壁紙を選ぶシート（後ろのホームの壁紙がその場で替わる。specs/006-first-run FR-006d）。 */
+    var showWallpapers by remember { mutableStateOf(false) }
     // 編集しているスタック。スタックで無くなった（1 つになった）ら、その同じ回の組み立てから元の場所のウィジェットを見せる
     // （編集の状態が消えるのを待っていて、1 コマだけどちらも出ていなかった。レビュー 2026-12-22）
     // スタックの id は先頭のウィジェットのものなので、先頭を消す・並べ替えると変わる。編集の間は、開いたときの id で同じ要素として扱う
@@ -681,6 +683,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 menu != null -> dismissMenu()
                 folder != null -> folder = folder?.copy(open = false)
                 resizing != null -> resizing = null
+                showWallpapers -> showWallpapers = false
                 drawer.isOpenOrOpening -> drawer.close()
                 // 別に動かす。ページ送りの途中だと、指の動きが優先されてこの動きは取り消される。同じ所で待っていると、その取り消しで
                 // ホームを受ける処理ごと終わり、以後ホームでアプリ一覧が閉じなくなった（マスター指摘 2026-12-23。HomePressTest）
@@ -736,21 +739,39 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
         }
     }
 
-    // 記事を開いている間と、透過効果を切っている間は、後ろの明るさでステータスバーの印の明暗を決める（壁紙の上ではいつも白）
+    // ホームでは、壁紙の上の端の明るさでステータスバーの印の明暗を決める（明るい壁紙で白い印が見えなかった。マスター選択 2026-12-26）。
+    // ランチャーで選んだ壁紙ならその絵の上の端、端末で選んだ壁紙なら端末の判断。アプリ一覧などを開くと暗くぼけるので、開ききるまでの半分で白へ替える
+    val barHeight = androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility.getTop(density).toFloat()
+    val darkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+    val shade = MaterialTheme.colorScheme.scrim
+    val homeBright = rememberUpdatedState(
+        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade) {
+            val top = state.wallpaperBands?.average(0f, barHeight / screen.height.coerceAtLeast(1))
+            when {
+                top != null -> (if (darkTheme) shade.copy(alpha = WALLPAPER_DIM_DARK).compositeOver(top) else top).luminance() > LIGHT_BACK
+                else -> state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme
+            }
+        },
+    )
+    // 記事を開いている間と、透過効果を切っている間は、後ろの明るさでステータスバーの印の明暗を決める
     val feedSurface = MaterialTheme.colorScheme.surface
     val feedPlain = !settings.translucency
     LaunchedEffect(original, calendarPane, feedSurface, feedPlain) {
         val window = (context as? android.app.Activity)?.window ?: return@LaunchedEffect
         val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
-        snapshotFlow { if (if (twoRef.value) openSides() == 2 else maxOf(original.progress, calendarPane.progress) > 0.5f) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null }.distinctUntilChanged().collect { back ->
-            bars.isAppearanceLightStatusBars = back != null && back.first.luminance() > LIGHT_BACK
+        snapshotFlow {
+            val covered = if (twoRef.value) openSides() == 2 else maxOf(original.progress, calendarPane.progress) > 0.5f
+            (if (covered) (original.statusBack ?: feedSurface.takeIf { feedPlain })?.let { it to feedSurface } else null) to
+                // 隣の面・アプリ一覧・卓上の形の後ろは、壁紙がぼけて暗くなる
+                (homeBright.value && !covered && drawer.progress.value < 0.5f && stand.value < 0.5f)
+        }.distinctUntilChanged().collect { (back, home) ->
+            bars.isAppearanceLightStatusBars = if (back != null) back.first.luminance() > LIGHT_BACK else home
             bars.isAppearanceLightNavigationBars = back != null && back.second.luminance() > LIGHT_BACK
         }
     }
 
     val wallpaperImage = state.wallpaperImage
     val glass = glassEnvironment(hazeState, real = state.glassReal, kind = settings.glassKind, strength = settings.commonStrength, opacity = settings.commonOpacity, wallpaper = wallpaperImage != null, plain = !settings.translucency)
-    val wallpaperPicker = rememberWallpaperPicker()
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     // ダークのときだけ壁紙を暗くする（固定。設定は無い。マスター指定 2026-12-18）
     val dim = if (dark) WALLPAPER_DIM_DARK else 0f
@@ -1143,7 +1164,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                 .pointerInput(drawer, flingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || slide.held || slide.staying || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || appSettings != null || stackEdit != null || standing.value) return@awaitEachGesture
+                        if (drag.isActive || slide.held || slide.staying || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || showWallpapers || appSettings != null || stackEdit != null || standing.value) return@awaitEachGesture
                         if (feedRef.value.progress > 0f || calendarPane.progress > 0f) {
                             // 開く・閉じる途中の面は、どこを触ってもその場でつかめる（FR-030）。両方が動いていれば、手前に見えている奥の面から
                             val moving = listOfNotNull(secondSide(), firstSide()).firstOrNull { it is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel && it.progress > 0f && it.progress < 1f }
@@ -1611,7 +1632,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
             // いちばん奥の面と、上に何か開いている間は「戻る」に返す（マスター指定 2026-12-25）
             val lastSide = secondSide() ?: firstSide()
             val moreBefore by remember(lastSide) { derivedStateOf { if (lastSide == null) pager.currentPage > 0 else lastSide.progress <= 0.5f } }
-            val covered = drawerOpen || menu != null || folder != null || resizing != null || slide.staying || showPicker || appSettings != null || stackEdit != null || standing.value || original.reading
+            val covered = drawerOpen || menu != null || folder != null || resizing != null || slide.staying || showPicker || showWallpapers || appSettings != null || stackEdit != null || standing.value || original.reading
             if (moreBefore && !covered) Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(WindowInsets.systemGestures).systemGestureExclusion())
 
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
@@ -1773,7 +1794,7 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     // その場で切り替える（メニューは閉じない。ロック中はウィジェットのタイルが薄くなる）
                     onLockSet = { viewModel.setLocked(it) },
                     onWidgets = { dismissMenu(); showPicker = true },
-                    onPickWallpaper = { dismissMenu(); wallpaperPicker.pick() },
+                    onPickWallpaper = { dismissMenu(); showWallpapers = true },
                     onWidgetSettings = { item -> dismissMenu(); actions.reconfigureWidget(item.appWidgetId) },
                     onEditStack = { item, anchor ->
                         dismissMenu()
@@ -1820,6 +1841,12 @@ fun HomeScreen(viewModel: HomeViewModel, actions: LauncherActions, homePressed: 
                     onDismiss = { showPicker = false },
                 )
             }
+
+            // 壁紙を選ぶシート。後ろのホームを見せるので、暗くもぼかしもしない
+            if (showWallpapers) WallpaperPickerSheet(
+                onDismiss = { showWallpapers = false },
+                onFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.wallpaper_pick_failed)) } },
+            )
 
             // アプリ設定のシート（マスター選択 2026-12-20、案 A）。名前を変えても隠しても同じアプリを指し続けるよう、毎回今の索引から引く
             appSettings?.let { opened ->

@@ -104,7 +104,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     // 非表示中の変更は復帰時にまとめる。同じ入力なら保持している画像を再利用する。
     private val blurredWallpaper = combine(
-        app.wallpaper.state,
+        app.wallpaper.shown,
         latestSettings.map { it.wallpaperBlur }.distinctUntilChanged(),
         visible,
     ) { state, blur, active -> if (active || state == WallpaperState.Unknown) state to blur else null }
@@ -182,7 +182,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val state: StateFlow<HomeUiState> = combine(
-        combine(base, app.wallpaper.state, blurredWallpaper, depthWallpaper, app.powerSave.powerSave) { s, wp, img, depth, ps ->
+        combine(base, app.wallpaper.shown, blurredWallpaper, depthWallpaper, app.powerSave.powerSave) { s, wp, img, depth, ps ->
             s.copy(wallpaper = wp, wallpaperImage = img, wallpaperDepth = depth, powerSave = ps)
         },
         wallpaperBottom,

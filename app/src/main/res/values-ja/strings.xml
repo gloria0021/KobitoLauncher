@@ -38,6 +38,12 @@
     <string name="menu_uninstall">アンインストール</string>
     <string name="menu_widgets">ウィジェット</string>
     <string name="menu_pick_wallpaper">壁紙</string>
+    <string name="wallpaper_olive">オリーブの砂丘</string>
+    <string name="wallpaper_blue">青と白</string>
+    <string name="wallpaper_glow">黒に光</string>
+    <string name="wallpaper_from_photos">写真から選ぶ</string>
+    <string name="wallpaper_close">閉じる</string>
+    <string name="wallpaper_set">設定</string>
     <string name="wallpaper_target_title">壁紙を設定する場所</string>
     <string name="wallpaper_target_home">ホーム画面</string>
     <string name="wallpaper_target_home_lock">ホーム画面とロック画面</string>
@@ -50,7 +56,6 @@
     <string name="wallpaper_state_changed">壁紙が変わったため未適用</string>
     <string name="wallpaper_state_live">ライブ壁紙には適用できません</string>
     <string name="wallpaper_state_failed">壁紙を読めませんでした</string>
-    <string name="wallpaper_state_busy">設定中…</string>
     <string name="wallpaper_pick_failed">壁紙を設定できませんでした</string>
     <string name="menu_lock">配置をロック</string>
     <string name="menu_unlock">配置のロックを外す</string>

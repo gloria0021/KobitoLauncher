@@ -150,7 +150,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.runtime.Immutable
 import jp.miyavi.android.kobitolauncher.core.designsystem.HAZE_KEY_WALLPAPER
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState
-import jp.miyavi.android.kobitolauncher.core.wallpaper.rememberWallpaperPicker
+import jp.miyavi.android.kobitolauncher.feature.wallpaper.WallpaperPickerSheet
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -215,10 +215,10 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
         value = withContext(Dispatchers.IO) { app.iconPacks.installed() }
     }
     val wallpaperLook by app.wallpaper.look.collectAsStateWithLifecycle()
-    val wallpaperState by app.wallpaper.state.collectAsStateWithLifecycle()
+    val wallpaperState by app.wallpaper.shown.collectAsStateWithLifecycle(WallpaperState.Unknown)
     val wallpaper = remember(wallpaperLook, wallpaperState) { PreviewBackdrop(wallpaperLook, (wallpaperState as? WallpaperState.Ready)?.bitmap) }
     var pickFailed by remember { mutableStateOf(false) }
-    val wallpaperPicker = rememberWallpaperPicker { ok -> if (!ok) pickFailed = true }
+    var showWallpapers by remember { mutableStateOf(false) }
     // 壁紙のぼかしは OS に任せる。OS が切っているとき（省電力モードなど）は、透過効果を色の面で見せる
     val windowBlur = rememberCrossWindowBlurEnabled()
     val powerSave by app.powerSave.powerSave.collectAsStateWithLifecycle()
@@ -547,7 +547,7 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                     section(R.string.section_wallpaper)
                     // 壁紙を選ぶ場所は設定ではここ 1 つ（マスター指定 2026-12-18。2026-12-19 に透過効果のページへ移した）。ランチャーで選んだ壁紙だけ透過効果が壁紙まで届く（案 A）。
                     // 状態をカードで見せ、その場で選べる。端末の「壁紙とスタイル」はホームの長押しのメニューから開く（設定には置かない。マスター指定 2026-12-21）
-                    item { WallpaperCard(wallpaperState, wallpaperPicker.busy, pickFailed, wallpaperPicker::pick) }
+                    item { WallpaperCard(wallpaperState, pickFailed) { pickFailed = false; showWallpapers = true } }
                     item { SwitchRow(stringResource(R.string.wallpaper_scroll), stringResource(R.string.wallpaper_scroll_summary), s.wallpaperScroll) { commit(s.copy(wallpaperScroll = it)) } }
                     // 壁紙のぼかし。ランチャーで選んだ壁紙は自前でぼかし、それ以外は OS のぼかし（ライブ壁紙もぼける）。
                     // どちらもできないとき（OS がぼかしを切っている）は触れなくし、理由を出す
@@ -561,7 +561,7 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                     item {
                         Choice(
                             stringResource(R.string.glass_kind),
-                            listOf(GlassKind.Glass to R.string.glass_kind_glass, GlassKind.Blur to R.string.glass_kind_blur),
+                            listOf(GlassKind.Blur to R.string.glass_kind_blur, GlassKind.Glass to R.string.glass_kind_glass),
                             s.glassKind,
                         ) { commit(s.copy(glassKind = it)) }
                     }
@@ -849,6 +849,7 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
             dismissButton = { TextButton(onClick = { importResult = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+    if (showWallpapers) WallpaperPickerSheet(onDismiss = { showWallpapers = false }, onFailed = { pickFailed = true })
     message?.let { m ->
         openedLicense?.let { entry -> LicenseDialog(entry) { openedLicense = null } }
         AlertDialog(onDismissRequest = { message = null }, text = { Text(m) }, confirmButton = { TextButton(onClick = { message = null }) { Text(stringResource(R.string.ok)) } })
@@ -1071,10 +1072,9 @@ internal enum class PermissionState { Needed, Granted, Limited }
  * 選んでいない・ランチャーの外で変わったなら目立つ色で「壁紙を選ぶ」、ライブ壁紙なら理由。
  */
 @Composable
-private fun WallpaperCard(state: WallpaperState, busy: Boolean, failed: Boolean, onPick: () -> Unit) {
+private fun WallpaperCard(state: WallpaperState, failed: Boolean, onPick: () -> Unit) {
     val reason = (state as? WallpaperState.Unavailable)?.reason
     val status = when {
-        busy -> stringResource(R.string.wallpaper_state_busy)
         failed && state !is WallpaperState.Ready -> stringResource(R.string.wallpaper_pick_failed)
         reason == WallpaperState.Reason.ChangedOutside -> stringResource(R.string.wallpaper_state_changed)
         reason == WallpaperState.Reason.LiveWallpaper -> stringResource(R.string.wallpaper_state_live)
@@ -1083,7 +1083,6 @@ private fun WallpaperCard(state: WallpaperState, busy: Boolean, failed: Boolean,
         else -> null
     }
     val cardState = when {
-        busy -> PermissionState.Limited
         state is WallpaperState.Ready -> PermissionState.Granted
         state is WallpaperState.Unknown -> PermissionState.Limited
         else -> PermissionState.Needed
@@ -1098,7 +1097,7 @@ private fun WallpaperCard(state: WallpaperState, busy: Boolean, failed: Boolean,
         grantedLabel = stringResource(R.string.wallpaper_state_ready),
         actionLabel = stringResource(R.string.wallpaper_pick_action),
         neededIcon = R.drawable.ic_huge_info,
-        laterAction = if (busy) null else stringResource(R.string.wallpaper_pick_again),
+        laterAction = stringResource(R.string.wallpaper_pick_again),
     )
 }
 
