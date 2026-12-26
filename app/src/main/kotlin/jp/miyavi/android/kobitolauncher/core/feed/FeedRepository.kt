@@ -424,6 +424,18 @@ class FeedRepository(
         tidy()
     }
 
+    /** バックアップの保存した記事を、今ある記事に足す（消すことはない）。画像は、次にフィードを開いたときに取り直す。 */
+    suspend fun restoreSaved(articles: List<FeedArticle>) {
+        if (articles.isEmpty()) return
+        val at = now()
+        update { c ->
+            val back = articles.associateBy { it.id }
+            val here = c.articles.mapTo(HashSet()) { it.id }
+            c.copy(articles = c.articles.map { if (it.id in back) it.copy(saved = true) else it } + articles.filter { it.id !in here }.map { it.copy(saved = true, time = minOf(it.time, at)) })
+        }
+        tidy()
+    }
+
     override suspend fun markRead(id: String) = update { c -> c.copy(articles = c.articles.map { if (it.id == id && !it.read) it.copy(read = true) else it }) }
 
     /** 画像の設定が変わった: 調べられなかった記事を試し直す。 */

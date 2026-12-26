@@ -1,5 +1,7 @@
 package jp.miyavi.android.kobitolauncher
 
+import jp.miyavi.android.kobitolauncher.core.feed.FeedArticle
+import jp.miyavi.android.kobitolauncher.core.feed.FeedPicture
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
 import jp.miyavi.android.kobitolauncher.core.model.IconOverride
@@ -13,6 +15,7 @@ import jp.miyavi.android.kobitolauncher.core.model.Span
 import jp.miyavi.android.kobitolauncher.core.model.WidgetItem
 import jp.miyavi.android.kobitolauncher.core.store.Backup
 import jp.miyavi.android.kobitolauncher.core.store.BackupCodec
+import jp.miyavi.android.kobitolauncher.core.store.LauncherJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,6 +121,26 @@ class BackupCodecTest {
     @Test fun rejectsNewerVersion() {
         val text = BackupCodec.encode(HomeLayout(), emptySet(), LauncherSettings(), 1).replace("\"version\":1", "\"version\":99")
         assertEquals(BackupCodec.Result.Invalid, BackupCodec.decode(text, 0) { _, _ -> true })
+    }
+
+    /** 保存した記事だけを書く。画像の絵は手元のファイルなので書かない。前のファイル（記事の欄が無い）も読める。 */
+    @Test fun keepsSavedArticles() {
+        val a = FeedArticle(id = "https://a.example/1", site = "https://a.example/feed", siteName = "a", title = "一", summary = "文", link = "https://a.example/1", time = 5, feedImage = "https://a.example/1.png", saved = true, read = true, picture = FeedPicture("key", true))
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), LauncherSettings(), 1, listOf(a, a.copy(id = "https://a.example/2", link = "https://a.example/2", saved = false)))
+        val result = BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok
+        assertEquals(listOf(a.copy(picture = null)), result.saved)
+        assertTrue("key" !in text)
+        val old = text.replace(Regex(",\"savedArticles\":\\[.*?]"), "")
+        assertTrue("savedArticles" !in old)
+        assertEquals(emptyList<FeedArticle>(), (BackupCodec.decode(old, 0) { _, _ -> true } as BackupCodec.Result.Ok).saved)
+    }
+
+    /** 書き換えられたファイルの記事は、https の場所のものだけを受け付け、番号は場所から作り直す。 */
+    @Test fun cleansSavedArticles() {
+        val a = FeedArticle(id = "x", site = "file:///etc", siteName = "a", title = "一", link = "https://a.example/1?utm_source=z", time = -5, feedImage = "content://b/c", saved = true)
+        val text = LauncherJson.encodeToString(Backup(exportedAt = 1, layout = HomeLayout(), hidden = emptyList(), settings = LauncherSettings(), savedArticles = listOf(a, a.copy(id = "y"), a.copy(link = "intent://a.example/1"), a.copy(link = "javascript:alert(1)"))))
+        val saved = (BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok).saved.single()
+        assertEquals("https://a.example/1", saved.id); assertEquals("", saved.site); assertEquals(null, saved.feedImage); assertEquals(0L, saved.time)
     }
 
     @Test fun clampsOutOfRangeSettings() {

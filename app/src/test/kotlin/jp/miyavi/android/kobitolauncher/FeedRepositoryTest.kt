@@ -259,6 +259,31 @@ class FeedRepositoryTest {
         assertEquals(emptyList<String>(), asked)
     }
 
+    /** バックアップの保存した記事は、今ある記事に足す。通信せずに入り、許可も付かない。画像は、開いたときに取り直す。 */
+    @Test @Config(instrumentedPackages = ["kobito.repo.restore"]) fun restoresSavedArticles(): Unit = runBlocking {
+        val s = setUp(site("a"))
+        web["https://a.example/feed"] = rss("a", 1 to "<description>説明がある</description>", 2 to "<description>説明がある</description>")
+        web["https://img.example/9.png"] = png(9, false)
+        val r = repo()
+        r.ready(); r.setConsent(true); r.refresh(force = true); r.markRead("https://a.example/1"); r.setConsent(false)
+        asked.clear()
+        val one = r.cache.value!!.articles.first { it.title == "a 1" }
+        val far = FeedArticle(id = "https://z.example/9", site = "https://z.example/feed", siteName = "z", title = "z 9", summary = "説明がある", link = "https://z.example/9", time = clock + 99, feedImage = "https://img.example/9.png")
+        r.restoreSaved(listOf(one.copy(read = false, picture = null), far))
+        val now = r.cache.value!!.articles
+        assertEquals(setOf("a 1", "a 2", "z 9"), now.map { it.title }.toSet())
+        assertEquals(setOf("a 1", "z 9"), now.filter { it.saved }.map { it.title }.toSet())
+        assertTrue("読んだ印は、今あるほうを残す", now.first { it.title == "a 1" }.read)
+        assertEquals("先の日時は今にそろえる", clock, now.first { it.title == "z 9" }.time)
+        assertEquals(emptyList<String>(), asked); assertFalse(r.consent.value!!)
+        // 8 日たっても残り、別の起動でも読める
+        clock += 8 * 86_400_000L
+        val again = repo(); again.ready(); again.tend(always = true)
+        assertEquals(setOf("a 1", "z 9"), again.cache.value!!.articles.map { it.title }.toSet())
+        again.setConsent(true); again.prepare(again.cache.value!!.articles.filter { it.title == "z 9" }, s)
+        assertTrue(context.filesDir.resolve("feed-saved").resolve(again.cache.value!!.articles.first { it.title == "z 9" }.picture!!.key!!).exists())
+    }
+
     /** 閉じたら、答えを待っているつながりも切る。取れなかったことにはせず、次に開いたら続きから。 */
     @Test @Config(instrumentedPackages = ["kobito.repo.cut"]) fun closingCutsTheConnection(): Unit = runBlocking {
         val s = setUp(site("a"), site("b"))

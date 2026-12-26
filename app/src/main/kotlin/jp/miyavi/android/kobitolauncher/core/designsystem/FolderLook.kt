@@ -58,8 +58,10 @@ internal fun Color.atTone(tone: Double): Color = Hct.fromInt(toArgb()).let { Col
 fun folderSpec(): SurfaceSpec = commonSpec(CommonOpacity.folder, GlassSource.WallpaperOnly).copy(tint = folderColors().flap)
 
 /**
- * 後ろの板の形（案 B「肩の段差」。マスター選択 2026-12-18）。取っ手は作らず、上の辺の左側（幅 [shoulderWidth]）だけを
- * [stepHeight] 持ち上げ、なめらかな S 字（幅 [rampWidth]）で本体の上の辺へつなぐ。角は [corner]。
+ * 後ろの板の、見えている所だけの形（案 B「肩の段差」。マスター選択 2026-12-18）。取っ手は作らず、上の辺の左側（幅 [shoulderWidth]）だけを
+ * [stepHeight] 持ち上げ、なめらかな S 字（幅 [rampWidth]）で前の板の上の辺へつなぐ。下の縁は、前の板の左上の丸い角（[corner]）に沿って
+ * 左の辺まで下ろす。前の板の下へは [TUCK] だけ入れる（継ぎ目を出さず、ガラスの下からも覗かせない）。
+ * 前は大きさいっぱいの板を途中で薄れさせていて、角の丸みが終わる前に左の縁が途切れて見えた（マスター指摘 2026-12-26）。
  */
 class FolderBackShape(
     private val shoulderWidth: Dp,
@@ -75,18 +77,18 @@ class FolderBackShape(
         val r = corner.toPx().coerceIn(0f, (minOf(w, h - step) / 2).coerceAtLeast(0f))
         val sw = shoulderWidth.toPx().coerceIn(r, (w - r * 2).coerceAtLeast(r))
         val k = rampWidth.toPx().coerceIn(0f, (w - sw - r).coerceAtLeast(0f))
+        val t = TUCK.toPx().coerceAtMost(r / 2)
         val p = Path().apply {
             moveTo(0f, r)
             arcTo(Rect(0f, 0f, r * 2, r * 2), 180f, 90f, false)
             lineTo(sw, 0f)
-            // 肩から本体の上の辺へ、なめらかに下りる
+            // 肩から前の板の上の辺へ、なめらかに下りる
             cubicTo(sw + k * RAMP_CONTROL, 0f, sw + k * (1f - RAMP_CONTROL), step, sw + k, step)
-            lineTo(w - r, step)
-            arcTo(Rect(w - r * 2, step, w, step + r * 2), 270f, 90f, false)
-            lineTo(w, h - r)
-            arcTo(Rect(w - r * 2, h - r * 2, w, h), 0f, 90f, false)
-            lineTo(r, h)
-            arcTo(Rect(0f, h - r * 2, r * 2, h), 90f, 90f, false)
+            // 前の板の縁の少し内側を、上の辺から左の辺へ戻る
+            lineTo(sw + k, step + t)
+            lineTo(r, step + t)
+            arcTo(Rect(t, step + t, r * 2 - t, step + r * 2 - t), 270f, -90f, false)
+            lineTo(0f, step + r)
             close()
         }
         Outline.Generic(p)
@@ -94,6 +96,7 @@ class FolderBackShape(
 
     private companion object {
         const val RAMP_CONTROL = 0.5f
+        val TUCK = 0.5.dp
     }
 }
 

@@ -268,9 +268,11 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             val (layout, hiddenSet, settings) = app.store.snapshot()
+            // フィードを使っていない人に、記事の倉庫を作らせない
+            val articles = if (jp.miyavi.android.kobitolauncher.core.feed.FeedRepository.hasAny(context)) app.feed.ready().articles else emptyList()
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(BackupCodec.encode(layout, hiddenSet, settings, System.currentTimeMillis()).toByteArray()) }
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(BackupCodec.encode(layout, hiddenSet, settings, System.currentTimeMillis(), articles).toByteArray()) }
                 }.isSuccess
             }
             message = resources.getString(if (ok) R.string.backup_exported else R.string.backup_invalid)
@@ -831,7 +833,10 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
     importResult?.let { result ->
         AlertDialog(
             onDismissRequest = { importResult = null },
-            text = { Text(stringResource(R.string.backup_import_confirm_counts, result.skipped, result.widgets)) },
+            text = {
+                val counts = stringResource(R.string.backup_import_confirm_counts, result.skipped, result.widgets)
+                Text(if (result.saved.isEmpty()) counts else counts + "\n\n" + stringResource(R.string.backup_import_confirm_saved, result.saved.size))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     importResult = null
@@ -844,6 +849,7 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null) {
                         } else {
                             old.widgets()
                                 .forEach { if (!it.unbound) app.widgets.deleteId(it.appWidgetId) }
+                            if (result.saved.isNotEmpty()) app.feed.restoreSaved(result.saved)
                             resources.getString(R.string.backup_import_done, result.skipped, result.widgets)
                         }
                     }

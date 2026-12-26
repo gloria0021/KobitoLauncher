@@ -207,6 +207,7 @@
     <string name="backup_export">Export</string>
     <string name="backup_import">Import</string>
     <string name="backup_import_confirm_counts">Your current layout and settings will be replaced with the file’s contents. Apps and widgets not on this device will be skipped: %1$d. Widgets placed again when you return to Home: %2$d.</string>
+    <string name="backup_import_confirm_saved">Saved articles added to the ones you already have: %1$d.</string>
     <string name="backup_import_done">Imported. Apps and widgets not on this device skipped: %1$d. Widgets placed again when you return to Home: %2$d (you may be asked for permission).</string>
     <string name="backup_invalid">This file can’t be imported. Nothing was changed.</string>
     <string name="backup_exported">Exported</string>
@@ -235,7 +236,7 @@
     <string name="haptics_enabled">Haptic feedback</string>
     <string name="haptics_enabled_summary">Light vibrations when you grab, drop, cross a step or flip a switch</string>
     <string name="page_badges_summary">Notification counts or dots on icons</string>
-    <string name="backup_summary">Saves your Home layout, hidden apps and settings to a single file, so you can restore them after reinstalling or on another device</string>
+    <string name="backup_summary">Saves your Home layout, hidden apps, settings and saved articles to a single file, so you can restore them after reinstalling or on another device</string>
     <string name="default_home_summary">Tap to choose this launcher as your home app</string>
     <string name="section_font">Font</string>
     <string name="font_setting">Font</string>
@@ -505,7 +506,7 @@
     <string name="setup_welcome_summary">Choose a wallpaper from this home app to apply translucency effects.</string>
     <string name="setup_effect_none">None</string>
     <string name="setup_calendar_summary">Swipe right on the home screen to see today’s events.</string>
-    <string name="setup_calendar_point_views">Two views: a timeline that follows your day, and a day view that shows several calendars at once</string>
+    <string name="setup_calendar_point_views">Choose between a timeline that follows your day and a classic day view</string>
     <string name="setup_calendar_point_swipe">Swipe up or down to switch between them</string>
     <string name="setup_calendar_sample">The events shown are examples</string>
     <string name="setup_calendar_allow">Use calendar</string>

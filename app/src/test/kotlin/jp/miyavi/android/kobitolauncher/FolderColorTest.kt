@@ -7,8 +7,11 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.toArgb
 import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_TONE_LIGHT
+import jp.miyavi.android.kobitolauncher.core.designsystem.FolderBackShape
+import jp.miyavi.android.kobitolauncher.core.designsystem.FolderDimens
 import jp.miyavi.android.kobitolauncher.core.designsystem.atTone
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
@@ -59,6 +62,18 @@ class FolderColorTest {
     private fun count(b: Bitmap, target: Int): Int {
         val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
         return px.count { Color.red(it) == Color.red(target) && Color.green(it) == Color.green(target) && Color.blue(it) == Color.blue(target) }
+    }
+
+    /** 後ろの板の左の縁は、前の板の丸い角が左の辺に着く所まで途切れない。前の板の下からは覗かない。 */
+    @Test fun shoulderReachesTheFrontPlate() {
+        val d = androidx.compose.ui.unit.Density(2f)
+        val shape = with(FolderDimens) { FolderBackShape(shoulderWidth, rampWidth, stepHeight, corner) }
+        val path = (shape.createOutline(androidx.compose.ui.geometry.Size(400f, 460f), androidx.compose.ui.unit.LayoutDirection.Ltr, d) as androidx.compose.ui.graphics.Outline.Generic).path
+        val b = Bitmap.createBitmap(400, 460, Bitmap.Config.ARGB_8888)
+        Canvas(b).drawPath(path.asAndroidPath(), Paint().apply { color = Color.RED })
+        val step = with(d) { FolderDimens.stepHeight.toPx() }; val r = with(d) { FolderDimens.corner.toPx() }
+        for (y in r.toInt()..(step + r * 0.7f).toInt()) assertEquals("左の縁 y=$y", Color.RED, b.getPixel(1, y))
+        for ((x, y) in listOf(200 to 40, 60 to 60, 398 to 200, 1 to 200, 200 to 458)) assertEquals("$x,$y", 0, b.getPixel(x, y))
     }
 
     @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.folder.light"]) fun lightIsTheDimSecondary() {

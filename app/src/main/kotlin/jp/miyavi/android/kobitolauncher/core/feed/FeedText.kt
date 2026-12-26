@@ -12,7 +12,7 @@ import java.util.Locale
 /** 配られた文・場所・日時を、扱える形にそろえる。 */
 object FeedText {
     const val SUMMARY_MAX = 4000
-    private const val TITLE_MAX = 300
+    const val TITLE_MAX = 300
 
     private val DROP = Regex("<(script|style|iframe|noscript|svg)\\b.*?</\\1\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val BREAK = Regex("<(br|/p|/div|/li|/h[1-6])\\b[^>]*>", RegexOption.IGNORE_CASE)

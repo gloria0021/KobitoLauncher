@@ -43,7 +43,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 - 本アプリで選んだ壁紙の画像（付属の壁紙か、写真の選択画面で利用者が選んだもの。同じ画像を端末の壁紙にも設定します）
 - はじめての起動の画面をどこまで進めたか
 
-これらは Android のバックアップには含めません。利用者が設定の「エクスポート」を選んだときだけ、配置と設定を 1 つのファイルにして、利用者が選んだ保存先に書き出します。壁紙の画像・写真から選んだアイコンの絵・通知の件数は書き出しません。本アプリを削除すると、これらの情報も削除されます。
+これらは Android のバックアップには含めません。利用者が設定の「エクスポート」を選んだときだけ、配置と設定、フィードで保存した記事（見出し・配られた文・記事の場所）を 1 つのファイルにして、利用者が選んだ保存先に書き出します。壁紙の画像・写真から選んだアイコンの絵・記事の画像・通知の件数は書き出しません。本アプリを削除すると、これらの情報も削除されます。
 
 ### 権限と使い方
 
@@ -112,7 +112,7 @@ The app stores the following on your device only, to work:
 - The wallpaper image you chose in the app (a built-in one, or one picked by you in the photo picker; the same image is also set as the device wallpaper)
 - How far you got through the first-run screens
 
-These are not included in Android backups. Only when you choose "Export" in settings, the layout and settings are written to one file at the location you choose. The wallpaper image, icons picked from your photos, and notification counts are not exported. Uninstalling the app deletes this information.
+These are not included in Android backups. Only when you choose "Export" in settings, the layout, the settings and the feed articles you saved (headline, distributed text and address) are written to one file at the location you choose. The wallpaper image, icons picked from your photos, article images, and notification counts are not exported. Uninstalling the app deletes this information.
 
 ### Permissions
 

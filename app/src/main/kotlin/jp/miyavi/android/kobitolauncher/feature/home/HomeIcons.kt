@@ -74,7 +74,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -310,9 +309,8 @@ fun FolderCover(
                 scaleY = k
             },
         ) {
-            // 後ろの板は上の肩の部分だけ。前の板の下へ入る所は薄れて消える（下や横から覗かない。マスター指摘 2026-12-18）
-            val topH = h - flapH
-            Box(Modifier.matchParentSize().background(backStrip(colors.back, topH, topH * BACK_FADE_RATIO), back))
+            // 後ろの板は上の肩の部分だけ（前の板の下や横から覗かない。マスター指摘 2026-12-18）
+            Box(Modifier.matchParentSize().background(colors.back, back))
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -421,8 +419,8 @@ fun LargeFolder(
             },
     ) {
         // 後ろの板（左の肩だけ少し持ち上がる。案 B）と、少し下げて重ねた前の板。名前と件数は前の板の左上に小さく
-        // 後ろの板は上の肩の部分だけ（前の板の下で薄れて消える。下や横から覗かない）
-        Box(Modifier.matchParentSize().background(backStrip(colors.back, FolderDimens.flapTop, FolderDimens.flapTop * BACK_FADE_RATIO), back))
+        // 後ろの板は上の肩の部分だけ（前の板の下や横から覗かない）
+        Box(Modifier.matchParentSize().background(colors.back, back))
         val flapSpec = folderSpec()
         val nameBand = rememberGlassBand()
         Column(
@@ -606,18 +604,3 @@ fun LauncherSettings.homeAppearance() = home
 /** キャッシュのキー（出どころを含む。出どころを読む前はアプリの絵のキー）。 */
 fun appIconKey(entry: AppEntry, source: jp.miyavi.android.kobitolauncher.core.icons.IconSourceState?): String =
     source?.keyFor(entry) ?: "${entry.componentKey()}@${entry.versionStamp}"
-
-/**
- * 後ろの板の色: 上から [solid]（前の板の上の辺）までは色のまま、そこから [fade] で消える。板は大きさいっぱいの形で描き
- * （右上の角の丸みを前の板と同じにするため）、色だけで消す。
- */
-@Composable
-private fun backStrip(color: androidx.compose.ui.graphics.Color, solid: Dp, fade: Dp): Brush {
-    val d = LocalDensity.current
-    val s = with(d) { solid.toPx() }
-    val e = s + with(d) { fade.toPx() }
-    return Brush.verticalGradient(0f to color, (s / e) to color, 1f to color.copy(alpha = 0f), startY = 0f, endY = e)
-}
-
-/** 前の板の下で後ろの板が消えるまでの長さ（前の板の上の辺までの高さに対する割合）。 */
-private const val BACK_FADE_RATIO = 0.6f

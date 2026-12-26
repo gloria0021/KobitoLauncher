@@ -51,7 +51,7 @@ data class FeedSiteStatus(
     val home: String? = null,
 )
 
-/** 手元に持つフィードの全部（1 つのファイル。設定ではないのでバックアップには入れない）。 */
+/** 手元に持つフィードの全部（1 つのファイル）。ランチャーのバックアップには、保存した記事だけを入れる（BackupCodec）。 */
 @Serializable
 data class FeedCache(
     val articles: List<FeedArticle> = emptyList(),

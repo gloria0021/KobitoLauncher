@@ -117,9 +117,11 @@ class SetupScreenTest {
         assertFalse(now.translucency || now.feedEnabled || now.calendarEnabled)
         assertEquals(GlassKind.Blur, now.glassKind)
         assertFalse(runBlocking { app.store.feedConsent.first() })
-        // カレンダーもフィードも無いホームの 1 ページ目でも、左の端で「戻る」を出さない
+        // カレンダーもフィードも無いホームの 1 ページ目でも、左右どちらの端でも「戻る」を出さない
         s.edges(); s.pass(300)
-        assertTrue(excluded(s.decor).any { it.left <= 0 && it.width() > 0 && it.height() > s.decor.height / 2 })
+        val tall = excluded(s.decor).filter { it.width() > 0 && it.height() > s.decor.height / 2 }
+        assertTrue(tall.any { it.left <= 0 })
+        assertTrue(tall.any { it.right >= s.decor.width })
         // もう一度開いても出ない
         assertNull(SetupProgress.of(app).step.value)
     }

@@ -109,7 +109,7 @@
 
 ### Backup（書き出すファイル。FR-054・055）
 
-- `format`（固定の識別子）、`version`、`exportedAt`、`layout`（HomeLayout。ウィジェットは提供元・位置・大きさだけで `appWidgetId` は含めない）、`hidden`、`settings`。
+- `format`（固定の識別子）、`version`、`exportedAt`、`layout`（HomeLayout。ウィジェットは提供元・位置・大きさだけで `appWidgetId` は含めない）、`hidden`、`settings`、`savedArticles`（フィードで保存した記事。画像は含めない。2026-12-26 から。無いファイルは空と読む）。
 - アプリはパッケージ名とクラス名で当て直す。無ければ飛ばす。読めない・`format` が違うファイルは何も変えずに断る（改名前の `jp.miyavi.genericlauncher.backup` も受け付ける）。ウィジェットは提供元があれば未接続（`appWidgetId` が -1）で置き、ホームで結び直す（FR-055）。
 
 ## 毎回作るもの（保存しない）

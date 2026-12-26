@@ -204,6 +204,7 @@
     <string name="backup_export">エクスポート</string>
     <string name="backup_import">インポート</string>
     <string name="backup_import_confirm_counts">今の配置と設定を、ファイルの内容に置き換えます。この端末に無いアプリ・ウィジェット %1$d 個は外れます。ウィジェット %2$d 個はホームに戻ると置き直します。</string>
+    <string name="backup_import_confirm_saved">保存した記事 %1$d 件は、今ある記事に足します。</string>
     <string name="backup_import_done">インポートしました。この端末に無いアプリ・ウィジェット %1$d 個を飛ばしました。ウィジェット %2$d 個はホームに戻ると置き直します（許可を求められることがあります）。</string>
     <string name="backup_invalid">このファイルはインポートできません。何も変えていません。</string>
     <string name="backup_exported">エクスポートしました</string>
@@ -230,7 +231,7 @@
     <string name="haptics_enabled">触感フィードバック</string>
     <string name="haptics_enabled_summary">つかむ・置く・目盛り・スイッチなどで軽く振動します</string>
     <string name="page_badges_summary">アイコンに出す通知の数・ドット</string>
-    <string name="backup_summary">ホームの並び・非表示のアプリ・設定を 1 つのファイルにまとめます。入れ直しや別の端末で元に戻せます</string>
+    <string name="backup_summary">ホームの並び・非表示のアプリ・設定・保存した記事を 1 つのファイルにまとめます。入れ直しや別の端末で元に戻せます</string>
     <string name="default_home_summary">押すと、このランチャーをホームアプリに選べます</string>
     <string name="section_font">フォント</string>
     <string name="font_setting">フォント</string>
@@ -500,7 +501,7 @@
     <string name="setup_welcome_summary">ホームアプリから壁紙を選ぶと\n透過効果を適用できます。</string>
     <string name="setup_effect_none">なし</string>
     <string name="setup_calendar_summary">ホームで右へスワイプすると、\n今日の予定が見えます。</string>
-    <string name="setup_calendar_point_views">1日の流れを追うタイムラインと複数カレンダーを同時に出す日ビューの2つ</string>
+    <string name="setup_calendar_point_views">1日の流れを追うタイムラインと従来の日ビューの2つが選べます</string>
     <string name="setup_calendar_point_swipe">上下スワイプで簡単に切り替えが可能です</string>
     <string name="setup_calendar_sample">見えている予定は見本です</string>
     <string name="setup_calendar_allow">カレンダーを使う</string>
