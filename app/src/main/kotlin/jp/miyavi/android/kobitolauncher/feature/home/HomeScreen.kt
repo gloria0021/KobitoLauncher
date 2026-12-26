@@ -119,6 +119,7 @@ import jp.miyavi.android.kobitolauncher.core.apps.AppEntry
 import jp.miyavi.android.kobitolauncher.core.apps.DrawerPins
 import jp.miyavi.android.kobitolauncher.core.designsystem.CommonOpacity
 import jp.miyavi.android.kobitolauncher.core.designsystem.Dimens
+import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperHeightAt
 import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperRect
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -216,6 +217,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.DisposableEffect
 import android.os.SystemClock
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -766,7 +768,7 @@ fun HomeScreen(
     val shade = MaterialTheme.colorScheme.scrim
     val homeBright = rememberUpdatedState(
         remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged) {
-            val top = state.wallpaperBands?.average(0f, barHeight / screen.height.coerceAtLeast(1))
+            val top = state.wallpaperBands?.average(wallpaperHeightAt(0f), wallpaperHeightAt(barHeight / screen.height.coerceAtLeast(1)))
             when {
                 staged -> false
                 top != null -> (if (darkTheme) shade.copy(alpha = WALLPAPER_DIM_DARK).compositeOver(top) else top).luminance() > LIGHT_BACK
@@ -799,6 +801,22 @@ fun HomeScreen(
     // ランチャーで選んだ壁紙を描けていないときは、壁紙のぼかしを OS に任せる（窓の後ろ全体。いつもは「壁紙をぼかす」の段、
     // アプリ一覧・フォルダを開くほど深く）。OS がぼかしを切っているとき（省電力モードなど）は、開く割合で暗くする
     val windowDepth = remember { WindowDepth() }
+    // アプリから戻る間は、端末が後ろの壁紙を少しずつ広げている。自分の絵は動かせないので、広がり終わるまで隠して端末の壁紙を見せ、
+    // 同じ大きさになってから入れ替える（毎回、壁紙の大きさが変わって見えた。マスター指摘 2026-12-26）。
+    // 端末の壁紙と絵が違うとき（試している・ぼかしている・準備の見本・広い画面）は隠さない
+    val ownWallpaper = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val ownAlways = rememberUpdatedState(staged || two || settings.wallpaperBlur > 0 || ((state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id ?: 0) < 0)
+    val focusInfo = LocalWindowInfo.current
+    val ownSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    LaunchedEffect(homeOwner, focusInfo) {
+        homeOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (ownWallpaper.floatValue >= 1f) return@repeatOnLifecycle
+            withTimeoutOrNull(WALLPAPER_FOCUS_MS) { snapshotFlow { focusInfo.isWindowFocused }.first { it } }
+            // さわり始めたら待たない（ページ送りの間、端末の壁紙は動かない）
+            withTimeoutOrNull(WALLPAPER_SETTLE_MS) { snapshotFlow { pager.isScrollInProgress || drawer.progress.value > 0f || feedDepth() > 0f }.first { it } }
+            androidx.compose.animation.core.animate(ownWallpaper.floatValue, 1f, animationSpec = ownSpec) { v, _ -> ownWallpaper.floatValue = v.coerceIn(0f, 1f) }
+        }
+    }
     val windowBlur = rememberCrossWindowBlurEnabled()
     WindowBehindBlur(
         base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
@@ -937,6 +955,7 @@ fun HomeScreen(
                     }
                     widgetTapId = null
                 }
+                Lifecycle.Event.ON_STOP -> ownWallpaper.floatValue = 0f
                 Lifecycle.Event.ON_RESUME -> if (launchDepth.value > 0f || launchDepth.targetValue > 0f || flight.itemId != null) {
                     flight.clear(scope)
                     scope.launch {
@@ -1277,11 +1296,15 @@ fun HomeScreen(
         ) {
             // 1 層目: ランチャーで選んだ壁紙（描けるときだけ。透かす元）。描けなければシステムの壁紙が窓の後ろに透ける
             if (wallpaperImage != null) {
-                WallpaperLayer(
-                    wallpaperImage, pager, dim, scroll = settings.wallpaperScroll,
-                    modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f).glassSource(original.haze, HAZE_KEY_WALLPAPER, 0f),
-                    revealKey = (state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id,
-                )
+                // 端末の壁紙を見せている間も、暗さは同じにする（自分の絵が濃くなると、この下に隠れる）
+                if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (ownAlways.value) 1f else ownWallpaper.floatValue }) {
+                    WallpaperLayer(
+                        wallpaperImage, pager, dim, scroll = settings.wallpaperScroll,
+                        modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f).glassSource(original.haze, HAZE_KEY_WALLPAPER, 0f),
+                        revealKey = (state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id,
+                    )
+                }
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 if (!two) state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
                     WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedDepth(), slide.depth) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
@@ -2572,3 +2595,7 @@ private const val LIGHT_BACK = 0.4f
 
 /** フォルダの列のアイコンの大きさ（設定のアイコンの大きさを掛ける）。 */
 internal val SLIDE_ICON = 52.dp
+
+/** ホームに戻ってから、端末の壁紙が広がり終わるまで待つ長さと、戻る動きが終わる（窓が前に出る）のを待つ上限。 */
+private const val WALLPAPER_SETTLE_MS = 900L
+private const val WALLPAPER_FOCUS_MS = 2000L

@@ -452,6 +452,15 @@ private fun Modifier.glassBevel(shape: androidx.compose.ui.graphics.Shape, scrim
 private const val WALLPAPER_TRAVEL = 0.5f
 
 /**
+ * 止まっているホームで、端末が壁紙を描く倍率（画面の真ん中から広げる。AOSP の config_wallpaperMaxScale）。自分で描く絵も同じ大きさにする。
+ * そろえないと、アプリから戻るたびに、後ろの端末の壁紙と大きさが違って見えた（マスター指摘 2026-12-26）。
+ */
+private const val WALLPAPER_ZOOM = 1.1f
+
+/** 画面の高さの割合 [v] に見えている、壁紙の絵の高さの割合（高さいっぱいに敷いたとき）。 */
+fun wallpaperHeightAt(v: Float): Float = 0.5f + (v - 0.5f) / WALLPAPER_ZOOM
+
+/**
  * 壁紙の絵（[w]×[h]）を、大きさ [screen] の画面に敷く場所。高さに合わせ、余った幅は [fraction] で送る。
  * 画面の方が横に広ければ、幅に合わせて広げて上下を切る（スマホの形で選んだ壁紙を、折りたたみの内側で出すとき）。
  */
@@ -462,7 +471,13 @@ fun wallpaperRect(w: Int, h: Int, screen: androidx.compose.ui.geometry.Size, fra
     // 広い画面に合わせて幅を広く残した絵でも、送る量は画面の幅の [WALLPAPER_TRAVEL] まで（ページを送るたびに大きく流れない）
     val extra = drawW - screen.width
     val left = -extra / 2f - (fraction - 0.5f) * minOf(extra, screen.width * WALLPAPER_TRAVEL)
-    return androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset(left, (screen.height - drawH) / 2f), androidx.compose.ui.geometry.Size(drawW, drawH))
+    val top = (screen.height - drawH) / 2f
+    val cx = screen.width / 2f
+    val cy = screen.height / 2f
+    return androidx.compose.ui.geometry.Rect(
+        androidx.compose.ui.geometry.Offset(cx + (left - cx) * WALLPAPER_ZOOM, cy + (top - cy) * WALLPAPER_ZOOM),
+        androidx.compose.ui.geometry.Size(drawW * WALLPAPER_ZOOM, drawH * WALLPAPER_ZOOM),
+    )
 }
 
 /**
