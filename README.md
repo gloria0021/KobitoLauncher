@@ -82,7 +82,7 @@ Only the features you use need permissions. The app never reads notification con
 | Accessibility | Gestures |
 | Notifications | Bubbles |
 | Calendar (read only) | Calendar |
-| Internet | Feed (only after you allow the connection in settings) |
+| Internet | Feed (only after you choose to use it on the first-run screens or in settings) |
 
 ## License
 
@@ -90,4 +90,4 @@ KobitoLauncher is released under the [MIT License](LICENSE). Icons are [Hugeicon
 
 ## Privacy
 
-KobitoLauncher doesn't collect anything. It connects to the internet only for the feed, and only if you allow it. See the [privacy policy](docs/privacy-policy.md).
+KobitoLauncher doesn't collect anything. It connects to the internet only for the feed, and only if you choose to use it. See the [privacy policy](docs/privacy-policy.md).

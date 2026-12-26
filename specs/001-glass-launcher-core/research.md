@@ -6,6 +6,8 @@
 
 - **決めたこと（2026-12-18。案 A、マスター選択）**:
   - システムの壁紙の絵は読まない。Android 14 から `getDrawable()` は「すべてのファイルへのアクセス」（`MANAGE_EXTERNAL_STORAGE`）か、システムアプリだけの `READ_WALLPAPER_INTERNAL` が無いと `SecurityException`（SDK 37 の `WallpaperManager` で確認）。前者があると決済アプリ（PayPay）が開かなかった。
+  - ふだん画面に見せるのは端末の壁紙そのもので、手元の絵は透過効果に映す元としてだけ描く（層の濃さ 0。2026-12-26 改訂。以前は手元の絵を画面にも描いた）。端末はアプリから戻る間に壁紙を広げ、その倍率は端末ごとに違って公開されていないので、入れ替えると大きさが変わって見えた。試し・「壁紙をぼかす」・はじめての準備・広い画面では手元の絵を見せ、見せたらホームを離れるまで戻さない
+  - 選ぶのは付属の 3 枚か写真で、決めるまでは絵だけを試しに見せる（`WallpaperSource.preview` → `commit`。specs/006-first-run）。付属の絵は、暗い所に縞が出ないよう劣化しない形で保存し、横は画面の 1.1 倍までに切る
   - ランチャーで壁紙を選ぶ。写真の選択画面（`PickVisualMedia`。許可は要らない）で画像を選び、設定する場所（ホーム画面／ホーム画面とロック画面）を聞いて、画面の高さに縮め横は画面の 1.5 倍まで（折りたたみでは、内側の画面でも足りるよう画面の高さと同じ幅まで。2026-12-25）に切った絵を `filesDir/wallpaper/home.jpg` に保存し、同じ絵を `WallpaperManager.setBitmap`（`SET_WALLPAPER`。インストール時に自動で与えられる）でシステムの壁紙にもする。そのときのシステムの壁紙の ID を一緒に保存する。
   - 手元の絵を使うのは、保存した ID がシステムの今の壁紙の ID と同じで、ライブ壁紙でないときだけ（`WallpaperRules.decide`）。ID は `addOnColorsChangedListener` と、ホームが前面に戻る `onStart` で見る。違えば「ランチャーの外で変わった」として描くのをやめ、設定で選び直しを勧める。
   - 手元の絵を使えないときは、ウィンドウは `windowShowWallpaper=true` のままシステムの壁紙を透かし、ぼかしは OS のウィンドウぼかし（窓の背景のぼかし `setBackgroundBlurRadius`）で作る（`core/designsystem/WindowBlur.kt`。2026-12-20 改訂。以前は `FLAG_BLUR_BEHIND` で、アプリの切り替えのときに角のとがった四角のぼかしが残った）。OS がぼかしを描けるかは `isCrossWindowBlurEnabled` で見て、切れていれば暗くする。
@@ -20,6 +22,7 @@
 ## R2. 壁紙の位置と視差（FR-012）
 
 - **決めたこと**: システムの壁紙の位置を `setWallpaperOffsets` でページ送りの割合（0〜1）に合わせる。「ページに合わせて壁紙を動かす」（FR-069）がオフなら中央で止める。
+  端から端までは、少なくても 4 ページあるとみなして割る（`wallpaperSpan`。Launcher3 と同じ。2026-12-26）。ページの数が変わる・1 面と 2 面が替わるときは、見えていた位置との差だけを 0 へ寄せる（`WallpaperTravel`）。分母だけを動かすと、最後のページが消えたときに一度逆へ飛んだ。
 - **理由**: 壁紙を描くのはシステムなので、位置を送るだけでずれは起きない。
 - **比べた案**: 視差を独自の係数で付ける（システムの規則と変わる）。
 
@@ -191,6 +194,7 @@
 - **決めたこと**:
   - 書き出しと読み込みは Storage Access Framework（`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`、`application/json`）。中身は data-model の Backup。通信しない。
   - 読み込みは、先に全体を解析して検証し、成功したときだけ 3 つの保存先を順に置き換える（途中で失敗したら置き換え前の写しへ戻す）。
+  - フィードで保存した記事も入れる（1,000 件・12MB まで、新しい順。読めるファイルの上限は 16MB で、書いたファイルは必ず読み戻せる）。読み込みでは今ある記事に足す（2026-12-26）。
   - ロックは `LauncherSettings.layoutLocked`。ドラッグの開始の判定と、メニューの項目の出し分けの 2 か所で見る。
 - **理由**: Zen のバックアップと同じ形で、許可が要らない。
 
@@ -206,7 +210,7 @@
 
 ## R20. ジェスチャー（FR-064〜067）
 
-- **決めたこと**: `AccessibilityService` を 1 つ宣言し、設定の XML ではイベントを何も購読しない（`accessibilityEventTypes` を空、`canRetrieveWindowContent=false`）。ランチャーが下へのスワイプ（何も無い所で縦に一定以上、アプリ一覧・フォルダ・メニューが閉じているとき）とダブルタップ（何も無い所）を判定し、同じプロセスのサービスに `performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS / GLOBAL_ACTION_LOCK_SCREEN)` を頼む。サービスが動いていない（許可が無い）ときは何もしない。
+- **決めたこと**: `AccessibilityService` を 1 つ宣言し、設定の XML ではイベントを何も購読しない（`accessibilityEventTypes` を空、`canRetrieveWindowContent=false`）。ランチャーが下へのスワイプ（何も無い所で縦に一定以上、アプリ一覧・フォルダ・メニューが閉じているとき）とダブルタップ（何も無い所）を判定し、同じプロセスのサービスに `performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS / GLOBAL_ACTION_LOCK_SCREEN)` を頼む。サービスが動いていない（許可が無い）ときは何もしない。許可を求める直前に、用途・読まない情報の説明と「同意する」「今はしない」を出す（`GestureConsent.kt`。Google Play が、`AccessibilityService` を使うアプリに、アプリの中での説明と同意を求めるため。2026-12-26）。
 - **理由**: 公開の方法はこれだけ。画面の中身を読まない設定にして、FR-066 を作りで守る。
 - **比べた案**: `StatusBarManager` のリフレクション（憲章 III に反する）、`DevicePolicyManager.lockNow`（端末管理者の有効化が要り、解除に生体認証が使えなくなる）。
 

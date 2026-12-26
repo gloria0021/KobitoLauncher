@@ -31,7 +31,7 @@
 | `core/feed/FeedTranslator.kt`・`core/ai/LocalModel.kt` | 翻訳（言語の見分け・訳の保存 `files/feed-words.json`・モデルの取得）と、端末の中の AI の口 |
 | `core/feed/FeedRepository.kt` | 更新・画像の用意・保存（`files/feed.json`）・サイト探し・許可 |
 | `core/feed/FeedCatalog.kt` | おすすめ（29 サイト。2026-12-24 に全部読めることを確かめた）と、「フィードを表示」をオンにしたときに登録する、はじめのサイト |
-| `feature/feed/*` | 面・カード・記事・始め方。`OriginalFeed` は開き具合、`FeedStage`・`FeedWave` は演出、`FeedSources` は下のピル、`FeedFold` は読んだ記事が消える・戻る動き、`TranslatingText` は訳の演出 |
+| `feature/feed/*` | 面・カード・記事・始め方。`OriginalFeed` は開き具合、`FeedStage`・`FeedWave` は演出、`FeedSources` は下のピル、`FeedFold` は読んだ記事が消える・戻る動き、`FeedDone` は読みきったときの絵（星の子は `core/designsystem/StarKid.kt`）、`TranslatingText` は訳の演出 |
 | `feature/settings/FeedSettings.kt` | サイト・追加・ミュート・取り込み・モデルの取得のカード |
 
 `FeedSurface` を、オリジナルと Neo Feed の共通の口にする（Neo Feed は `LauncherSettings.neoFeedOffered` で止めてあり、設定からは選べない。2026-12-24）。設定は `LauncherSettings`（`feedSites` など）、許可は `LauncherStore.feedConsent`。

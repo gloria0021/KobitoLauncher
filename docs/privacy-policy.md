@@ -12,7 +12,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 ### 集める情報・通信
 
-本アプリの作者は、利用者の情報を受け取りません。インターネットに接続するのは、利用者が、はじめての起動の画面か設定で「接続を許可」を押したフィードの機能だけです（下の「フィード」）。許可するまで、本アプリは一切通信しません。作者のアカウントの作成も不要です。広告・解析・トラッキングの仕組みは入っていません。
+本アプリの作者は、利用者の情報を受け取りません。インターネットに接続するのは、利用者が、はじめての起動の画面で「フィードを使う」を押すか、設定で「接続を許可」を押したフィードの機能だけです（下の「フィード」）。どちらかを押すまで、本アプリは一切通信しません。作者のアカウントの作成も不要です。広告・解析・トラッキングの仕組みは入っていません。
 
 利用者の操作に応じて、次のものは端末の別のアプリ・サービスに任せます。
 
@@ -21,7 +21,7 @@ KobitoLauncher（以下「本アプリ」）は、Android のホーム画面ア�
 
 ### フィード（許可したときだけ）
 
-はじめての起動の画面か、設定の「フィード」で接続を許可すると、本アプリは次の所に直接つなぎます。
+はじめての起動の画面で「フィードを使う」を押すか、設定の「フィード」で接続を許可すると、本アプリは次の所に直接つなぎます。
 
 - 利用者が登録したサイトのフィード（新しい記事の一覧）
 - 画面に出る記事のページと、その画像（「画像を補完」がオンのとき。ページからは画像と短い説明の場所だけを読みます）
@@ -81,7 +81,7 @@ KobitoLauncher ("the app") is a home screen app (launcher) for Android. The auth
 
 ### Information collected and network access
 
-The author does not receive any information from you. The app connects to the internet only for the feed, and only after you tap "Allow connection" on the first-run screens or in settings (see "Feed" below). Until then the app does not communicate at all. No account is needed. The app contains no advertising, analytics, or tracking.
+The author does not receive any information from you. The app connects to the internet only for the feed, and only after you tap "Use feed" on the first-run screens or "Allow connection" in settings (see "Feed" below). Until then the app does not communicate at all. No account is needed. The app contains no advertising, analytics, or tracking.
 
 When you choose to, the following is handed to other apps and services on your device:
 
@@ -90,7 +90,7 @@ When you choose to, the following is handed to other apps and services on your d
 
 ### Feed (only if you allow it)
 
-When you allow the connection on the first-run screens or under "Feed" in settings, the app connects directly to:
+When you tap "Use feed" on the first-run screens or allow the connection under "Feed" in settings, the app connects directly to:
 
 - the feeds (lists of new articles) of the sites you added
 - the top pages of the sites you added and their site icons (once per site; retried some days later if unavailable)

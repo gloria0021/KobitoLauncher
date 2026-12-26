@@ -8,7 +8,7 @@
 |---|---|
 | `core/calendar/` | 1 日の並び・空き・重なり・縮め方・色の計算（Zen カレンダーの `core/` から移した。試験も）。`CalendarReader` が CalendarContract を読む窓口、`CalendarRepository` がビューごとに 1 日分を組む |
 | `feature/feed/SidePanel.kt` | ホームの隣から引き出す面の土台（元は `OriginalFeed`）。フィードとカレンダーで共通。`SideOrder` が並ぶ順番 |
-| `feature/calendar/` | `CalendarPanel`（見出し・ビューの切り替え・読み込み）、`CalendarDial`（下の操作。ビューの名前と日付のダイヤル）、`TimelineView`、`DayGridView`、`CalendarPulse`（今の印の動きと、クッキー・太陽・月の描き方） |
+| `feature/calendar/` | `CalendarPanel`（見出し・ビューの切り替え・読み込み）、`CalendarDial`（下の操作。ビューの名前と日付のダイヤル）、`TimelineView`、`DayGridView`、`CalendarPulse`（今の印の動きと、クッキー・太陽・月の描き方）、`EmptyDay`（予定が無い日のめくりの子の置き方。絵は `core/designsystem/PageKid.kt`、時刻ごとの様子は `core/calendar/EmptyDays.kt`） |
 | `feature/settings/CalendarSettings.kt` | 許可のカード・ビューの一覧・カレンダーの色 |
 | `core/designsystem/CalendarLook.kt` | 寸法と色 |
 
@@ -16,6 +16,8 @@
 
 - **描き方**: 行と帯は部品（押せる・読み上げられる）、線と印は 1 枚の `drawBehind`。引いた割合と今の時刻は描く所で読み、再構成しない
 - **カレンダーの名前の場所**: 右下 → 左下 → 重なる予定のすぐ上、の順に、題・時刻・上に重なる予定とぶつからない所を探す（`OwnerSpot`）。置く前に文字の大きさを測る
+- **行の高さ**: 文字を大きくする設定では、小さい文字ほど大きく伸びる。行の高さは描画と同じ計算（`lineOf`）で求め、空きのピルと前後の文字が入る高さより縮めない
+- **めくりの子**: 画像ではなく図形で描き、日付だけが文字。文字は絵の一部なので、端末の文字の大きさに合わせて伸ばさない
 - **権限**: 増えるのは `READ_CALENDAR` だけ。端末の予定を出すのに欠かせない。書き込みの許可は求めない
 - **移さなかったもの**: Glance・WorkManager・アラーム（面が見えている間に自分で描けるので要らない）、設定の保存（ランチャーの `LauncherSettings` に入れる）
 

@@ -130,6 +130,7 @@
 
 ### WallpaperState（透過効果に使う壁紙）
 
+- 試している壁紙（まだ端末の壁紙にしていない絵）は、この状態とは別に持ち、ホームは試しがあればそれを見る（`WallpaperSource.shown`。番号は負の数。2026-12-26）。
 - `Ready(bitmap, id)`: ランチャーで選んだ壁紙の絵（`filesDir/wallpaper/home.jpg`）が、システムの今の壁紙（ID が一致）。
 - `Unavailable(reason)`: `NotChosen`（選んでいない）/ `ChangedOutside`（ランチャーの外で変わった）/ `LiveWallpaper` / `ReadFailed`。
 - 決め方は `WallpaperRules.decide`（単体テスト）。ライブ壁紙が先、次に選んだか、次に ID。
