@@ -49,13 +49,7 @@
     <string name="wallpaper_target_title">Set wallpaper on</string>
     <string name="wallpaper_target_home">Home screen</string>
     <string name="wallpaper_target_home_lock">Home and lock screens</string>
-    <string name="wallpaper_pick_title">Want translucency on your wallpaper?</string>
     <string name="wallpaper_pick_summary">Translucency only works with wallpapers chosen in this launcher.</string>
-    <string name="wallpaper_pick_action">Choose wallpaper</string>
-    <string name="wallpaper_pick_again">Choose again</string>
-    <string name="wallpaper_state_ready">Applied</string>
-    <string name="wallpaper_state_not_chosen">Not applied</string>
-    <string name="wallpaper_state_changed">Not applied because the wallpaper changed</string>
     <string name="wallpaper_state_live">Can’t be applied to live wallpapers</string>
     <string name="wallpaper_state_failed">Couldn’t read the wallpaper</string>
     <string name="wallpaper_pick_failed">Couldn’t set the wallpaper</string>
@@ -108,7 +102,6 @@
     <!-- Settings -->
     <string name="section_look">Appearance</string>
     <string name="section_home">Home</string>
-    <string name="section_glass">Translucency</string>
     <string name="section_dock">Dock</string>
     <string name="section_wallpaper">Wallpaper</string>
     <string name="section_home_screen">Home screen</string>
@@ -126,17 +119,14 @@
     <string name="section_backup">Backup</string>
     <string name="section_default_home">Default home app</string>
     <string name="page_look_summary">Theme, icons and labels, font</string>
-    <string name="page_glass_summary">Wallpaper, translucency type and strength, widgets</string>
-    <string name="page_home_summary">Grid, widget font</string>
+    <string name="page_wallpaper_summary">Wallpaper and translucency</string>
+    <string name="page_home_summary">Grid, wallpaper motion, widgets</string>
     <string name="page_dock_summary">Corners, opacity, count</string>
     <string name="page_gestures_summary">Swipe down, double-tap</string>
     <string name="page_hidden_summary">Choose apps to hide from the list</string>
     <string name="hidden_grid_summary">Checked apps are hidden from All apps and Home. Tap to toggle. They still appear in search if you type the start of their name.</string>
 
-    <string name="glass_kind">Translucency</string>
-    <string name="translucency">Translucency</string>
-    <string name="translucency_summary">Off paints every surface solid, the standard Android way</string>
-    <string name="glass_kind_from_look">Translucency type and strength follow the “Translucency” settings</string>
+    <string name="glass_kind_from_look">Translucency type and strength follow “Wallpaper”</string>
     <string name="glass_kind_glass">Glass</string>
     <string name="glass_kind_blur">Blur</string>
     <string name="glass_strength">Strength</string>

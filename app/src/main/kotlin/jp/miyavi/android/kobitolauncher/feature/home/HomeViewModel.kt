@@ -88,7 +88,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.launcherApp
     private val store = app.store
 
-    private val latestSettings = store.settings.shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+    /** 壁紙のシートで試している見た目（決めるまで保存しない）。null なら保存どおり。 */
+    private val lookTrial = MutableStateFlow<LauncherSettings?>(null)
+    fun tryLook(look: LauncherSettings?) { lookTrial.value = look }
+
+    /** 試していた見た目に決める。保存が届いてから試しを外す（一瞬だけ前の見た目に戻って見えないように）。 */
+    fun commitLook(look: LauncherSettings) {
+        lookTrial.value = look
+        viewModelScope.launch {
+            try {
+                store.updateSettings { it.withLookOf(look) }
+                store.settings.first { it.withLookOf(look) == it }
+            } finally {
+                lookTrial.value = null
+            }
+        }
+    }
+
+    private val latestSettings = combine(store.settings, lookTrial) { s, look -> if (look == null) s else s.withLookOf(look) }.shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
 
     init {
         // 初めての起動: アプリの一覧ができたら、最初の配置を入れる（空のホームから始めない）

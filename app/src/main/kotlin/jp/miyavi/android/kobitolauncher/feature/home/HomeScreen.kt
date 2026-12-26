@@ -431,6 +431,14 @@ fun HomeScreen(
     var showPicker by remember { mutableStateOf(false) }
     /** 壁紙を選ぶシート（後ろのホームの壁紙がその場で替わる。specs/006-first-run FR-006d）。 */
     var showWallpapers by remember { mutableStateOf(false) }
+    // 設定の「壁紙」から来た: 前に出てから、開いている物を片付けて壁紙のシートを開く
+    LaunchedEffect(homeOwner, staged) {
+        if (staged) return@LaunchedEffect
+        val request = context.launcherApp.wallpaperRequest
+        homeOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            request.collect { if (it) { request.value = false; if (drawer.isOpenOrOpening) launch { drawer.close() }; showWallpapers = true } }
+        }
+    }
     // 編集しているスタック。スタックで無くなった（1 つになった）ら、その同じ回の組み立てから元の場所のウィジェットを見せる
     // （編集の状態が消えるのを待っていて、1 コマだけどちらも出ていなかった。レビュー 2026-12-22）
     // スタックの id は先頭のウィジェットのものなので、先頭を消す・並べ替えると変わる。編集の間は、開いたときの id で同じ要素として扱う
@@ -1864,6 +1872,8 @@ fun HomeScreen(
 
             // 壁紙を選ぶシート。後ろのホームを見せるので、暗くもぼかしもしない
             if (showWallpapers) WallpaperPickerSheet(
+                settings = settings, wallpaper = state.wallpaper, powerSave = state.powerSave, windowBlur = windowBlur,
+                onTry = viewModel::tryLook, onCommit = viewModel::commitLook,
                 onDismiss = { showWallpapers = false },
                 onFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.wallpaper_pick_failed)) } },
             )

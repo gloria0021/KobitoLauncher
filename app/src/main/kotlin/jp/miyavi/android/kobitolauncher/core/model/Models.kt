@@ -390,6 +390,14 @@ data class LauncherSettings(
     }
 
     /** 範囲の外の値（古いバックアップなど）を丸める。 */
+    /** 壁紙のシートで決めるもの（透過効果のオン・オフと種類・強さ・不透明度、壁紙のぼかし）だけを [from] から移す。 */
+    fun withLookOf(from: LauncherSettings) = copy(
+        translucency = from.translucency, glassKind = from.glassKind,
+        glassStrength = from.glassStrength, blurKindStrength = from.blurKindStrength,
+        glassKindOpacity = from.glassKindOpacity, blurKindOpacity = from.blurKindOpacity,
+        wallpaperBlur = from.wallpaperBlur,
+    )
+
     /** 今の種類の透過効果の強さ（0〜10）。 */
     val commonStrength: Int get() = if (glassKind == GlassKind.Glass) glassStrength else blurKindStrength
 

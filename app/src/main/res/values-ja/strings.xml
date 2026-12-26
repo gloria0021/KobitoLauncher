@@ -47,13 +47,7 @@
     <string name="wallpaper_target_title">壁紙を設定する場所</string>
     <string name="wallpaper_target_home">ホーム画面</string>
     <string name="wallpaper_target_home_lock">ホーム画面とロック画面</string>
-    <string name="wallpaper_pick_title">透過効果を壁紙に適用するには？</string>
     <string name="wallpaper_pick_summary">このランチャーで選んだ壁紙だけ透過効果が適用されます。</string>
-    <string name="wallpaper_pick_action">壁紙を選ぶ</string>
-    <string name="wallpaper_pick_again">選び直す</string>
-    <string name="wallpaper_state_ready">適用中</string>
-    <string name="wallpaper_state_not_chosen">未適用</string>
-    <string name="wallpaper_state_changed">壁紙が変わったため未適用</string>
     <string name="wallpaper_state_live">ライブ壁紙には適用できません</string>
     <string name="wallpaper_state_failed">壁紙を読めませんでした</string>
     <string name="wallpaper_pick_failed">壁紙を設定できませんでした</string>
@@ -105,7 +99,6 @@
     <!-- 設定 -->
     <string name="section_look">見た目</string>
     <string name="section_home">ホーム</string>
-    <string name="section_glass">透過効果</string>
     <string name="section_dock">ドック</string>
     <string name="section_wallpaper">壁紙</string>
     <string name="section_home_screen">ホーム画面</string>
@@ -123,17 +116,14 @@
     <string name="section_backup">バックアップ</string>
     <string name="section_default_home">既定のホーム</string>
     <string name="page_look_summary">テーマ・アイコンと名前・フォント</string>
-    <string name="page_glass_summary">壁紙・透過効果の種類と強さ・ウィジェット</string>
-    <string name="page_home_summary">格子・ウィジェットのフォント</string>
+    <string name="page_wallpaper_summary">壁紙と透過効果</string>
+    <string name="page_home_summary">格子・壁紙の動き・ウィジェット</string>
     <string name="page_dock_summary">角丸・不透明度・数</string>
     <string name="page_gestures_summary">下へのスワイプ・ダブルタップ</string>
     <string name="page_hidden_summary">一覧から隠すアプリを選ぶ</string>
     <string name="hidden_grid_summary">チェックしたアプリはアプリ一覧とホームから隠れます。押すだけで切り替わります。名前を頭から入れれば検索には出ます。</string>
 
-    <string name="glass_kind">透過効果</string>
-    <string name="translucency">透過効果</string>
-    <string name="translucency_summary">オフにすると、どの面も透けない Android 標準のベタ塗りにします</string>
-    <string name="glass_kind_from_look">透過効果の種類と強さは「透過効果」に従います</string>
+    <string name="glass_kind_from_look">透過効果の種類と強さは「壁紙」に従います</string>
     <string name="glass_kind_glass">ガラス</string>
     <string name="glass_kind_blur">ぼかし</string>
     <string name="glass_strength">強さ</string>

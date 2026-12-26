@@ -27,6 +27,18 @@ class SettingsActivity : ComponentActivity() {
         const val PAGE_CALENDAR = "calendar"
     }
 
+    /**
+     * ホームに戻って、壁紙のシートを開く（本物のホームを見ながら決める）。既定のホームなら、部品を名指ししないホームの呼び出しで戻る
+     * （名指しで開くと、今のホームとは別にもう 1 つ作られる）。
+     */
+    private fun openWallpapers(defaultHome: Boolean) {
+        launcherApp.wallpaperRequest.value = true
+        val home = if (defaultHome) android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)
+        else android.content.Intent(this, jp.miyavi.android.kobitolauncher.LauncherActivity::class.java)
+        startActivity(home.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
     override fun onStart() {
         super.onStart()
         launcherApp.wallpaper.refresh()
@@ -48,7 +60,7 @@ class SettingsActivity : ComponentActivity() {
             settings?.let { s ->
                 LauncherTheme(s.colorTheme, s.customSeedArgb, s.fontFamily) {
                     ProvideLauncherHaptics(s.haptics) {
-                        SettingsScreen(onBack = ::finish, start = start)
+                        SettingsScreen(onBack = ::finish, start = start, onWallpapers = ::openWallpapers)
                     }
                 }
             }

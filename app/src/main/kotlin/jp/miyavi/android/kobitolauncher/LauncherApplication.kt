@@ -37,6 +37,8 @@ class LauncherApplication : Application() {
     val iconSource by lazy { jp.miyavi.android.kobitolauncher.core.icons.AppIconSource(this, scope, store, apps, iconPacks) }
     private val wallpaperSource = lazy { WallpaperSource(this, scope) }
     val wallpaper by wallpaperSource
+    /** 設定の「壁紙」から、ホームの壁紙のシートを開く頼み。前に出たホームが受けて消す。 */
+    val wallpaperRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
     val powerSave by lazy { PowerSaveMonitor(this) }
     val widgets by lazy { LauncherWidgetHost(this) }
     val shortcuts by lazy { ShortcutRepository(this) }

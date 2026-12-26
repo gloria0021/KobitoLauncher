@@ -112,8 +112,10 @@ import jp.miyavi.android.kobitolauncher.feature.home.HomeUiState
 import jp.miyavi.android.kobitolauncher.feature.home.HomeViewModel
 import jp.miyavi.android.kobitolauncher.feature.home.SideGuest
 import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperRect
-import jp.miyavi.android.kobitolauncher.feature.settings.ConnectedChoice
+import jp.miyavi.android.kobitolauncher.feature.wallpaper.TranslucencyChoice
 import jp.miyavi.android.kobitolauncher.feature.wallpaper.WallpaperChoices
+import jp.miyavi.android.kobitolauncher.feature.wallpaper.effect
+import jp.miyavi.android.kobitolauncher.feature.wallpaper.withEffect
 import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -212,10 +214,6 @@ private fun Backdrop(state: HomeUiState, frame: StageFrame) {
         },
     )
 }
-
-private enum class Effect { Blur, Glass, None }
-
-private fun LauncherSettings.effect() = when { !translucency -> Effect.None; glassKind == GlassKind.Blur -> Effect.Blur; else -> Effect.Glass }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -382,13 +380,7 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
                         SetupStep.Wallpaper -> {
                             WallpaperChoices(chosen, ::choose)
                             if (failed) Text(stringResource(R.string.wallpaper_pick_failed), style = MaterialTheme.typography.bodySmall, color = colors.error)
-                            ConnectedChoice(
-                                listOf(Effect.Blur to stringResource(R.string.glass_kind_blur), Effect.Glass to stringResource(R.string.glass_kind_glass), Effect.None to stringResource(R.string.setup_effect_none)),
-                                settings.effect(), { e ->
-                                    touched = true
-                                    viewModel.updateSettings { it.copy(translucency = e != Effect.None, glassKind = when (e) { Effect.Blur -> GlassKind.Blur; Effect.Glass -> GlassKind.Glass; Effect.None -> it.glassKind }) }
-                                },
-                            )
+                            TranslucencyChoice(settings.effect) { e -> touched = true; viewModel.updateSettings { it.withEffect(e) } }
                         }
                         SetupStep.Calendar -> { Sample(R.string.setup_calendar_sample); Points(R.string.setup_calendar_point_views, R.string.setup_calendar_point_swipe); Promise(R.string.setup_calendar_privacy) }
                         SetupStep.Feed -> { Sample(R.string.setup_feed_sample); Points(R.string.setup_feed_point_rss, R.string.setup_feed_point_keep); Promise(R.string.setup_feed_privacy) }

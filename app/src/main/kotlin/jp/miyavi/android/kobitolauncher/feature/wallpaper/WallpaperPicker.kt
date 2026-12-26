@@ -27,12 +27,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -77,9 +80,14 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.rememberAnimationsRemoved
+import jp.miyavi.android.kobitolauncher.core.model.GlassKind
+import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
 import jp.miyavi.android.kobitolauncher.core.wallpaper.BundledWallpaper
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperChoice
+import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget
+import jp.miyavi.android.kobitolauncher.feature.settings.ConnectedChoice
+import jp.miyavi.android.kobitolauncher.feature.settings.StepTrack
 import jp.miyavi.android.kobitolauncher.launcherApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -172,12 +180,40 @@ private fun Tile(choice: WallpaperChoice?, on: Boolean, modifier: Modifier, onCl
 
 private fun androidx.compose.ui.graphics.Color.luminanceAbove() = red * 0.299f + green * 0.587f + blue * 0.114f > 0.5f
 
+/** 透過効果の選び方（準備と壁紙のシートで同じ並び）。「なし」は透過効果のオフ。 */
+enum class Translucency { Blur, Glass, None }
+
+val LauncherSettings.effect: Translucency get() = when { !translucency -> Translucency.None; glassKind == GlassKind.Blur -> Translucency.Blur; else -> Translucency.Glass }
+
+fun LauncherSettings.withEffect(e: Translucency) = copy(
+    translucency = e != Translucency.None,
+    glassKind = when (e) { Translucency.Blur -> GlassKind.Blur; Translucency.Glass -> GlassKind.Glass; Translucency.None -> glassKind },
+)
+
+@Composable
+fun TranslucencyChoice(selected: Translucency, onSelect: (Translucency) -> Unit) = ConnectedChoice(
+    listOf(Translucency.Blur to stringResource(R.string.glass_kind_blur), Translucency.Glass to stringResource(R.string.glass_kind_glass), Translucency.None to stringResource(R.string.setup_effect_none)),
+    selected, onSelect,
+)
+
 /**
- * ホームと設定から壁紙を選ぶシート（FR-006c〜e）。選ぶと後ろの壁紙がその場で替わるが、端末の壁紙を変えるのは「設定」を押したときだけで、
- * 閉じる・戻る・外を押すと、開く前の壁紙に戻る。[onFailed] は、設定できなかったとき。
+ * 壁紙と透過効果をまとめて決めるシート（specs/006-first-run FR-006c〜f）。ホームの長押しの「壁紙」と設定の「壁紙」で開く。
+ * 変えると後ろのホームがその場で変わるが、保存する・端末の壁紙を変えるのは「設定」を押したときだけで、閉じる・戻る・外を押すと、
+ * 全部が開く前に戻る。[settings] は開いたときの値だけを使う。[onTry] は試す見た目（null で元に戻す）、[onCommit] は決めた見た目、
+ * [onFailed] は壁紙を設定できなかったとき。
  */
 @Composable
-fun WallpaperPickerSheet(onDismiss: () -> Unit, onFailed: () -> Unit, modifier: Modifier = Modifier) {
+fun WallpaperPickerSheet(
+    settings: LauncherSettings,
+    wallpaper: WallpaperState,
+    powerSave: Boolean,
+    windowBlur: Boolean,
+    onTry: (LauncherSettings?) -> Unit,
+    onCommit: (LauncherSettings) -> Unit,
+    onDismiss: () -> Unit,
+    onFailed: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val app = context.launcherApp
     val scope = rememberCoroutineScope()
@@ -193,14 +229,18 @@ fun WallpaperPickerSheet(onDismiss: () -> Unit, onFailed: () -> Unit, modifier: 
     var asking by rememberSaveable { mutableStateOf(false) }
     val done by rememberUpdatedState(onDismiss)
     val failed by rememberUpdatedState(onFailed)
+    val tryLook by rememberUpdatedState(onTry)
+    val start = remember { settings }
+    var look by remember { mutableStateOf(start) }
+    fun tune(next: LauncherSettings) { look = next; tryLook(next) }
     /** 決めた（片付けるときに、元の壁紙へ戻さない）。 */
     val decided = remember { booleanArrayOf(false) }
-    DisposableEffect(app) { onDispose { if (!decided[0]) app.scope.launch { app.wallpaper.preview(null) } } }
+    DisposableEffect(app) { onDispose { if (!decided[0]) { tryLook(null); app.scope.launch { app.wallpaper.preview(null) } } } }
 
     fun close(velocity: Float = 0f) {
         if (closing) return
         closing = true
-        if (!decided[0]) app.scope.launch { app.wallpaper.preview(null) }
+        if (!decided[0]) { tryLook(null); app.scope.launch { app.wallpaper.preview(null) } }
         scope.launch {
             if (removed) progress.snapTo(0f) else progress.animateTo(0f, spatial, initialVelocity = velocity)
             done()
@@ -216,14 +256,17 @@ fun WallpaperPickerSheet(onDismiss: () -> Unit, onFailed: () -> Unit, modifier: 
             throw e
         }
     }
-    if (asking) TargetDialog(onDismiss = { asking = false }) { target ->
-        asking = false
+    /** 決める。[target] が null なら、壁紙は選んでいない（透過効果とぼかしだけを保存する）。 */
+    fun decide(target: WallpaperTarget?) {
+        if (closing) return
         decided[0] = true
+        if (look != start) onCommit(look)
         // 画面を離れても最後まで設定する（アプリの寿命のスコープ）
-        app.scope.launch { if (!app.wallpaper.commit(target)) failed() }
+        if (target != null) app.scope.launch { if (!app.wallpaper.commit(target)) failed() }
         haptics.drop()
         close()
     }
+    if (asking) TargetDialog(onDismiss = { asking = false }) { target -> asking = false; decide(target) }
 
     val title = stringResource(R.string.menu_pick_wallpaper)
     val fling = with(density) { FLING_VELOCITY_DP.dp.toPx() }
@@ -233,6 +276,7 @@ fun WallpaperPickerSheet(onDismiss: () -> Unit, onFailed: () -> Unit, modifier: 
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
+                .statusBarsPadding()
                 .widthIn(max = SHEET_WIDTH)
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -253,18 +297,63 @@ fun WallpaperPickerSheet(onDismiss: () -> Unit, onFailed: () -> Unit, modifier: 
             verticalArrangement = Arrangement.spacedBy(Spacing.l),
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface, modifier = Modifier.semantics { heading() })
-            WallpaperChoices(chosen, onChoose = { c ->
-                val before = chosen
-                chosen = c
-                scope.launch { if (!app.wallpaper.preview(c)) { if (chosen == c) chosen = before; failed() } }
-            })
+            // 文字を大きくしている・画面が低いときだけ、ここだけスクロールする（収まっていれば、下へ引くとシートが閉じる）
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll, enabled = scroll.canScrollForward || scroll.canScrollBackward),
+                verticalArrangement = Arrangement.spacedBy(Spacing.m),
+            ) {
+                WallpaperChoices(chosen, onChoose = { c ->
+                    val before = chosen
+                    chosen = c
+                    scope.launch { if (!app.wallpaper.preview(c)) { if (chosen == c) chosen = before; failed() } }
+                })
+                val on = look.translucency
+                val glass = look.glassKind == GlassKind.Glass
+                val canBlur = wallpaper is WallpaperState.Ready || windowBlur
+                TranslucencyChoice(look.effect) { tune(look.withEffect(it)) }
+                // 透過効果が思ったとおりに出ないときだけ、理由を 1 つ添える
+                val reason = (wallpaper as? WallpaperState.Unavailable)?.reason
+                val note = when {
+                    on && powerSave -> R.string.glass_power_save
+                    !canBlur -> if (on) R.string.glass_os_blur_off else R.string.wallpaper_adjust_unavailable
+                    !on || reason == null -> null
+                    reason == WallpaperState.Reason.LiveWallpaper -> R.string.wallpaper_state_live
+                    reason == WallpaperState.Reason.ReadFailed -> R.string.wallpaper_state_failed
+                    else -> R.string.wallpaper_pick_summary
+                }
+                if (note != null) Text(stringResource(note), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth()) {
+                    if (on) {
+                        SheetSlider(stringResource(R.string.glass_strength), look.commonStrength, LauncherSettings.STRENGTH, 1) { tune(if (glass) look.copy(glassStrength = it) else look.copy(blurKindStrength = it)) }
+                        // 今の種類の値（ガラスとぼかしで別に覚える。マスター指定 2026-12-18）
+                        SheetSlider(stringResource(R.string.glass_opacity), look.commonOpacity, LauncherSettings.OPACITY, 5, suffix = "%") { tune(if (glass) look.copy(glassKindOpacity = it) else look.copy(blurKindOpacity = it)) }
+                    }
+                    SheetSlider(stringResource(R.string.wallpaper_blur), look.wallpaperBlur, LauncherSettings.WALLPAPER_BLUR, 1, enabled = canBlur) { tune(look.copy(wallpaperBlur = it)) }
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { close() }) { Text(stringResource(R.string.wallpaper_close)) }
-                Button(onClick = { asking = true }, enabled = chosen != null) { Text(stringResource(R.string.wallpaper_set)) }
+                Button(onClick = { if (chosen != null) asking = true else decide(null) }, enabled = chosen != null || look != start) { Text(stringResource(R.string.wallpaper_set)) }
             }
         }
     }
 }
+
+/** シートの中の 1 行のスライダー（名前・つまみ・値を横に並べて、後ろのホームを広く見せる）。段の触感は設定と同じ。 */
+@Composable
+private fun SheetSlider(label: String, value: Int, range: IntRange, step: Int, enabled: Boolean = true, suffix: String = "", onChange: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Text(label, Modifier.weight(LABEL_SHARE), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 2)
+        StepTrack(value, range, step, onChange, onFinished = {}, enabled = enabled, modifier = Modifier.weight(1f - LABEL_SHARE - VALUE_SHARE).semantics { contentDescription = label })
+        Text("$value$suffix", Modifier.weight(VALUE_SHARE), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
+    }
+}
+
+/** シートのスライダーの、名前と値に使う幅の割合。 */
+private const val LABEL_SHARE = 0.32f
+private const val VALUE_SHARE = 0.16f
 
 /** 設定する場所（ホーム画面／ホーム画面とロック画面）を聞く。 */
 @Composable
