@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperSource
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState
 import jp.miyavi.android.kobitolauncher.core.designsystem.drawerBackdropRadius
+import jp.miyavi.android.kobitolauncher.core.designsystem.sideBackdropRadius
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
@@ -66,6 +67,9 @@ data class HomeUiState(
     val wallpaperImageId: Int? = null,
     /** アプリ一覧の後ろに重ねる、ぼかし済みの壁紙（1/4 の大きさ）。 */
     val wallpaperDepth: ImageBitmap? = null,
+    /** カレンダーとフィードの後ろの、強くぼかした壁紙と、その色の帯。 */
+    val wallpaperSide: ImageBitmap? = null,
+    val wallpaperSideBands: jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands? = null,
     /** ランチャーで選んだ壁紙の一番下あたり（検索のピルの後ろ）の色。 */
     val wallpaperBottom: Int? = null,
     /** ランチャーで選んだ壁紙の、上から下への色の帯（透過効果の面の上の文字の明暗を決める）。 */
@@ -138,17 +142,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /** 絵だけ（ID だけが変わったときは、下の色やぼけた絵を作り直さない）。 */
     private val blurredWallpaper = pictured.map { it?.first }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val depthWallpaper = combine(
+    /** ぼかす元の絵と強さ（使わないときは 0）。見えていない間の変化は、戻ったときにまとめる。 */
+    private val soft = combine(
         blurredWallpaper,
         combine(latestSettings, app.powerSave.powerSave) { settings, saving ->
             if (saving) 0 else settings.commonStrength
         }.distinctUntilChanged(),
         visible,
     ) { image, strength, active -> if (active || strength == 0 || image == null) image to strength else null }
-        .filterNotNull().distinctUntilChanged().map { (image, strength) ->
-            val density = application.resources.displayMetrics.density
-            if (strength == 0) null else image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * density) }
-        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        .filterNotNull().distinctUntilChanged()
+    private val screenDensity get() = getApplication<Application>().resources.displayMetrics.density
+
+    private val depthWallpaper = soft.map { (image, strength) ->
+        if (strength == 0) null else image?.let { WallpaperSource.depthBlurred(it, drawerBackdropRadius(strength).value * screenDensity) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** カレンダーとフィードの後ろの、強くぼかした壁紙と、その色の帯（一組で届ける）。 */
+    private val sideWallpaper = soft.map { (image, strength) ->
+        if (strength == 0) null else image?.let {
+            val side = WallpaperSource.sideBlurred(it, sideBackdropRadius(strength).value * screenDensity)
+            side to jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands.of(side.asAndroidBitmap())
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** 壁紙の一番下 [BOTTOM_FRACTION] の平均の色（1 回だけ数える）。 */
     private val wallpaperBottom = blurredWallpaper.map { image ->
@@ -211,7 +226,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         wallpaperBottom,
         wallpaperBands,
         app.wallpaper.look,
-    ) { s, bottom, bands, look -> s.copy(wallpaperBottom = bottom, wallpaperBands = bands, wallpaperLook = look) }
+        sideWallpaper,
+    ) { s, bottom, bands, look, side -> s.copy(wallpaperBottom = bottom, wallpaperBands = bands, wallpaperLook = look, wallpaperSide = side?.first, wallpaperSideBands = side?.second) }
         // ホームが見えている間だけ作る（ほかのアプリを使っている間に、通知やショートカットの変化で作り直し続けていた。コードレビュー 2026-12-19）。
         // 壁紙の絵は上で覚えているので、戻ったときに作り直すのは軽いものだけ
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_KEEP_MS), HomeUiState())

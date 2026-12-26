@@ -306,12 +306,25 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
          * （毎フレーム半径を変えてぼかすと、120Hz で間に合わなかった。マスター指摘 2026-12-18）。
          * ぼけた絵は細部が無いので 1/4 の大きさで持ち、描くときに引き伸ばす。先に GPU へ送っておく。
          */
-        fun depthBlurred(source: ImageBitmap, radiusPx: Float): ImageBitmap {
+        fun depthBlurred(source: ImageBitmap, radiusPx: Float): ImageBitmap = softened(source, radiusPx, DEPTH_DOWNSCALE, 1f)
+
+        /**
+         * カレンダーとフィードの後ろの壁紙（1 回だけ作る）。輪郭が溶けるまで強くぼかし、混ざってくすむ分だけ色を少し濃くする
+         * （案 C。マスター選択 2026-12-26）。細部がまったく無いので、[depthBlurred] よりさらに小さく持つ。
+         */
+        fun sideBlurred(source: ImageBitmap, radiusPx: Float): ImageBitmap = softened(source, radiusPx, SIDE_DOWNSCALE, SIDE_SATURATION)
+
+        private fun softened(source: ImageBitmap, radiusPx: Float, downscale: Int, saturation: Float): ImageBitmap {
             val original = source.asAndroidBitmap()
-            val w = (original.width / DEPTH_DOWNSCALE).coerceAtLeast(1)
-            val h = (original.height / DEPTH_DOWNSCALE).coerceAtLeast(1)
-            val small = Bitmap.createScaledBitmap(original, w, h, true)
-            val radius = (radiusPx / DEPTH_DOWNSCALE).coerceAtLeast(1f)
+            val w = (original.width / downscale).coerceAtLeast(1)
+            val h = (original.height / downscale).coerceAtLeast(1)
+            val scaled = Bitmap.createScaledBitmap(original, w, h, true)
+            val small = if (saturation == 1f) scaled else Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { out ->
+                val paint = Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(saturation) }) }
+                Canvas(out).drawBitmap(scaled, 0f, 0f, paint)
+                if (scaled !== original) scaled.recycle()
+            }
+            val radius = (radiusPx / downscale).coerceAtLeast(1f)
             val soft = runCatching { gpuBlur(small, radius) }.getOrNull() ?: boxBlur(small, radius.roundToInt())
             if (soft !== small) small.recycle()
             soft.prepareToDraw()
@@ -319,6 +332,8 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
         }
 
         private const val DEPTH_DOWNSCALE = 4
+        private const val SIDE_DOWNSCALE = 8
+        private const val SIDE_SATURATION = 1.15f
 
         /** 縮めてからぼかす割合。 */
         private const val BLUR_DOWNSCALE = 2

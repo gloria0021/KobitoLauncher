@@ -781,11 +781,25 @@ fun HomeScreen(
     val shade = MaterialTheme.colorScheme.scrim
     val windowBlur = rememberCrossWindowBlurEnabled()
     val dimsDepth = state.powerSave || !settings.translucency || settings.commonStrength == 0 || (state.wallpaperImage == null && !windowBlur)
+    // カレンダーとフィードの後ろは、壁紙を強くぼかして、読むための色を薄く敷く（案 C。マスター選択 2026-12-26）。広い画面で端末の壁紙のままのときは、
+    // 面の半分だけをぼかせないので、今までどおり暗くする
+    val sideOn = !dimsDepth && !(two && state.wallpaperImage == null)
+    val sideBare = rememberWallpaperTone(state, state.wallpaperSideBands, screen, if (darkTheme) WALLPAPER_DIM_DARK else 0f)
+    val schemeNow = MaterialTheme.colorScheme
+    val sideVeil = remember(sideOn, sideBare, schemeNow, settings.commonOpacity) {
+        if (!sideOn || sideBare == null) androidx.compose.ui.graphics.Color.Transparent
+        else jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil(sideBare.at(0f, 1f), schemeNow, settings.commonOpacity)
+    }
+    /** 隣の面の後ろに見える色（ぼかしと、敷いた色を含む）。使わないときは null。 */
+    val sideTone = remember(sideOn, sideBare, sideVeil) {
+        if (!sideOn || sideBare == null) null
+        else jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { top, bottom -> sideVeil.compositeOver(sideBare.at(top, bottom)) }
+    }
     /** ライトのアプリ一覧で、後ろを暗くする濃さ。ぼかせずに暗くしているときは、もう暗いので重ねない。 */
     val drawerDim = if (!darkTheme && !dimsDepth) DRAWER_DIM_LIGHT else 0f
     /** 上の端が明るいか（ホーム・隣の面の後ろ・アプリ一覧の後ろ）。 */
     val topBright = rememberUpdatedState(
-        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged, dimsDepth, drawerDim) {
+        remember(state.wallpaperBands, state.wallpaperImage != null, state.wallpaperLook, barHeight, screen, darkTheme, shade, staged, dimsDepth, drawerDim, sideTone) {
             val top = state.wallpaperBands?.average(wallpaperHeightAt(0f), wallpaperHeightAt(barHeight / screen.height.coerceAtLeast(1)))
                 ?.let { if (darkTheme) shade.copy(alpha = WALLPAPER_DIM_DARK).compositeOver(it) else it }
             when {
@@ -793,7 +807,8 @@ fun HomeScreen(
                 top != null -> {
                     fun bright(dim: Float) = shade.copy(alpha = dim).compositeOver(top).luminance() > LIGHT_BACK
                     val side = if (dimsDepth) HOME_DEPTH_SCRIM else 0f
-                    Triple(bright(0f), bright(side), bright(maxOf(side, drawerDim)))
+                    val behind = sideTone?.at(0f, barHeight / screen.height.coerceAtLeast(1))?.let { it.luminance() > LIGHT_BACK }
+                    Triple(bright(0f), behind ?: bright(side), bright(maxOf(side, drawerDim)))
                 }
                 else -> (state.wallpaperImage == null && state.wallpaperLook?.bright == true && !darkTheme).let { Triple(it, it && !dimsDepth, it && !dimsDepth) }
             }
@@ -829,13 +844,18 @@ fun HomeScreen(
     // ランチャーで選んだ壁紙を描けていないときは、壁紙のぼかしを OS に任せる（窓の後ろ全体。いつもは「壁紙をぼかす」の段、
     // アプリ一覧・フォルダを開くほど深く）。OS がぼかしを切っているとき（省電力モードなど）は、開く割合で暗くする
     val windowDepth = remember { WindowDepth() }
+    val blurBase = WALLPAPER_BLUR_STEP * settings.wallpaperBlur
+    // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
+    val blurDeep = if (settings.translucency) maxOf(blurBase, drawerBackdropRadius(settings.commonStrength)) else blurBase
+    val blurSide = if (settings.translucency) maxOf(blurDeep, minOf(jp.miyavi.android.kobitolauncher.core.designsystem.sideBackdropRadius(settings.commonStrength), jp.miyavi.android.kobitolauncher.core.designsystem.SIDE_WINDOW_BLUR_MAX)) else blurBase
+    /** いちばん深い隣の面に対する、アプリ一覧などの深さ。 */
+    val blurShare = if (blurSide > blurBase) (blurDeep - blurBase) / (blurSide - blurBase) else 1f
     WindowBehindBlur(
-        base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
-        // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
-        max = if (settings.translucency) drawerBackdropRadius(settings.commonStrength) else WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
+        base = blurBase,
+        max = blurSide,
         enabled = windowBlur && !state.powerSave && wallpaperImage == null,
         // 広い画面では、面ごとの濃淡（PaneDepthLayer）で見せる。窓の後ろは丸ごとしかぼかせない
-        depth = { if (two) windowDepth.value() else maxOf(drawer.progress.value, windowDepth.value(), feedDepth()) },
+        depth = { if (two) windowDepth.value() * blurShare else maxOf(maxOf(drawer.progress.value, windowDepth.value()) * blurShare, feedDepth()) },
     )
 
     /**
@@ -1129,21 +1149,9 @@ fun HomeScreen(
         }
     }
     // 透過効果の面の上の文字の明暗を決める、その高さの壁紙の色（ランチャーで選んだ壁紙なら帯、無ければ主な色）
-    val look = state.wallpaperImage
-    val wallpaperTone = remember(state.wallpaperBands, state.wallpaperLook, dim, scrimColor, screen, look?.width, look?.height) {
-        val bands = state.wallpaperBands
-        val flat = state.wallpaperLook?.primary?.let { androidx.compose.ui.graphics.Color(it) }
-        if (bands == null && flat == null) null
-        else jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { top, bottom ->
-            // 広い画面では、壁紙の上下が切れている分だけ、見えている高さを読み替える
-            val r = look?.let { wallpaperRect(it.width, it.height, Size(screen.width.toFloat(), screen.height.toFloat()), 0f) }
-            fun high(v: Float) = if (r == null || r.top >= -1f) v else ((v * screen.height - r.top) / r.height).coerceIn(0f, 1f)
-            val c = bands?.average(high(top), high(bottom)) ?: flat!!
-            if (dim > 0f) scrimColor.copy(alpha = dim).compositeOver(c) else c
-        }
-    }
+    val wallpaperTone = rememberWallpaperTone(state, state.wallpaperBands, screen, if (dark) WALLPAPER_DIM_DARK else 0f)
     // フィードは壁紙の上に載るので、文字の明暗を壁紙に合わせてもらう
-    val feedNight = wallpaperTone?.at(0f, 1f)?.let {
+    val feedNight = (sideTone ?: wallpaperTone)?.at(0f, 1f)?.let {
         jp.miyavi.android.kobitolauncher.core.designsystem.shouldInvertInk(androidx.compose.ui.graphics.Color.Black, androidx.compose.ui.graphics.Color.White, it)
     } ?: dark
     LaunchedEffect(feedNight) { actions.feed.setNight(feedNight) }
@@ -1317,16 +1325,21 @@ fun HomeScreen(
                 }
                 // アプリ一覧を開く割合で、ぼかし済みの壁紙を重ねる（毎フレームはぼかさない）
                 if (!two) state.wallpaperDepth?.takeIf { !state.powerSave && settings.translucency && settings.commonStrength > 0 }?.let { depth ->
-                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, feedDepth(), slide.depth) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
+                    WallpaperDepthLayer(depth, pager, settings.wallpaperScroll, dim, progress = { maxOf(drawer.progress.value, slide.depth) }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
                 }
-            } else if (dim > 0f) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
+                // カレンダー・フィードを引き出す割合で、強くぼかした壁紙と読むための色を重ねる
+                if (!two && sideOn) state.wallpaperSide?.let { side ->
+                    WallpaperDepthLayer(side, pager, settings.wallpaperScroll, dim, progress = { feedDepth() }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.6f), veil = sideVeil)
+                }
+            } else {
+                if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
+                if (sideOn) Box(Modifier.fillMaxSize().drawBehind { feedDepth().let { if (it > 0f) drawRect(sideVeil, alpha = it.coerceIn(0f, 1f)) } })
             }
 
             // 広い画面では、隣の面・アプリ一覧・広げたフォルダのある面だけをぼかす（折り目へ向かって晴れる）
             if (two) {
                 val depth = state.wallpaperDepth?.takeIf { wallpaperImage != null && !state.powerSave && settings.translucency && settings.commonStrength > 0 }
-                PaneDepthLayer(depth, pager, settings.wallpaperScroll, dim, HOME_DEPTH_SCRIM, zones = {
+                PaneDepthLayer(if (sideOn) state.wallpaperSide else depth, pager, settings.wallpaperScroll, dim, HOME_DEPTH_SCRIM, zones = {
                     val w = paneW
                     val flat = 1f - stand.value.coerceIn(0f, 1f)
                     fun zone(from: Float, to: Float, alpha: Float, soft: Int) = if (feedDirection > 0f) DepthZone(from, to, alpha, soft) else DepthZone(w * 2 - to, w * 2 - from, alpha, -soft)
@@ -1337,10 +1350,16 @@ fun HomeScreen(
                         val masked = near()?.stage?.masked == true
                         val edge = if (settings.translucency && nearOpen > 0f) ((if (masked) 1f else nearOpen) + (far()?.progress ?: 0f)) * w else 0f
                         if (edge > 0f) add(zone(0f, edge.coerceAtMost(w * 2), (if (masked) nearOpen.coerceIn(0f, 1f) else 1f) * reveal.value.coerceIn(0f, 1f) * flat, if (edge < w * 2 - 1f) 1 else 0))
+                    }
+                }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f), veil = sideVeil)
+                PaneDepthLayer(depth, pager, settings.wallpaperScroll, dim, HOME_DEPTH_SCRIM, zones = {
+                    val w = paneW
+                    fun zone(from: Float, to: Float, alpha: Float, soft: Int) = if (feedDirection > 0f) DepthZone(from, to, alpha, soft) else DepthZone(w * 2 - to, w * 2 - from, alpha, -soft)
+                    buildList {
                         drawer.progress.value.let { p -> if (p > 0f) add(if (standing.value) zone(0f, w * 2, p, 0) else if (drawerAtEnd) zone(w, w * 2, p, -1) else zone(0f, w, p, 1)) }
                         slide.session?.let { s -> add(if (atEnd(s.face.center.x)) zone(w, w * 2, slide.depth, -1) else zone(0f, w, slide.depth, 1)) }
                     }
-                }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.5f))
+                }, modifier = Modifier.glassSource(original.haze, HAZE_KEY_WALLPAPER, 0.6f))
             }
 
             // ホーム（アプリ一覧を開くほど、少し縮んで奥へ下がり、薄くなる。後ろの壁紙はぼけていく）
@@ -1576,6 +1595,12 @@ fun HomeScreen(
                 if (state.wallpaperDepth == null && (wallpaperImage != null || !windowBlur)) null
                 else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperDepth, dim) { wallpaperFraction(pager, settings.wallpaperScroll) }
             }
+            // カレンダーとフィードの面と、その中のカードが映すほう
+            val sideBackdrop = if (!sideOn) cardBackdrop else remember(state.wallpaperSide, wallpaperImage != null, dim, sideVeil, settings.wallpaperScroll) {
+                if (state.wallpaperSide == null && wallpaperImage != null) null
+                else jp.miyavi.android.kobitolauncher.core.designsystem.CardBackdrop(state.wallpaperSide, dim, sideVeil) { wallpaperFraction(pager, settings.wallpaperScroll) }
+            }
+            val paneTone = sideTone ?: wallpaperTone
             /** 隣の面を置く所。広い画面では始まりの側の半分で、アプリ一覧が重なる間は薄れる。 */
             fun sidePane(modifier: Modifier): Modifier = if (!two) modifier else modifier.align(Alignment.TopStart).fillMaxHeight().width(paneDp).graphicsLayer {
                 if (reveal.value < 1f) { clip = true; alpha = (reveal.value * 2f).coerceIn(0f, 1f) }
@@ -1601,7 +1626,7 @@ fun HomeScreen(
                         throw e
                     }
                 }
-                CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides cardBackdrop) {
+                CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides sideBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides paneTone) {
                 jp.miyavi.android.kobitolauncher.feature.feed.FeedPanel(
                     original, settings, actions, viewModel::updateSettings,
                     notify = { text, undo ->
@@ -1632,7 +1657,7 @@ fun HomeScreen(
                             throw e
                         }
                     }
-                    if (calendarVisible || calendarPane.enabled) CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides cardBackdrop) { jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original) {
+                    if (calendarVisible || calendarPane.enabled) CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides sideBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides paneTone) { jp.miyavi.android.kobitolauncher.feature.feed.FeedGlass(original) {
                         jp.miyavi.android.kobitolauncher.feature.calendar.CalendarPanel(calendarPane, settings, actions::openCalendarSettings, { secondSide()?.takeIf { it !== calendarPane } }, feedSide)
                     } }
                 }
@@ -1648,7 +1673,7 @@ fun HomeScreen(
             }
 
             // 準備の見本の面
-            guest?.let { g -> Box(sidePane(Modifier)) { CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides cardBackdrop) { g.content() } } }
+            guest?.let { g -> Box(sidePane(Modifier)) { CompositionLocalProvider(jp.miyavi.android.kobitolauncher.core.designsystem.LocalCardBackdrop provides sideBackdrop, jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone provides paneTone) { g.content() } } }
 
             // 卓上の形: 折り目の上は時計と今の予定、下はさわる物だけ
             table?.let { t ->
@@ -2607,3 +2632,23 @@ private const val LIGHT_BACK = 0.4f
 
 /** フォルダの列のアイコンの大きさ（設定のアイコンの大きさを掛ける）。 */
 internal val SLIDE_ICON = 52.dp
+
+/** その高さの後ろに見える壁紙の色（[dim] の暗さ込み）。[bands] があればその帯、無ければ壁紙の主な色。どちらも無ければ null。 */
+@Composable
+private fun rememberWallpaperTone(
+    state: HomeUiState, bands: jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperBands?, screen: androidx.compose.ui.unit.IntSize, dim: Float,
+): jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone? {
+    val scrim = MaterialTheme.colorScheme.scrim
+    val image = state.wallpaperImage
+    return remember(bands, state.wallpaperLook, dim, scrim, screen, image?.width, image?.height) {
+        val flat = state.wallpaperLook?.primary?.let { androidx.compose.ui.graphics.Color(it) }
+        if (bands == null && flat == null) null
+        else jp.miyavi.android.kobitolauncher.core.designsystem.WallpaperTone { top, bottom ->
+            // 壁紙の上下が切れている分だけ、見えている高さを読み替える
+            val r = image?.let { wallpaperRect(it.width, it.height, Size(screen.width.toFloat(), screen.height.toFloat()), 0f) }
+            fun high(v: Float) = if (r == null || r.top >= -1f) v else ((v * screen.height - r.top) / r.height).coerceIn(0f, 1f)
+            val c = bands?.average(high(top), high(bottom)) ?: flat!!
+            if (dim > 0f) scrim.copy(alpha = dim).compositeOver(c) else c
+        }
+    }
+}

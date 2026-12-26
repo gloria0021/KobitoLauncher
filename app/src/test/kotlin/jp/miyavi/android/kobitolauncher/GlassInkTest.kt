@@ -58,4 +58,14 @@ class GlassInkTest {
         assertTrue(bands.average(0f, 0.3f).luminance() > 0.5f)
         assertTrue(bands.average(0.7f, 1f).luminance() < 0.1f)
     }
+
+    /** カレンダーとフィードの後ろに敷く色: 明るい壁紙には明るい色、暗い壁紙には暗い色。不透明度に付いて濃くなり、35% より薄くしない。 */
+    @Test fun sideVeilFollowsTheWallpaper() {
+        for (colors in listOf(androidx.compose.material3.lightColorScheme(), androidx.compose.material3.darkColorScheme())) {
+            val bright = jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil(Color(0xFF9FC0F5), colors, 10)
+            val dim = jp.miyavi.android.kobitolauncher.core.designsystem.sideVeil(Color(0xFF101418), colors, 60)
+            org.junit.Assert.assertTrue(bright.copy(alpha = 1f).luminance() > 0.5f && dim.copy(alpha = 1f).luminance() < 0.2f)
+            assertEquals(0.35f, bright.alpha, 0.01f); assertEquals(0.6f, dim.alpha, 0.01f)
+        }
+    }
 }

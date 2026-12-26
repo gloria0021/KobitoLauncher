@@ -93,6 +93,17 @@ fun interface WallpaperTone {
 
 val LocalWallpaperTone = staticCompositionLocalOf<WallpaperTone?> { null }
 
+/**
+ * カレンダーとフィードで、壁紙と文字の間に敷く色（濃さ込み）。壁紙全体の明るさ [back] で読める文字の明るさを決め、その反対の色を敷く
+ * （明るい壁紙には明るい色、暗い壁紙には暗い色）。濃さは透過効果の不透明度に付いて変わり、文字が沈む薄さまでは下げない（案 C。マスター選択 2026-12-26）。
+ */
+fun sideVeil(back: Color, colors: ColorScheme, opacity: Int): Color {
+    val (dark, light) = listOf(colors.surface, colors.inverseSurface).sortedBy { it.luminance() }
+    val whiteInk = contrast(OnWallpaper, back) >= contrast(dark, back)
+    return (if (whiteInk) dark else light).copy(alpha = maxOf(SIDE_VEIL_LEAST, opacity / 100f))
+}
+private const val SIDE_VEIL_LEAST = 0.35f
+
 /** 面が画面のどの高さにあるか（割合）。測るまでは画面全体。 */
 @Stable
 class GlassBand {
@@ -266,7 +277,7 @@ fun cardGlassFace(tint: Color, ink: Color): Color? {
 fun wallpaperHalo(ink: Color): Shadow =
     Shadow(if (ink.luminance() > 0.5f) MaterialTheme.colorScheme.scrim.copy(alpha = HALO_DARK_ALPHA) else Color.White.copy(alpha = HALO_LIGHT_ALPHA), androidx.compose.ui.geometry.Offset.Zero, HALO_BLUR)
 
-private fun contrast(a: Color, b: Color): Double =
+internal fun contrast(a: Color, b: Color): Double =
     ColorUtils.calculateContrast(a.copy(alpha = 1f).toArgb(), b.copy(alpha = 1f).toArgb())
 
 /**
@@ -289,6 +300,8 @@ private const val INK_FLIP_MARGIN = 1.15
 private const val ACCENT_CONTRAST = 4.5
 /** 壁紙の上の面の文字の、目標の明暗の差（にじみや縁の光で目減りするので、AA の 4.5 より余裕を持つ）。 */
 private const val READ_CONTRAST = 6.0
+/** 壁紙に直接載る、控えめな文字の明暗の差の下限（WCAG AA）。 */
+internal const val QUIET_CONTRAST = 4.5
 private const val READ_OPACITY_MAX = 0.8f
 private const val READ_SAMPLES = 6
 /** カードには薄めの文字（サイトの名前・読んだ記事）も載るので、もう少し余裕を持つ。 */

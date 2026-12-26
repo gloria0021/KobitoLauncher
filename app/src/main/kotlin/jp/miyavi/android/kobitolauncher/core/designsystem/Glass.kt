@@ -482,10 +482,10 @@ fun wallpaperRect(w: Int, h: Int, screen: androidx.compose.ui.geometry.Size, fra
 
 /**
  * カードが映す、ぼかした壁紙。[image] はランチャーで選んだ壁紙のぼけた絵（アプリ一覧の後ろと同じもの）で、無ければ（端末で選んだ壁紙）窓の後ろに
- * OS がぼかした壁紙がある。[dim] は壁紙の暗さ、[fraction] は壁紙の横の位置。
+ * OS がぼかした壁紙がある。[dim] は壁紙の暗さ、[veil] は文字を読ませるために絵の上に敷く色（濃さ込み）、[fraction] は壁紙の横の位置。
  */
 @Immutable
-class CardBackdrop(val image: androidx.compose.ui.graphics.ImageBitmap?, val dim: Float, val fraction: () -> Float)
+class CardBackdrop(val image: androidx.compose.ui.graphics.ImageBitmap?, val dim: Float, val veil: Color = Color.Transparent, val fraction: () -> Float)
 
 val LocalCardBackdrop = staticCompositionLocalOf<CardBackdrop?> { null }
 
@@ -505,7 +505,7 @@ fun Modifier.cardGlass(backdrop: CardBackdrop, face: Color, moving: () -> Unit =
         val image = backdrop.image
         val c = place[0]?.takeIf { it.isAttached }
         if (image == null || c == null) {
-            drawRect(face.compositeOver(veil), blendMode = androidx.compose.ui.graphics.BlendMode.Src)
+            drawRect(face.compositeOver(backdrop.veil.compositeOver(veil)), blendMode = androidx.compose.ui.graphics.BlendMode.Src)
             return@drawBehind
         }
         val root = c.findRootCoordinates()
@@ -518,6 +518,7 @@ fun Modifier.cardGlass(backdrop: CardBackdrop, face: Color, moving: () -> Unit =
             }
         }
         if (backdrop.dim > 0f) drawRect(veil)
+        if (backdrop.veil.alpha > 0f) drawRect(backdrop.veil)
         drawRect(face)
     }
 }
@@ -530,11 +531,13 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardBackdrop(backdrop: 
         // 途中の濃さでは、下のホームをその割合だけ消す
         if (alpha >= 1f) drawRect(veil, blendMode = androidx.compose.ui.graphics.BlendMode.Src)
         else { drawRect(scrim.copy(alpha = alpha), blendMode = androidx.compose.ui.graphics.BlendMode.DstOut); drawRect(veil) }
+        if (backdrop.veil.alpha > 0f) drawRect(backdrop.veil, alpha = alpha.coerceIn(0f, 1f))
         return
     }
     val r = wallpaperRect(image.width, image.height, size, backdrop.fraction())
     drawImage(image, dstOffset = androidx.compose.ui.unit.IntOffset(r.left.toInt(), r.top.toInt()), dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(r.width).toInt(), kotlin.math.ceil(r.height).toInt()), alpha = alpha)
     if (backdrop.dim > 0f) drawRect(veil)
+    if (backdrop.veil.alpha > 0f) drawRect(backdrop.veil, alpha = alpha.coerceIn(0f, 1f))
 }
 
 /**
@@ -680,6 +683,13 @@ fun searchBarColor(): Color {
 
 /** アプリ一覧の後ろ（壁紙）のぼかしの最大の半径。透過効果の強さで決まる（4 未満は 4 の値）。 */
 fun drawerBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = if (strength <= 0) 0.dp else BLUR_RADIUS_MAX * (strength.coerceIn(4, 10) / 10f)
+
+/** カレンダーとフィードの後ろのぼかしの半径。アプリ一覧の後ろの何倍も強くして、壁紙の輪郭を溶かす（案 C。マスター選択 2026-12-26）。透過効果の強さに付いて変わる。 */
+fun sideBackdropRadius(strength: Int): androidx.compose.ui.unit.Dp = drawerBackdropRadius(strength) * SIDE_BLUR
+private const val SIDE_BLUR = 3.8f
+
+/** 端末で選んだ壁紙を OS にぼかしてもらうときの上限（これより大きくしても見た目は変わらず、重くなる）。 */
+val SIDE_WINDOW_BLUR_MAX = 60.dp
 
 /**
  * メニュー・ポップアップの面。後ろのアイコン・ウィジェットも映す（映さないと後ろが透けず穴に見えた）。

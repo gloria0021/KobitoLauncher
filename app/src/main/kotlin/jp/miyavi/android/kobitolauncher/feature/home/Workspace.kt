@@ -123,7 +123,7 @@ class DepthZone(val from: Float, val to: Float, val alpha: Float, val soft: Int)
 
 /** 広い画面の、面ごとのぼけた壁紙（[WallpaperDepthLayer] の、画面の一部だけの版）。[image] が無ければ [scrimAlpha] の濃さで暗くする。 */
 @Composable
-fun PaneDepthLayer(image: ImageBitmap?, pager: PagerState, scroll: Boolean, dim: Float, scrimAlpha: Float, zones: () -> List<DepthZone>, modifier: Modifier = Modifier) {
+fun PaneDepthLayer(image: ImageBitmap?, pager: PagerState, scroll: Boolean, dim: Float, scrimAlpha: Float, zones: () -> List<DepthZone>, modifier: Modifier = Modifier, veil: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent) {
     val scrim = MaterialTheme.colorScheme.scrim
     Spacer(
         modifier.fillMaxSize().drawWithCache {
@@ -140,6 +140,7 @@ fun PaneDepthLayer(image: ImageBitmap?, pager: PagerState, scroll: Boolean, dim:
                             val r = wallpaperRect(image.width, image.height, size, wallpaperFraction(pager, scroll))
                             drawImage(image, dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()), dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()))
                             if (dim > 0f) drawRect(scrim.copy(alpha = dim))
+                            if (veil.alpha > 0f) drawRect(veil)
                         } else drawRect(scrim.copy(alpha = scrimAlpha))
                         // 折り目へ向かって晴れていく（面の境目に、まっすぐな線を出さない）
                         if (z.soft != 0) {
@@ -171,7 +172,7 @@ private const val REVEAL_OVERSHOOT = 1.25f
  * 透かす元（haze）には入れない（ドックや検索欄のガラスを毎フレーム描き直さない）。
  */
 @Composable
-fun WallpaperDepthLayer(image: ImageBitmap, pager: PagerState, scroll: Boolean, dim: Float, progress: () -> Float, modifier: Modifier = Modifier) {
+fun WallpaperDepthLayer(image: ImageBitmap, pager: PagerState, scroll: Boolean, dim: Float, progress: () -> Float, modifier: Modifier = Modifier, veil: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent) {
     val scrim = MaterialTheme.colorScheme.scrim
     Spacer(
         modifier.fillMaxSize().drawWithCache {
@@ -187,6 +188,7 @@ fun WallpaperDepthLayer(image: ImageBitmap, pager: PagerState, scroll: Boolean, 
                 )
                 // 下の壁紙と同じ暗さを保つ
                 if (dim > 0f) drawRect(scrim.copy(alpha = dim * p))
+                if (veil.alpha > 0f) drawRect(veil, alpha = p.coerceIn(0f, 1f))
             }
         },
     )

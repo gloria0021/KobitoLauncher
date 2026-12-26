@@ -2,10 +2,12 @@ package jp.miyavi.android.kobitolauncher.core.designsystem
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
@@ -81,12 +83,31 @@ fun rememberCalendarInk(band: GlassBand): CalendarInk {
     val colors = MaterialTheme.colorScheme
     val text = wallpaperInk(band)
     val halo = if (LocalGlass.current.plain) null else wallpaperHalo(text)
-    return remember(colors, text, halo) {
+    // 控えめな文字は、その高さのどこに載っても読める濃さまで、文字の色へ寄せる（青い壁紙の上で沈んだ。マスター指摘 2026-12-26）
+    val tone = LocalWallpaperTone.current
+    val quiet by remember(tone, text, colors) {
+        androidx.compose.runtime.derivedStateOf {
+            val night = text.luminance() > 0.5f
+            val backs = if (tone == null) emptyList() else List(QUIET_SAMPLES) { i -> tone.at(band.top + (band.bottom - band.top) * i / QUIET_SAMPLES, band.top + (band.bottom - band.top) * (i + 1) / QUIET_SAMPLES) }
+            fun reads(c: (Color) -> Color) = backs.all { contrast(c(it), it) >= QUIET_CONTRAST }
+            val hue = Hct.fromInt(colors.tertiary.toArgb())
+            val sub = SUB_ALPHAS.firstOrNull { a -> reads { text.copy(alpha = a).compositeOver(it) } } ?: 1f
+            val free = (if (night) FREE_TONES_NIGHT else FREE_TONES_DAY).let { tones -> tones.firstOrNull { t -> hue.withTone(t).toInt().let { c -> reads { Color(c) } } } ?: tones.last() }
+            sub to free
+        }
+    }
+    return remember(colors, text, halo, quiet) {
         val night = text.luminance() > 0.5f
         // 暗い後ろには明るい方、明るい後ろには濃い方のテーマの色
         val now = if (night == (colors.primary.luminance() > colors.inversePrimary.luminance())) colors.primary else colors.inversePrimary
         // 空き時間は壁紙に直接載るので、テーマの 3 番目の色を後ろに合わせた明るさにする
-        val free = Hct.fromInt(colors.tertiary.toArgb()).withTone(if (night) 84.0 else 32.0).toInt()
-        CalendarInk(text, text.copy(alpha = 0.8f), now, Color(EnergyShift.lift(now.toArgb(), night)), Color(free), night, halo)
+        val free = Hct.fromInt(colors.tertiary.toArgb()).withTone(quiet.second).toInt()
+        CalendarInk(text, text.copy(alpha = quiet.first), now, Color(EnergyShift.lift(now.toArgb(), night)), Color(free), night, halo)
     }
 }
+
+/** 控えめな文字の濃さと、空き時間の色の明るさ（いつもの値から順に、読めるまで文字の色へ寄せる）。 */
+private val SUB_ALPHAS = listOf(0.8f, 0.88f, 0.94f)
+private val FREE_TONES_DAY = listOf(32.0, 26.0, 20.0, 14.0, 10.0)
+private val FREE_TONES_NIGHT = listOf(84.0, 90.0, 95.0, 98.0)
+private const val QUIET_SAMPLES = 8
