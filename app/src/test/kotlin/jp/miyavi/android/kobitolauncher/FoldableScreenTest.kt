@@ -47,7 +47,7 @@ class FoldableScreenTest {
     private val names = listOf("カメラ", "地図", "天気", "音楽", "メモ", "時計", "写真", "読書", "電話", "動画")
     private fun key(i: Int) = AppKey(FakeApps.packageOf(names[i]), FakeApps.CLASS)
 
-    private fun home(feed: Boolean = true, calendar: Boolean = true, pages: Int = 2, glass: Boolean = true, entrance: FeedEntrance = FeedEntrance.Rows, then: (ScreenDriver, LauncherActivity) -> Unit) {
+    private fun home(feed: Boolean = true, calendar: Boolean = true, pages: Int = 2, glass: Boolean = true, entrance: FeedEntrance = FeedEntrance.Rows, picture: (() -> Bitmap)? = null, then: (ScreenDriver, LauncherActivity) -> Unit) {
         TimeZone.setDefault(TimeZone.getTimeZone(FakeCalendars.ZONE))
         ScreenDriver.paced()
         FakeApps.install(app, names)
@@ -67,8 +67,8 @@ class FoldableScreenTest {
         app.filesDir.resolve("feed.json").writeText(LauncherJson.encodeToString(FeedCache.serializer(), FeedCache(List(8) { FeedArticle("https://x.example/$it", site.url, site.name, "記事 $it 折りたたむ太陽電池", "朝の光が差し込む窓辺で。", "https://x.example/$it", now - it * 60_000L, picture = FeedPicture(null)) }, refreshedAt = now)))
         if (glass) {
             // スマホの形の壁紙（内側では、上下を切って広げる）
-            val b = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888)
-            Canvas(b).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 540f, 1200f, intArrayOf(0xFF6F7058.toInt(), 0xFFB8A878.toInt(), 0xFF2A2C14.toInt(), 0xFF8A8A50.toInt()), floatArrayOf(0f, 0.35f, 0.6f, 1f), Shader.TileMode.CLAMP) })
+            val b = picture?.invoke() ?: Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888)
+            if (picture == null) Canvas(b).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 540f, 1200f, intArrayOf(0xFF6F7058.toInt(), 0xFFB8A878.toInt(), 0xFF2A2C14.toInt(), 0xFF8A8A50.toInt()), floatArrayOf(0f, 0.35f, 0.6f, 1f), Shader.TileMode.CLAMP) })
             val dir = app.filesDir.resolve("wallpaper").apply { mkdirs() }
             dir.resolve("home.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             dir.resolve("system-id").writeText(android.app.WallpaperManager.getInstance(app).getWallpaperId(android.app.WallpaperManager.FLAG_SYSTEM).toString())
@@ -220,6 +220,26 @@ class FoldableScreenTest {
         s.touch(s.on(1, 0.4f, 0.3f), 40); s.pass(900); assertTrue(a.originalFeed.reading)
         a.onBackPressedDispatcher.onBackPressed(); s.pass(900)
         assertTrue("記事が先に閉じる", !a.originalFeed.reading); assertEquals("面は残る", true to true, a.sides())
+    }
+
+    /** 5 ページの 4 枚目で開いても、壁紙は行き過ぎて戻らない（コードレビュー 2026-12-26）。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-160dpi", instrumentedPackages = ["kobito.fold.travel"]) fun unfoldingMovesTheWallpaperOnce() = home(feed = false, calendar = false, picture = {
+        // 測る所のあたりだけ、左から右へ急に赤くなる、横に長い壁紙（送る量は画面の幅の 1 割ほどなので、ゆるい色では測れない）
+        Bitmap.createBitmap(2400, 900, Bitmap.Config.ARGB_8888).also { Canvas(it).drawPaint(Paint().apply { shader = LinearGradient(950f, 0f, 1250f, 0f, 0xFF004040.toInt(), 0xFFFF4040.toInt(), Shader.TileMode.CLAMP) }) }
+    }) { s, _ ->
+        runBlocking { app.store.updateLayout { l -> l.copy(pages = l.pages + List(3) { Page(10L + it, listOf(AppItem(30L + it, key(7), Cell(0, 5)))) }) }; app.store.updateSettings { it.copy(wallpaperScroll = true) } }
+        app.wallpaper.refresh(force = true); s.pass(1500)
+        repeat(3) { s.swipe(Offset(s.decor.width * 0.9f, s.decor.height * 0.4f), Offset(s.decor.width * 0.1f, s.decor.height * 0.4f)); s.pass(900) }
+        RuntimeEnvironment.setQualifiers(INNER)
+        c.configurationChange(app.resources.configuration)
+        val reds = List(90) {
+            s.pass(16)
+            val b = Bitmap.createBitmap(s.decor.width, s.decor.height, Bitmap.Config.ARGB_8888); s.decor.draw(Canvas(b))
+            android.graphics.Color.red(b.getPixel(b.width / 4, (b.height * 0.3f).toInt()))
+        }
+        s.shot("r4_travel")
+        assertTrue("0.75 → 0.67 の分だけ動く: $reds", reds.first() - reds.last() in 15..40)
+        assertTrue("行き過ぎない: $reds", reds.all { it in reds.last() - 3..reds.first() + 3 })
     }
 
     /** 開く演出の途中で閉じても、途中の形が残らない。 */

@@ -82,6 +82,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -291,6 +292,8 @@ fun FeedPanel(
     // 中身（画像・読んだか）は、いつも手元の最新から
     val shown = ids.mapNotNull { articles[it] }
     val onScreen = rememberUpdatedState(shown)
+    // 全部読んだ（隠している記事しか無い）。最後の 1 件が縮み始めたら、積み上げを始める（FeedDone.kt）
+    val done = hideRead && !inOrder.isNullOrEmpty() && ids.all(folds::leaves) && inOrder.all { it in ids || articles[it]?.read == true }
     val idsNow = rememberUpdatedState(ids)
     val articlesNow = rememberUpdatedState(articles)
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -595,7 +598,17 @@ fun FeedPanel(
                         }
                     }
                     item(key = KEY_FOOT) {
-                        FeedFoot(loading = more || list == null || shown.isEmpty() && pull.busy, empty = shown.isEmpty(), saved = tab == TAB_SAVED, unread = hideRead, modifier = Modifier.ridesIn(feed, side).graphicsLayer { translationY = pulled(Int.MAX_VALUE) }.fillMaxWidth().padding(vertical = Spacing.xl))
+                        if (!done) FeedFoot(loading = more || list == null || shown.isEmpty() && pull.busy, empty = shown.isEmpty(), saved = tab == TAB_SAVED, modifier = Modifier.ridesIn(feed, side).graphicsLayer { translationY = pulled(Int.MAX_VALUE) }.fillMaxWidth().padding(vertical = Spacing.xl))
+                    }
+                }
+                key(tab) {
+                    AnimatedVisibility(
+                        done, Modifier.ridesIn(feed, side).graphicsLayer { translationY = pull.shown.value },
+                        enter = fadeIn(motion.fastEffectsSpec()), exit = scaleOut(motion.fastSpatialSpec(), 0.8f) + fadeOut(motion.fastEffectsSpec()), label = "feedDone",
+                    ) {
+                        // 目のボタンでまとめて隠したときは、動かさずに出す
+                        val celebrate = remember { !removed && ids.size == 1 }
+                        FeedDone(celebrate, with(density) { (bar + Spacing.xl + Spacing.s + 60.dp).toPx() }, Modifier.fillMaxSize().padding(top = bar, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + FEED_PILL_ROOM))
                     }
                 }
                 val tone = rememberCardTone(entries, state, bar)
@@ -927,10 +940,10 @@ internal fun FeedGlass(feed: OriginalFeed, tone: WallpaperTone? = null, content:
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FeedFoot(loading: Boolean, empty: Boolean, saved: Boolean, unread: Boolean, modifier: Modifier) {
+private fun FeedFoot(loading: Boolean, empty: Boolean, saved: Boolean, modifier: Modifier) {
     val band = rememberGlassBand()
     val more = stringResource(R.string.feed_more_cd)
-    val text = if (empty) stringResource(if (saved) R.string.feed_empty_saved else if (unread) R.string.feed_empty_unread else R.string.feed_empty) else if (saved) null else stringResource(R.string.feed_end)
+    val text = if (empty) stringResource(if (saved) R.string.feed_empty_saved else R.string.feed_empty) else if (saved) null else stringResource(R.string.feed_end)
     Box(modifier.glassBand(band), contentAlignment = Alignment.Center) {
         if (loading) LoadingIndicator(Modifier.size(Dimens.feedLoader).semantics { contentDescription = more })
         else if (text != null) {

@@ -311,6 +311,24 @@ class CalendarScreenTest {
         }
     }
 
+    /** 文字 200% の混んだ日でも、空きのピルが前後の行・終わりのピルに重ならない（文字の拡大は、小さい文字ほど大きい。コードレビュー 2026-12-26）。 */
+    @Test @Config(qualifiers = SCREEN, fontScale = 2f, instrumentedPackages = ["kobito.cal.pill"]) fun freePillsKeepClearAtTwiceTheText() {
+        time = FakeCalendars.at(8, 10)
+        repeat(9) { fake.add("用事 $it", 8.0 + it * 1.2, 8.5 + it * 1.2, 1, 0xFF7CB342) }
+        home(feed = false) { s, _ ->
+            s.right(); s.pass(1500)
+            s.shot("c13_pills")
+            fun span(n: androidx.compose.ui.semantics.SemanticsNode) = n.positionInRoot.y to n.positionInRoot.y + n.size.height
+            val frees = s.starting("空き ").map(::span).distinct().sortedBy { it.first }
+            val others = (listOf("用事", "朝のラン", "歯医者", "友人と", "荷物の", "はじまり", "おわり", "おつかれ").flatMap(s::starting)).map(::span).distinct().sortedBy { it.first }
+            assertTrue("空きがいくつもある", frees.size >= 3)
+            for (f in frees) for (o in others) assertTrue("空き $f と $o", f.second <= o.first + 0.5f || o.second <= f.first + 0.5f)
+            others.zipWithNext().forEach { (a, b) -> assertTrue("行どうし $a と $b", a.second <= b.first + 1.5f) }
+            val card = requireNotNull(s.topOf { it.startsWith("用事 0、") }) { "今のカード" }
+            assertTrue("今のカードが、前の予定の文字に重ならない", others.filter { it.first < card }.all { it.second <= card + 1.5f })
+        }
+    }
+
     /** 重なった日の、カレンダーの名前（マスター指摘 2026-12-25 の並び。名前は架空）。進行中の長い予定の上に、終わった短い予定が重なっている。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.owners"]) fun ownersFindFreeSpace() {
         time = FakeCalendars.at(11, 40)
@@ -392,4 +410,28 @@ class CalendarScreenTest {
         s.shot("s3_colors")
         c.pause().stop().destroy()
     }
+
+    /** 予定が無い日は、めくりの子が今の時刻の所にいて、一言が出る。予定が 1 件でもあれば出ない（マスター選択 2026-12-26）。 */
+    private fun emptyDay(name: String, h: Int, m: Int, words: String) {
+        fake.events.clear()
+        views = listOf(views[0], views[0].copy(id = "day", mode = CalendarViewMode.Day))
+        time = FakeCalendars.at(h, m)
+        home(feed = false, glass = h != 7) { s, _ ->
+            fun says(t: String) = s.starting(t).any { it.boundsInRoot.width > 1f } || s.reads(t)
+            s.right(); s.pass(3500); s.shot("e_${name}_timeline")
+            assertTrue("タイムライン", says(words))
+            s.swipe(s.at(0.5f, 0.7f), s.at(0.5f, 0.3f)); s.pass(3500); s.shot("e_${name}_day")
+            assertTrue("日ビュー", says(words))
+            if (name != "noon") return@home
+            // 先の日
+            s.touch(s.described("12月24日木曜日")!!.boundsInRoot.center + Offset(54 * s.decor.resources.displayMetrics.density, 0f), 40); s.pass(3500); s.shot("e_ahead_day")
+            assertTrue(says("まだ何も決まってない日"))
+            s.swipe(s.at(0.5f, 0.3f), s.at(0.5f, 0.7f)); s.pass(3500); s.shot("e_ahead_timeline")
+            assertTrue(says("まだ何も決まってない日"))
+        }
+    }
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.emptymorning"]) fun emptyMorning() = emptyDay("morning", 7, 40, "今日はまるごと自由！")
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.cal.emptynoon"]) fun emptyNoonAndTomorrow() = emptyDay("noon", 13, 12, "今日はまるごと自由！")
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-night-420dpi", instrumentedPackages = ["kobito.cal.emptynight"]) fun emptyNight() = emptyDay("night", 19, 30, "のんびりできたかな")
+    @Test @Config(qualifiers = SCREEN, fontScale = 2f, instrumentedPackages = ["kobito.cal.emptylate"]) fun emptyLateWithLargeText() = emptyDay("late", 21, 30, "のんびりできたかな")
 }

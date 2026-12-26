@@ -34,17 +34,31 @@ class CalendarPulse {
     /** 日ビューの今の線のしなり（弦の 1 次と 2 次の揺れ。dp）。 */
     val bend = Animatable(0f)
     val ripple = Animatable(0f)
+    /** 予定が無い日のめくりの子の揺れ（度。EmptyDay.kt）。 */
+    val sway = Animatable(0f)
+    /** その帽子の先の揺れ（-1〜1）。体より少し遅れて付いてくる。 */
+    val tail = Animatable(0f)
 
     suspend fun kick(strength: Float = 1f) = coroutineScope {
         launch { glow.animateTo(0f, spring(0.5f, 90f), initialVelocity = 7f * strength) }
         launch { spin.snapTo(spin.value % PETAL_TURN); spin.animateTo(PETAL_TURN * 2, spring(0.5f, 120f)) }
         launch { bend.animateTo(0f, spring(0.13f, 900f), initialVelocity = 380f * strength) }
+        launch { sway.animateTo(0f, spring(0.16f, 42f), initialVelocity = 95f * strength) }
+        launch { kotlinx.coroutines.delay(TAIL_LATE_MS); tail.animateTo(0f, spring(0.12f, 42f), initialVelocity = 6.5f * strength) }
         launch { ripple.animateTo(0f, spring(0.11f, 2300f), initialVelocity = -230f * strength) }
     }
 
     private companion object {
         const val PETAL_TURN = 40f
+        const val TAIL_LATE_MS = 220L
     }
+}
+
+/** 「今」のカードの水面の、[x]（カードの左の端から）での上下（px）。線の印につながる左端は揺らさない。 */
+internal fun DrawScope.wave(x: Float, pulse: CalendarPulse): Float {
+    val high = 3.5.dp.toPx() * (1f + 1.2f * pulse.glow.value.coerceIn(-1f, 1.5f))
+    val turn = pulse.spin.value / 40f * 2f * Math.PI.toFloat()
+    return kotlin.math.sin(x / 132.dp.toPx() * 2f * Math.PI.toFloat() + turn) * high * (x / 64.dp.toPx()).coerceAtMost(1f)
 }
 
 /** 線が今に着くときの、進んだ割合（タイムラインと日ビューで共通）。 */

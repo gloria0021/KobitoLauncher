@@ -651,6 +651,14 @@ fun HomeScreen(
     /** 横の位置 [x] が、終わりの側の面か。 */
     fun atEnd(x: Float): Boolean = two && fromStart(x) >= paneW
 
+    // 壁紙の横の位置。ページの増減と、下の開閉で決まりが替わる
+    val spanNow = wallpaperSpan(realPages.intValue, if (two) 2 else 1)
+    val lastNow = (pageCount.intValue - if (two) 2 else 1).coerceAtLeast(0)
+    val travel = remember(pager) { WallpaperTravel({ pager.currentPage + pager.currentPageOffsetFraction }, spanNow.toFloat(), lastNow.toFloat(), two) }
+    // ページが詰まるのと同じ回に替える（描く前。後からだと 1 コマ飛ぶ）
+    androidx.compose.runtime.SideEffect { travel.change(spanNow.toFloat(), lastNow.toFloat(), two) }
+    LaunchedEffect(travel, spanNow, lastNow, travel.releases, removed) { travel.settle(animate = !removed) }
+
     // 開く・閉じる（1 面と 2 面の切り替え）。見ていた面が残り、開いただけで閉じたら、開く前の面へ戻る
     val reveal = remember { Animatable(1f) }
     original.stage.reveal = { reveal.value }
@@ -696,6 +704,7 @@ fun HomeScreen(
             // 起動したとき・隣の面がオンになった、オフになったとき
             two -> { unfolded[0] = sides to Faces.home(sides); show(Faces.home(sides), sides) }
         }
+        travel.release()
         snapshotFlow { sides - openSides() + pager.currentPage }.collect { seen[0] = it }
     }
 
@@ -733,12 +742,6 @@ fun HomeScreen(
     }
     // システムの壁紙の位置も同じ値で合わせる（research R2）
     val wallpaperScroll = settings.wallpaperScroll
-    val spanNow = wallpaperSpan(realPages.intValue, if (two) 2 else 1)
-    val lastNow = (pageCount.intValue - if (two) 2 else 1).coerceAtLeast(0)
-    val travel = remember(pager) { WallpaperTravel(pager, spanNow.toFloat(), lastNow.toFloat()) }
-    // ページが詰まるのと同じ回に替える（描く前。後からだと 1 コマ飛ぶ）
-    androidx.compose.runtime.SideEffect { travel.change(spanNow.toFloat(), lastNow.toFloat()) }
-    LaunchedEffect(travel, spanNow, lastNow, removed) { travel.settle(animate = !removed) }
     val wallpaperAt = remember(travel, wallpaperScroll) { { wallpaperFraction(travel, wallpaperScroll) } }
     LaunchedEffect(pager, view, wallpaperScroll) {
         val wm = WallpaperManager.getInstance(context)

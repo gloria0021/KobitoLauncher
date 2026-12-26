@@ -1,5 +1,8 @@
 package jp.miyavi.android.kobitolauncher.feature.setup
 
+import jp.miyavi.android.kobitolauncher.feature.settings.openGesturePermission
+import jp.miyavi.android.kobitolauncher.feature.settings.GestureDisclosure
+import jp.miyavi.android.kobitolauncher.core.gestures.LauncherGestureService
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -318,6 +321,13 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
         }
     }
 
+    // ジェスチャー: 同意したら端末の設定を開き、許可して戻ってきたら、下へのスワイプで通知をオンにする
+    var gestureGranted by remember { mutableStateOf(LauncherGestureService.isEnabled) }
+    var agreed by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { gestureGranted = LauncherGestureService.isEnabled; onPauseOrDispose { } }
+    LaunchedEffect(gestureGranted, agreed) { if (gestureGranted && agreed) { agreed = false; viewModel.updateSettings { it.copy(gestureNotifications = true) } } }
+    val gestureOn = gestureGranted && settings.gestureNotifications
+
     // ---- 既定のホーム: 端末の確認から戻ってから終わる
     var asked by rememberSaveable { mutableStateOf(false) }
     var left by remember { mutableStateOf(false) }
@@ -401,6 +411,7 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
                         }
                         SetupStep.Calendar -> { Sample(R.string.setup_calendar_sample); Points(R.string.setup_calendar_point_views, R.string.setup_calendar_point_swipe); Promise(R.string.setup_calendar_privacy) }
                         SetupStep.Feed -> { Sample(R.string.setup_feed_sample); Points(R.string.setup_feed_point_rss, R.string.setup_feed_point_keep); Promise(R.string.setup_feed_privacy) }
+                        SetupStep.Gestures -> GestureDisclosure()
                         SetupStep.Tips -> Tricks(state)
                     }
                 }
@@ -414,6 +425,7 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
                     }
                     SetupStep.Calendar -> Ask(calendarOn, R.string.setup_calendar_allow, { askCalendar() }, { go(1) })
                     SetupStep.Feed -> Ask(feedOn, R.string.setup_feed_allow, { allowFeed() }, { go(1) })
+                    SetupStep.Gestures -> Ask(gestureOn, R.string.gesture_consent_agree, { agreed = true; if (!gestureGranted) context.openGesturePermission() }, { go(1) })
                     SetupStep.Tips -> Button(onClick = { if (isDefaultHome) end() else { asked = true; onDefaultHome() } }) { Text(stringResource(if (isDefaultHome) R.string.setup_start else R.string.setup_make_home)) }
                 }
             }
@@ -425,6 +437,7 @@ private fun SetupStep.title() = when (this) {
     SetupStep.Wallpaper -> R.string.setup_welcome
     SetupStep.Calendar -> R.string.section_calendar
     SetupStep.Feed -> R.string.setup_feed_title
+    SetupStep.Gestures -> R.string.section_gestures
     SetupStep.Tips -> R.string.tricks_title
 }
 
@@ -432,6 +445,7 @@ private fun SetupStep.summary(calendar: Boolean): Int? = when (this) {
     SetupStep.Wallpaper -> R.string.setup_welcome_summary
     SetupStep.Calendar -> R.string.setup_calendar_summary
     SetupStep.Feed -> if (calendar) R.string.setup_feed_summary_beyond else R.string.setup_feed_summary
+    SetupStep.Gestures -> R.string.setup_gestures_summary
     SetupStep.Tips -> null
 }
 

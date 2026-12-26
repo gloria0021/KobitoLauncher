@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher.feature.calendar
 
+import jp.miyavi.android.kobitolauncher.core.calendar.EmptyMood
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
@@ -101,7 +102,6 @@ import jp.miyavi.android.kobitolauncher.feature.feed.SidePanel
 import jp.miyavi.android.kobitolauncher.feature.feed.ridesIn
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * タイムライン。1 日を 1 本の線で結び、通った所は予定の色、今いる所はクッキー形の印（形は Zen カレンダー）。
@@ -122,6 +122,7 @@ internal fun TimelineView(
     val model = remember(day, view.startHour, view.endHour, at) { TimelineBuilder.build(agenda, at, view.startHour..view.endHour).copy(nextCount = day.nextCount) }
     val rows = remember(model) { model.day() }
     val hidden = remember(rows) { sameStartAsPrevious(rows) }
+    val mood = EmptyMood.of(agenda, at, today, view.endHour)
     val type = MaterialTheme.typography
     val title = type.titleMedium.sized(textScale * 1.125f).copy(fontWeight = FontWeight.Medium, shadow = ink.halo)
     val sub = type.bodyMedium.sized(textScale).copy(shadow = ink.halo)
@@ -135,14 +136,16 @@ internal fun TimelineView(
     val timeW = remember(clockStyle, density) { measurer.measure("00:00", clockStyle.copy(fontWeight = FontWeight.Bold)).size.width.toFloat() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val whole = maxHeight
-        val lay = remember(rows, constraints.maxHeight, title, sub, label, nowName, nowLeft, density) {
+        val wide = constraints.maxWidth
+        val lay = remember(rows, constraints.maxHeight, title, sub, span, label, nowName, nowLeft, density) {
             with(density) {
                 RowPlan(
                     rows, model.let { m -> TimelineStretch.minutes(m, rows) }, rows.map { minuteOf(it.start, agenda.date, zone) },
                     height = constraints.maxHeight - (CalendarDimens.sun + CalendarDimens.moon).toPx(),
                     top = CalendarDimens.sun.toPx() * 0.92f,
-                    titleH = title.lineHeight.toPx(), subH = sub.lineHeight.toPx(), pillH = label.lineHeight.toPx() + 10.dp.toPx(), gap = Spacing.m.toPx(), freeH = sub.lineHeight.toPx() + Spacing.s.toPx(),
-                    nowH = nowName.lineHeight.toPx() + nowLeft.lineHeight.toPx() + CalendarDimens.nowPad.toPx() * 1.5f + Spacing.s.toPx(),
+                    titleH = lineOf(title), subH = lineOf(sub), pillH = lineOf(label) + 10.dp.toPx(), gap = Spacing.m.toPx(), freeH = lineOf(sub) + Spacing.s.toPx(),
+                    titleAt = { lineOf(title.sized(it)) }, subAt = { lineOf(sub.sized(it)) }, freeAt = { lineOf(sub.sized(it)) + Spacing.s.toPx() * it }, air = 2.dp.toPx(),
+                    nowH = lineOf(nowName) + maxOf(lineOf(nowLeft), lineOf(sub.sized(NOW_SMALL)) + lineOf(span.sized(NOW_SMALL)) + Spacing.xxs.toPx()) + CalendarDimens.nowPad.toPx() * 1.5f + Spacing.s.toPx(),
                 )
             }
         }
@@ -221,9 +224,9 @@ internal fun TimelineView(
                         val f = lay.font(scale)
                         if (i !in hidden && row !is TimelineRow.Free) Text(
                             clock(row.start, zone), style = clockStyle.sized(f), color = if (row is TimelineRow.Bound || i == lay.now) ink.sub else ink.text, maxLines = 1, textAlign = TextAlign.End,
-                            modifier = Modifier.width(timeW.toDp(density)).offset { IntOffset(timeAt.roundToInt(), (spot(i) - clockStyle.lineHeight.toPx() * f / 2f).roundToInt()) }.ridesIn(pane, side).graphicsLayer {
+                            modifier = Modifier.width(timeW.toDp(density)).offset { IntOffset(timeAt.roundToInt(), (spot(i) - lineOf(clockStyle) * f / 2f).roundToInt()) }.ridesIn(pane, side).graphicsLayer {
                                 // 今の時刻と並ぶ間は、今に場所を譲る
-                                alpha = rise.coerceIn(0f, 1f) * if (inDay) lerp(1f, smooth(0.85f, 1.3f, abs(nowY() - spot(i)) / clockStyle.lineHeight.toPx()), smooth(0.5f, 0.95f, line())) else 1f
+                                alpha = rise.coerceIn(0f, 1f) * if (inDay) lerp(1f, smooth(0.85f, 1.3f, abs(nowY() - spot(i)) / lineOf(clockStyle)), smooth(0.5f, 0.95f, line())) else 1f
                             }.clearAndSetSemantics { },
                         )
                         val enter = Modifier.graphicsLayer { alpha = rise.coerceIn(0f, 1f); translationX = (1f - rise) * -34.dp.toPx() * side }
@@ -238,16 +241,28 @@ internal fun TimelineView(
                                     val h = (lay.cardBottom(spot) - top).roundToInt().coerceAtLeast(0)
                                     m.measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, h)).let { p -> layout(p.width, h) { p.place(0, top.roundToInt()) } }
                                 }.ridesIn(pane, side),
+                                mood, crowded = mood != null && lay.yOf(now.targetValue) - lay.cardTop() < with(density) { lineOf(nowName) + 92.dp.toPx() },
                             )
                             row is TimelineRow.Bound -> BoundPill(row, live, label, place.offset { IntOffset(0, (spot(i) - lay.pillH / 2f).roundToInt()) }.ridesIn(pane, side).then(enter), ink, end = i == rows.lastIndex, railX = railX - with(density) { textX.toPx() }, rise = { rise })
-                            row is TimelineRow.Free -> FreeRow(row, at, zone, sub.sized(f), f, ink, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (lay.freeCenter(i, spot) - lay.freeH * f / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
-                            else -> EventRow(row, at, zone, title.sized(f), sub.sized(f), span.sized(f), lay.showsSub(scale), ink, live, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (spot(i) - title.lineHeight.toPx() * f / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
+                            row is TimelineRow.Free -> FreeRow(row, at, zone, sub.sized(f), f, ink, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (lay.freeCenter(i, spot) - lay.freeAt(f) / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
+                            else -> EventRow(row, at, zone, title.sized(f), sub.sized(f), span.sized(f), lay.showsSub(scale), ink, live, Modifier.padding(start = textX - Spacing.s, end = Spacing.l - Spacing.s).offset { IntOffset(0, (spot(i) - lay.titleAt(f) / 2f).roundToInt()) }.ridesIn(pane, side).then(enter))
                         }
+                    }
+                }
+                if (mood != null) {
+                    if (inDay && lay.now >= 0) EmptyAfloat(
+                        mood, agenda.date.dayOfMonth, { tip() }, { lay.cardBottom(spot) }, { spot(rows.lastIndex) },
+                        // カードの下の文字と、うきわの下の分
+                        with(density) { maxOf(lineOf(nowLeft), lineOf(sub.sized(NOW_SMALL)) + lineOf(span.sized(NOW_SMALL))) + CalendarDimens.nowPad.toPx() * 0.75f + 18.dp.toPx() }, with(density) { textX.toPx() }, line, shift, pulse, ink)
+                    else rows.indexOfFirst { it is TimelineRow.Free }.takeIf { it > 0 }?.let { i ->
+                        // 空きのピルの上に立つ
+                        val top = lay.freeCenter(i) - lay.freeH / 2f
+                        EmptyStanding(mood, agenda.date.dayOfMonth, Offset(railX + (wide - railX) / 2f, top + with(density) { 2.dp.toPx() }), top + lay.freeH + with(density) { Spacing.m.toPx() }, top - first - lay.pillH / 2f, reveal, shift, pane, side, pulse, ink, label, textX)
                     }
                 }
                 if (inDay) Text(
                     clock(at, zone), style = clockStyle.copy(fontWeight = FontWeight.Bold), color = ink.now, maxLines = 1, textAlign = TextAlign.End,
-                    modifier = Modifier.width(timeW.toDp(density)).offset { IntOffset(timeAt.roundToInt(), (tip() - clockStyle.lineHeight.toPx() / 2f).roundToInt()) }.ridesIn(pane, side).graphicsLayer { alpha = smooth(0.5f, 0.95f, line()) },
+                    modifier = Modifier.width(timeW.toDp(density)).offset { IntOffset(timeAt.roundToInt(), (tip() - lineOf(clockStyle) / 2f).roundToInt()) }.ridesIn(pane, side).graphicsLayer { alpha = smooth(0.5f, 0.95f, line()) },
                 )
             }
         }
@@ -261,11 +276,12 @@ private fun Float.toDp(density: androidx.compose.ui.unit.Density) = with(density
 
 /**
  * 行の高さと位置（px）。余れば時間に比例して伸ばし、足りなければ今の行を正面にしたダイヤルのように縮める。それでも入らなければ送る。
+ * [titleAt] などは、文字の倍率を掛けた後の高さ。文字を大きくする設定では、小さい文字ほど大きく伸びるので、元の高さに倍率を掛けた値とは違う。
  * 今いる予定か空き（[now] 番目。無ければ -1）は、高さ [nowH] 以上のカードになり、縮めない。カードの上端が始まり、下端が終わり。
  */
 internal class RowPlan(
     rows: List<TimelineRow>, spans: List<Long>, val minutes: List<Float>, height: Float, top: Float, private val titleH: Float, private val subH: Float, val pillH: Float, private val gap: Float,
-    val freeH: Float = pillH, private val nowH: Float = 0f, private val nowEnd: Float? = rows.currentEnd(minutes),
+    val freeH: Float = pillH, val titleAt: (Float) -> Float = { titleH * it }, private val subAt: (Float) -> Float = { subH * it }, val freeAt: (Float) -> Float = { freeH * it }, private val air: Float = 2f, private val nowH: Float = 0f, private val nowEnd: Float? = rows.currentEnd(minutes),
 ) {
     val now: Int = if (nowH > 0f && nowEnd != null) rows.indexOfFirst { it.isCurrent }.takeIf { it < rows.lastIndex } ?: -1 else -1
     private val kinds = rows.map { it is TimelineRow.Free }
@@ -280,7 +296,7 @@ internal class RowPlan(
     }
     private val dial = TimelineDial.scales(base, TimelineDial.focusIndex(rows), height) { i, s -> heightAt(i, s) }
     val scale: List<Float> = dial?.mapIndexed { i, s -> if (i == now) 1f else s } ?: List(rows.size) { 1f }
-    private val heights: List<Float> = roomForFree(if (dial != null) base.indices.map { heightAt(it, scale[it]) } else TimelineStretch.extras(base, spans.mapIndexed { i, m -> if (i == now) (m * NOW_SIZE).toLong() else m }, height).mapIndexed { i, x -> base[i] + x })
+    private val heights: List<Float> = roomy(if (dial != null) base.indices.map { heightAt(it, scale[it]) } else TimelineStretch.extras(base, spans.mapIndexed { i, m -> if (i == now) (m * NOW_SIZE).toLong() else m }, height).mapIndexed { i, x -> base[i] + x })
     val total = heights.sum()
     val scrolls = total > height + 1f
     /** 点（予定は題の真ん中）の高さ。 */
@@ -289,18 +305,25 @@ internal class RowPlan(
     /** 文字の倍率。奥へ回っても、読める大きさより小さくしない。 */
     fun font(s: Float) = 0.62f + 0.38f * s
     fun showsSub(s: Float) = s >= SUB_LEAST
-    /** 縮めた行の高さ。空きは、前後の文字の間にピルが収まる高さより縮めない（足りない分は送る）。 */
-    private fun heightAt(i: Int, s: Float): Float =
-        if (!kinds[i] || i == now || i == 0 || i == base.lastIndex) shrunk(i, s) else maxOf(shrunk(i, s), freeH * font(s) + PILL_AIR * 2 + under(i - 1, s) + over(i + 1, s) - if (i - 1 == now) 0f else shrunk(i - 1, s))
+    /** 縮めた行の高さ。前後の文字に重なる所までは縮めない（足りない分は送る）。 */
+    private fun heightAt(i: Int, s: Float): Float = maxOf(shrunk(i, s), least(i, s, s, s) { shrunk(i - 1, s) })
+
+    /** 文字が重ならない、行の高さの下限。空きは、前後の文字の間にピルが収まる高さ（[before] は前の行の高さ）。 */
+    private fun least(i: Int, sBefore: Float, s: Float, sAfter: Float, before: () -> Float): Float = when {
+        i == now || i == 0 || i == base.lastIndex || bounds[i] -> 0f
+        kinds[i] -> freeAt(font(s)) + air * 2 + under(i - 1, sBefore) + over(i + 1, sAfter) - if (i - 1 == now) 0f else before()
+        // 次が空きなら、空きの行が受け持つ
+        kinds[i + 1] && i + 1 != now -> 0f
+        else -> under(i, s) + over(i + 1, sAfter)
+    }
 
     /** 行の点から、その行の文字の下の端・上の端までの長さ。 */
-    private fun under(i: Int, s: Float) = if (i == now) -(titleH / 2f + gap) else if (bounds[i]) pillH / 2f else titleH * font(s) / 2f + if (showsSub(s)) subH * font(s) else 0f
-    private fun over(i: Int, s: Float) = if (i == now) titleH / 2f else if (bounds[i]) pillH / 2f else titleH * font(s) / 2f
+    private fun under(i: Int, s: Float) = if (i == now) -(titleH / 2f + gap) else if (bounds[i]) pillH / 2f else titleAt(font(s)) / 2f + if (showsSub(s)) subAt(font(s)) else 0f
+    private fun over(i: Int, s: Float) = if (i == now) titleH / 2f else if (bounds[i]) pillH / 2f else titleAt(font(s)) / 2f
 
-    /** 隣の行と縮み方が違って、まだピルが前後の文字にかかるなら、その空きの行だけ広げる。 */
-    private fun roomForFree(heights: List<Float>): List<Float> = heights.mapIndexed { i, h ->
-        if (!kinds[i] || i == now || i == 0 || i == heights.lastIndex) h
-        else maxOf(h, freeH * font(scale[i]) + PILL_AIR * 2 + under(i - 1, scale[i - 1]) + over(i + 1, scale[i + 1]) - if (i - 1 == now) 0f else heights[i - 1])
+    /** 隣の行と縮み方が違って、まだ文字が重なるなら、その行だけ広げる。 */
+    private fun roomy(heights: List<Float>): List<Float> = heights.mapIndexed { i, h ->
+        maxOf(h, least(i, scale.getOrElse(i - 1) { 1f }, scale[i], scale.getOrElse(i + 1) { 1f }) { heights[i - 1] })
     }
 
     private fun shrunk(i: Int, s: Float) = if (bounds[i] || i == now) base[i] else (if (base[i] > 0f && !kinds[i] && !showsSub(s)) base[i] - subH else base[i]) * font(s) * (0.7f + 0.3f * s)
@@ -330,16 +353,12 @@ internal class RowPlan(
 
     /** 空きの文字は、前の文字の下と次の文字の上の真ん中。 */
     fun freeCenter(i: Int, spot: (Int) -> Float = { y[it] }): Float {
-        val above = if (i - 1 == now) cardBottom(spot) else spot(i - 1) + if (bounds[i - 1]) pillH / 2f else titleH * font(scale[i - 1]) / 2f + if (showsSub(scale[i - 1])) subH * font(scale[i - 1]) else 0f
-        val below = if (i + 1 == now) cardTop(spot) else spot(i + 1) - if (bounds[i + 1]) pillH / 2f else titleH * font(scale[i + 1]) / 2f
+        val above = if (i - 1 == now) cardBottom(spot) else spot(i - 1) + under(i - 1, scale[i - 1])
+        val below = if (i + 1 == now) cardTop(spot) else spot(i + 1) - over(i + 1, scale[i + 1])
         return (above + below) / 2f
     }
 
-    private companion object {
-        const val SUB_LEAST = 0.62f
-        /** 空きのピルと、前後の文字の間に残す隙間（px）。 */
-        const val PILL_AIR = 2f
-    }
+    private companion object { const val SUB_LEAST = 0.62f }
 }
 
 /** 今その中にいる予定か空き。 */
@@ -388,7 +407,7 @@ private fun EventRow(row: TimelineRow, at: Instant, zone: java.time.ZoneId, titl
             Text(res.eventTitle(e.title), style = title, color = ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showSub) Text(stringResource(R.string.calendar_range, clock(slice.visibleStart, zone), clock(slice.visibleEnd, zone)), style = sub, color = ink.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(length, style = if (ongoing || next) span.copy(fontWeight = FontWeight.Bold) else span, color = if (ongoing || next) ink.now else ink.sub, maxLines = 1, modifier = Modifier.heightIn(min = with(LocalDensity.current) { title.lineHeight.toDp() }).wrapContentHeight())
+        Text(length, style = if (ongoing || next) span.copy(fontWeight = FontWeight.Bold) else span, color = if (ongoing || next) ink.now else ink.sub, maxLines = 1, modifier = Modifier.heightIn(min = with(LocalDensity.current) { lineOf(title).toDp() }).wrapContentHeight())
     }
 }
 
@@ -403,6 +422,10 @@ private fun NowCard(
     /** カードがある高さ（画面に対する割合）。 */
     spread: Pair<Float, Float>,
     modifier: Modifier,
+    /** 予定が 1 件も無い日なら、その過ごし方（題が一言に替わる）。 */
+    mood: EmptyMood? = null,
+    /** めくりの子が題と同じ高さにいるか（題をその手前に収める）。 */
+    crowded: Boolean = false,
 ) {
     val context = LocalContext.current
     val res = LocalResources.current
@@ -418,7 +441,7 @@ private fun NowCard(
     val accent = tone?.let { Color(it.accent) } ?: colors.primary
     val start = row.start
     val end = row.slice?.visibleEnd ?: (row as TimelineRow.Free).end
-    val title = e?.let { res.eventTitle(it.title) } ?: stringResource(R.string.calendar_free_title)
+    val title = e?.let { res.eventTitle(it.title) } ?: stringResource(mood?.words ?: R.string.calendar_free_title)
     val rest = stringResource(R.string.calendar_left, res.span(minutesUp(at, end)))
     val spoken = title + "、" + stringResource(R.string.calendar_sub_ongoing, clock(start, zone), clock(end, zone), res.span(minutesUp(at, end)))
     val open = { if (e != null) CalendarApp.event(context, e.eventId, e.begin, e.end) else CalendarApp.create(context, start, end, at) }
@@ -444,14 +467,10 @@ private fun NowCard(
             scaleY = lerp(0.9f, 1f, v) + beat
         }.then(if (spec != null) Modifier.glassSurface(spec, shape) else Modifier.clip(shape).background(face)).clip(shape).drawBehind {
             val y = water()
-            val high = 3.5.dp.toPx() * (1f + 1.2f * pulse.glow.value.coerceIn(-1f, 1.5f))
-            val turn = pulse.spin.value / 40f * 2f * Math.PI.toFloat()
-            val long = 132.dp.toPx()
             wave.rewind()
             for (k in 0..WAVE_STEPS) {
                 val x = size.width * k / WAVE_STEPS
-                // 線の印につながる左端は揺らさない
-                val h = y + sin(x / long * 2f * Math.PI.toFloat() + turn) * high * (x / 64.dp.toPx()).coerceAtMost(1f)
+                val h = y + wave(x, pulse)
                 if (k == 0) wave.moveTo(x, h) else wave.lineTo(x, h)
             }
             drawPath(wave, accent, style = Stroke(CalendarDimens.nowLine.toPx(), join = StrokeJoin.Round))
@@ -462,7 +481,8 @@ private fun NowCard(
             .padding(horizontal = CalendarDimens.nowPad, vertical = CalendarDimens.nowPad * 0.75f),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(title, style = name, color = on, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (mood != null) Text(title, style = name, color = on, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = name.fontSize * 0.45f, maxFontSize = name.fontSize, stepSize = 0.5.sp), modifier = Modifier.padding(end = if (crowded) 114.dp else 0.dp))
+        else Text(title, style = name, color = on, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             // 数字だけを大きく。長いとき（1 時間 25 分）は、入る大きさまで縮める
             val big = remember(rest) { buildAnnotatedString { append(rest); Regex("[^0-9]+").findAll(rest).forEach { addStyle(SpanStyle(fontSize = 0.34.em, letterSpacing = 0.em), it.range.first, it.range.last + 1) } } }

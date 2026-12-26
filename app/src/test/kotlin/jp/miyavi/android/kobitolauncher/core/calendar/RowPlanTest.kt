@@ -51,7 +51,14 @@ class RowPlanTest {
             val rows = m.day()
             val p = plan(a, height, now, card, size)
             rows.forEachIndexed { i, r ->
-                if (r !is TimelineRow.Free || i == p.now) return@forEachIndexed
+                if (r is TimelineRow.Bound || i == p.now) return@forEachIndexed
+                if (r !is TimelineRow.Free) {
+                    if (rows[i + 1] is TimelineRow.Free && i + 1 != p.now) return@forEachIndexed
+                    val end = p.y[i] + 12f * size * p.font(p.scale[i]) + if (p.showsSub(p.scale[i])) 16f * size * p.font(p.scale[i]) else 0f
+                    val next = if (i + 1 == p.now) p.cardTop() else if (rows[i + 1] is TimelineRow.Bound) p.y[i + 1] - 14f * size else p.y[i + 1] - 12f * size * p.font(p.scale[i + 1])
+                    assertTrue("文字 $size・高さ $height・$now・$i 番目の予定: $end / $next", end <= next + 0.01f)
+                    return@forEachIndexed
+                }
                 val top = p.freeCenter(i) - p.freeH * p.font(p.scale[i]) / 2; val bottom = p.freeCenter(i) + p.freeH * p.font(p.scale[i]) / 2
                 val f = p.font(p.scale[i - 1])
                 val above = if (i - 1 == p.now) p.cardBottom() else if (rows[i - 1] is TimelineRow.Bound) p.y[i - 1] + 14f * size else p.y[i - 1] + 12f * size * f + if (p.showsSub(p.scale[i - 1])) 16f * size * f else 0f

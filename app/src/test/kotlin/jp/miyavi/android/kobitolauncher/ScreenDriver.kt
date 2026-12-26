@@ -50,6 +50,11 @@ class ScreenDriver(window: android.view.Window) {
         n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
     }.sortedBy { it.boundsInRoot.top }
 
+    /** 文字が [start] で始まるものを全部。 */
+    fun starting(start: String): List<SemanticsNode> = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.filter { n ->
+        n.config.getOrNull(SemanticsProperties.Text)?.any { it.text.startsWith(start) } == true
+    }
+
     /** 読み上げの名前で探す。 */
     fun described(name: String): SemanticsNode? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.firstOrNull { n ->
         n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == name } == true

@@ -187,6 +187,15 @@
 
     <string name="gesture_notifications">下へのスワイプで通知</string>
     <string name="gesture_double_tap">ダブルタップで画面ロック</string>
+    <string name="gesture_consent_title">ジェスチャーで使う許可について</string>
+    <string name="gesture_consent_why">Android の「ユーザー補助」（AccessibilityService API）を使います。KobitoLauncher が行うのは、次の 2 つだけです。</string>
+    <string name="gesture_consent_notifications">ホームを下へスワイプしたとき、通知を開く</string>
+    <string name="gesture_consent_lock">何も無い所をダブルタップしたとき、画面をロックする（設定でオンにした場合）</string>
+    <string name="gesture_consent_never">画面の内容や、入力した文字は読み取りません。情報を集めたり、外へ送ったりもしません。</string>
+    <string name="gesture_consent_next">同意すると端末の設定が開きます。「%s」をオンにしてください。</string>
+    <string name="gesture_consent_agree">同意する</string>
+    <string name="gesture_consent_later">今はしない</string>
+    <string name="setup_gestures_summary">ホームを下へスワイプすると、\n通知を開けます。</string>
     <string name="gesture_permission_summary">ジェスチャーには「ユーザー補助」の許可が要ります。通知を開く・画面を消す操作をシステムに頼むだけで、画面の中身は読みません。</string>
 
 
@@ -307,7 +316,8 @@
     <string name="feed_source_next">次のサイト</string>
     <string name="feed_source_previous">前のサイト</string>
     <string name="feed_hide_read">既読の記事を非表示</string>
-    <string name="feed_empty_unread">未読の記事はありません</string>
+    <string name="feed_done">読みきりました！</string>
+    <string name="feed_done_next">新しい記事が届くとここに並びます</string>
     <string name="feed_empty_saved">保存した記事はありません</string>
     <string name="feed_empty">新しい記事はありません</string>
     <string name="feed_new_count">新着 %d 件</string>
@@ -462,6 +472,9 @@
     <string name="calendar_until">%sまで</string>
     <string name="calendar_in">%s後</string>
     <string name="calendar_free_span">空き %s</string>
+    <string name="calendar_empty_today">今日はまるごと自由！</string>
+    <string name="calendar_empty_night">のんびりできたかな</string>
+    <string name="calendar_empty_ahead">まだ何も決まってない日</string>
     <string name="calendar_free_title">空き時間</string>
     <string name="calendar_back_today">今日へ戻る</string>
 

@@ -232,6 +232,8 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null, onWallpapers: (
     // 許可の状態は画面に戻るたびに見直す
     var notifGranted by remember { mutableStateOf(false) }
     var gestureGranted by remember { mutableStateOf(false) }
+    var gestureAsking by rememberSaveable { mutableStateOf(false) }
+    if (gestureAsking) GestureConsentSheet(onAgree = { context.openGesturePermission() }, onDismiss = { gestureAsking = false })
     var defaultHome by remember { mutableStateOf(true) }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(lifecycle) {
@@ -746,7 +748,8 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null, onWallpapers: (
 
                     }
                     SettingsPage.Gestures -> {
-                    val requestGesture = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    // 先に説明を出し、同意してから端末の設定を開く（GestureConsent.kt）
+                    val requestGesture = { gestureAsking = true }
                     item {
                         PermissionCard(
                             R.drawable.ic_huge_touch, stringResource(R.string.permission_gesture_title), stringResource(R.string.gesture_permission_summary),
@@ -1128,7 +1131,7 @@ internal fun PermissionCard(
                         PermissionState.Limited -> status ?: stringResource(R.string.permission_granted)
                     },
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (needed) colors.tertiary else content.copy(alpha = 0.8f),
+                    color = content.copy(alpha = 0.8f),
                 )
             }
         }

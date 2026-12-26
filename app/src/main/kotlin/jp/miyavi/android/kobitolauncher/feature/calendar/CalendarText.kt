@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.Resources
 import android.provider.CalendarContract
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
 import jp.miyavi.android.kobitolauncher.R
@@ -46,6 +47,13 @@ internal fun Resources.viewName(view: CalendarView): String = view.name.ifBlank 
         else -> if (view.mode == CalendarViewMode.Timeline) R.string.calendar_mode_timeline else R.string.calendar_mode_day
     })
 }
+
+/**
+ * 1 行の高さ（px）。文字を大きくする設定では、Compose は行の高さを「文字の大きさ × 比率」で決める（小さい文字ほど大きく伸びるため）。
+ * lineHeight をそのまま px に直すと、実際より低くなり、文字 200% で行が重なった（コードレビュー 2026-12-26）。
+ */
+internal fun Density.lineOf(style: TextStyle): Float =
+    if (style.fontSize.isSp && style.lineHeight.isSp) style.lineHeight.value / style.fontSize.value * style.fontSize.toPx() else style.lineHeight.toPx()
 
 internal fun TextStyle.sized(factor: Float): TextStyle = copy(fontSize = fontSize.by(factor), lineHeight = lineHeight.by(factor))
 private fun TextUnit.by(f: Float) = if (isSpecified) this * f else this

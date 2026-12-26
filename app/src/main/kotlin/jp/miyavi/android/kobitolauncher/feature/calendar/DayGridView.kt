@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher.feature.calendar
 
+import jp.miyavi.android.kobitolauncher.core.calendar.EmptyMood
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -112,7 +113,7 @@ internal fun DayGridView(
     Column(modifier.fillMaxSize().padding(start = Spacing.s, end = Spacing.l)) {
         if (model.beforeCount > 0) Text(stringResource(R.string.calendar_before, model.beforeCount), style = hour, color = ink.sub, modifier = Modifier.ridesIn(pane, side).padding(start = labelW + Spacing.s).graphicsLayer { alpha = reveal() })
         BoxWithConstraints(Modifier.weight(1f)) {
-            val labelH = with(density) { hour.lineHeight.toDp() }
+            val labelH = with(density) { lineOf(hour).toDp() }
             val hours = view.endHour - view.startHour
             val hourH = (maxHeight - labelH) / hours
             // 文字が詰まる高さなら、入るまで刻みを広げる
@@ -144,15 +145,15 @@ internal fun DayGridView(
             for (h in view.startHour..view.endHour step step) Text(
                 "$h:00", style = hour, color = ink.sub, maxLines = 1,
                 modifier = Modifier.offset { IntOffset(Spacing.s.roundToPx(), ((h - view.startHour) * hourPx).roundToInt()) }.ridesIn(pane, side).graphicsLayer {
-                    val near = if (inRange) smooth(0.8f, 1.3f, abs(lineY() - topPx - (h - view.startHour) * hourPx) / hour.lineHeight.toPx()) else 1f
+                    val near = if (inRange) smooth(0.8f, 1.3f, abs(lineY() - topPx - (h - view.startHour) * hourPx) / lineOf(hour)) else 1f
                     alpha = lerp(1f, near, smooth(0f, 0.3f, line())) * smooth(0.1f + 0.4f * (h - view.startHour) / hours, 0.55f + 0.4f * (h - view.startHour) / hours, reveal())
                 }.clearAndSetSemantics { },
             )
-            val twoLines = with(density) { (title.lineHeight.toDp() + meta.lineHeight.toDp()) } + Spacing.s
+            val twoLines = with(density) { (lineOf(title).toDp() + lineOf(meta).toDp()) } + Spacing.s
             val places = remember(model.blocks, twoLines, hourH) { DayViewBuilder.layout(model.blocks, twoLines / (hourH / 60)) }
             val seen = remember(model.blocks, places) { DayViewBuilder.visibleMinutes(model.blocks, places) }
             val covers = remember(model.blocks, places) { model.blocks.indices.map { OwnerSpot.covers(model.blocks, places, it) } }
-            val leastH = with(density) { title.lineHeight.toDp() } + Spacing.xs
+            val leastH = with(density) { lineOf(title).toDp() } + Spacing.xs
             // 過ぎた・進行中の予定は、下りてきた線が始まりを通ったら。これからの予定は、線が今に着くころ上から順に
             fun appears(start: Int): Boolean {
                 val r = reveal()
@@ -168,6 +169,11 @@ internal fun DayGridView(
                         Modifier.offset(left + CalendarDimens.blockInset + gridW * places[i].left, top + hourH * (b.startMinute / 60f)).ridesIn(pane, side),
                     )
                 }
+            }
+            EmptyMood.of(agenda, at, today, view.endHour)?.let { mood ->
+                val h = constraints.maxHeight.toFloat()
+                if (inRange) EmptyOnLine(mood, agenda.date.dayOfMonth, { lineY() }, line, shift, pane, side, pulse, ink, hour, left)
+                else with(density) { EmptyStanding(mood, agenda.date.dayOfMonth, Offset(left.toPx() + (constraints.maxWidth - left.toPx()) / 2f, h * 0.5f), h * 0.5f + Spacing.m.toPx(), h * 0.4f, reveal, shift, pane, side, pulse, ink, hour, left) }
             }
             if (inRange) NowLine(at, zone, { lineY() }, line, shift, pane, side, pulse, ink, hour, left, top)
         }
@@ -217,8 +223,8 @@ private fun Block(
             val shift = CalendarDimens.mergeStep * (k + 1)
             Box(Modifier.fillMaxSize().padding(start = shift, top = shift, end = stackPad - shift, bottom = stackPad - shift).background(Color(ink.tone(stack[k].color).container), shape))
         }
-        val line = with(density) { title.lineHeight.toDp() }
-        val metaLine = with(density) { meta.lineHeight.toDp() }
+        val line = with(density) { lineOf(title).toDp() }
+        val metaLine = with(density) { lineOf(meta).toDp() }
         val inner = (visible?.let { minuteH * it - CalendarDimens.blockGap } ?: h).coerceIn(leastH.coerceAtMost(h), h) - stackPad
         val padX = if (w < MIN_META) Spacing.xs else CalendarDimens.blockPad
         val titleStyle = title.copy(fontWeight = FontWeight.SemiBold)
@@ -346,7 +352,7 @@ private fun NowLine(at: Instant, zone: ZoneId, y: () -> Float, line: () -> Float
     }) {
         Text(
             clock(at, zone), style = style.copy(fontWeight = FontWeight.Bold, shadow = null), color = if (ink.night) Color.Black.copy(alpha = 0.85f) else Color.White, maxLines = 1,
-            modifier = Modifier.offset { IntOffset(0, (y() - (style.lineHeight.toPx() + 4.dp.toPx()) / 2f).roundToInt()) }.ridesIn(pane, side).graphicsLayer { alpha = smooth(0.5f, 0.95f, line()) }
+            modifier = Modifier.offset { IntOffset(0, (y() - (lineOf(style) + 4.dp.toPx()) / 2f).roundToInt()) }.ridesIn(pane, side).graphicsLayer { alpha = smooth(0.5f, 0.95f, line()) }
                 .background(ink.now, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }

@@ -72,7 +72,17 @@ class SetupScreenTest {
         assertTrue(runBlocking { app.store.feedConsent.first() })
         assertTrue(settings().feedEnabled && settings().feedSites.isNotEmpty())
         s.shot("s5_allowed")
-        s.tap("次へ"); s.pass(500)
+        s.tap("次へ"); s.pass(900)
+        // ジェスチャー: 説明を読んで、同意したときだけ端末の設定が開く
+        assertEquals(SetupStep.Gestures, step)
+        s.shot("s5_gestures")
+        assertTrue(s.starting("画面の内容や、入力した文字は読み取りません").isNotEmpty())
+        val phone = org.robolectric.Shadows.shadowOf(app)
+        while (phone.nextStartedActivity != null) Unit
+        s.tap("同意する"); s.pass(300)
+        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, phone.nextStartedActivity?.action)
+        assertFalse("許可されるまではオンにしない", settings().gestureNotifications)
+        s.tap("使わない"); s.pass(500)
         assertEquals(SetupStep.Tips, step)
         repeat(9) { s.shot("s6_tips$it"); s.pass(750) }
         // まだ端末の壁紙は変わっていない（変わるのは、ホームに着くとき）
@@ -146,7 +156,7 @@ class SetupScreenTest {
     /** 文字を 200% にしても、進むボタンは画面の中にある（FR の Edge Cases）。 */
     @Test @Config(qualifiers = SCREEN, fontScale = 2f, instrumentedPackages = ["kobito.setup.large"]) fun largeTextKeepsTheButtons() = fresh { s, _ ->
         s.shot("l1_welcome")
-        for (button in listOf("次へ", "使わない", "使わない")) {
+        for (button in listOf("次へ", "使わない", "使わない", "使わない")) {
             val b = s.find(button)!!.boundsInRoot
             assertTrue("$button $b", b.bottom <= s.decor.height && b.width > 0f)
             s.tap(button); s.pass(700)
@@ -163,7 +173,8 @@ class SetupScreenTest {
         assertTrue(s.described("オリーブと白")!!.boundsInRoot.left >= s.decor.width / 2f)
         s.tap("次へ"); s.pass(2500); s.shot("w2_calendar")
         s.tap("使わない"); s.pass(2000); s.shot("w3_feed")
-        s.tap("使わない"); s.pass(2000); s.shot("w4_tips")
+        s.tap("使わない"); s.pass(2000); s.shot("w4_gestures")
+        s.tap("使わない"); s.pass(2000); s.shot("w5_tips")
     }
 
     /** 「アニメーションを削除」では見本を動かさず、途中の形を見せる。 */

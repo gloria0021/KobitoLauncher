@@ -157,8 +157,11 @@ class FeedScreenTest {
         s.touch(s.described("保存した記事だけを表示")!!.boundsInRoot.center, 40); s.pass(1000); s.shot("r5_saved")
         assertEquals(1, seen().size); assertTrue(seen()[0] in 0..1)
         s.touch(s.described("保存した記事だけを表示")!!.boundsInRoot.center, 40); s.pass(1000)
-        repeat(3) { read(0.17f) }
-        assertEquals(emptyList<Int>(), seen()); assertNotNull(s.find("未読の記事はありません")); s.shot("r6_empty")
+        repeat(2) { read(0.17f) }
+        assertNull("残っている間は出さない", s.find("読みきりました！"))
+        // 最後の 1 件が抜けると、読んだ記事が積み上がる
+        s.touch(s.at(0.4f, 0.17f), 40); s.pass(700); s.swipe(s.at(0.5f, 0.3f), s.at(0.5f, 0.6f)); repeat(24) { i -> s.pass(96); s.shot("done_${100 + i}") }
+        assertEquals(emptyList<Int>(), seen()); assertNotNull(s.find("読みきりました！")); assertNotNull(s.find("新しい記事が届くとここに並びます")); s.shot("r6_empty")
         s.touch(eye().center, 40); s.pass(60); s.shot("r7_opening"); s.pass(1800); s.shot("r7_back")
         assertEquals(listOf(0, 1, 2, 3, 4), seen())
         assertNull("戻った記事を、新しい記事と数えない", s.find("新しい記事 5 件"))

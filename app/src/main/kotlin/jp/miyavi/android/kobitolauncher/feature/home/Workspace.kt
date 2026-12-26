@@ -1,5 +1,6 @@
 package jp.miyavi.android.kobitolauncher.feature.home
 
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.animation.core.animate
@@ -214,27 +215,43 @@ private const val WALLPAPER_LEAST_PAGES = 4
 /**
  * 壁紙の横の位置（0〜1）。ページの数が変わって位置の決まりが替わったら、見えていた位置から滑らかに寄せる。分母だけを動かすと、最後のページを
  * 消したとき、ページが詰まった瞬間に一度逆へ飛んで戻った（コードレビュー 2026-12-26）。ページ送りの動きは、そのまま足される。
+ * 1 面と 2 面の切り替えでは、見せるページが決まる（[release]）まで動かさない。前のページのまま差を取ると、行き過ぎて戻った（同上）。
+ * [page] は今のページ（途中の値も）、[span] は [wallpaperSpan]、[last] はいちばん後ろのページ。
  */
 @Stable
-class WallpaperTravel(private val pager: PagerState, span: Float, last: Float) {
+class WallpaperTravel(private val page: () -> Float, span: Float, last: Float, private var two: Boolean) {
     private var span by mutableFloatStateOf(span)
     private var last by mutableFloatStateOf(last)
     private var slack by mutableFloatStateOf(0f)
+    /** 止めている位置。止めていなければ null。 */
+    private var held by mutableStateOf<Float?>(null)
+    val holding: Boolean get() = held != null
+    /** [release] で放した回数。止めて放すまでが 1 コマの中で終わっても、寄せ始められるように数える。 */
+    var releases by mutableIntStateOf(0)
+        private set
 
     /** ページが詰まる前でも後でも同じ値になるように、いちばん後ろのページで止める。 */
-    private fun raw(span: Float, last: Float) = ((pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, last) / span).coerceIn(0f, 1f)
-    fun at(): Float = (raw(span, last) + slack).coerceIn(0f, 1f)
+    private fun raw(span: Float, last: Float) = (page().coerceIn(0f, last) / span).coerceIn(0f, 1f)
+    fun at(): Float = held ?: (raw(span, last) + slack).coerceIn(0f, 1f)
 
     /** 決まりを替える。見えている位置は、この時点では動かない。 */
-    fun change(span: Float, last: Float) {
-        if (span == this.span && last == this.last) return
-        slack = Snapshot.withoutReadObservation { at() - raw(span, last) }
+    fun change(span: Float, last: Float, two: Boolean) {
+        if (span == this.span && last == this.last && two == this.two) return
+        Snapshot.withoutReadObservation {
+            if (two != this.two) held = at()
+            else if (held == null) slack = at() - raw(span, last)
+        }
         this.span = span
         this.last = last
+        this.two = two
     }
+
+    /** 見せるページが決まった。止めていた位置との差を、[settle] が寄せる。 */
+    fun release() = Snapshot.withoutReadObservation { held?.let { slack = it - raw(span, last); held = null; releases++ }; Unit }
 
     /** 残った差を 0 へ寄せる。 */
     suspend fun settle(animate: Boolean) {
+        if (holding) return
         if (!animate) slack = 0f
         else if (slack != 0f) animate(slack, 0f, animationSpec = LargeMotionScheme.defaultSpatialSpec()) { v, _ -> slack = v }
     }

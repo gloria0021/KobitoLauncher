@@ -154,6 +154,18 @@ const val FEED_FOLD_GAP_DAMPING = 0.62f
 const val FEED_FOLD_OPEN_DAMPING = 0.72f
 const val FEED_FOLD_STAGGER_MS = 55L
 
+/**
+ * 未読が無くなったときの積み上げ（FeedDone.kt。マスター選択 2026-12-26）。下の 3 枚は少しずつ遅れて落ち、最後の 1 枚は読んだ記事が縮んだ所から落ちる。
+ * てっぺんに星が乗って、[FEED_DONE_SWAY]（度/秒）でゆれ始める。
+ */
+const val FEED_DONE_STAGGER_MS = 70L
+const val FEED_DONE_LAST_MS = 260L
+const val FEED_DONE_STAR_MS = 620L
+const val FEED_DONE_WORDS_MS = 760L
+const val FEED_DONE_STIFFNESS = 180f
+const val FEED_DONE_DAMPING = 0.68f
+const val FEED_DONE_SWAY = 130f
+
 /** 広い画面を開ききったとき、折り目から走る弾みの大きさ（dp）と、広がる速さ（ばねの硬さ。行き過ぎない）。 */
 const val CREASE_WAVE_DP = 9f
 const val CREASE_WAVE_STIFFNESS = 28f
