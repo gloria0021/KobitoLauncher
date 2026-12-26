@@ -187,7 +187,7 @@ private fun FolderDemo(state: HomeUiState, clock: DemoClock, modifier: Modifier)
     val stage = remember { FolderDemoState() }
     val removed = rememberAnimationsRemoved()
     DemoStage(
-        clock, stringResource(R.string.trick_folder_cd), modifier,
+        clock, stringResource(R.string.trick_folder_cd), modifier, scrolls = true,
         still = { stage.ready(this); appear(stage.face.center); press(); rest(320); move(stage.face.center + Offset(PAD_X, -PAD_Y) * density, 200) },
         script = {
             stage.ready(this)
@@ -215,7 +215,7 @@ private class FolderDemoState {
     /** 開いたアプリ。 */
     var opened by mutableStateOf<AppEntry?>(null)
     var clear: () -> Unit = {}
-    suspend fun ready(hand: DemoHand) { while (face.isEmpty) hand.run(16) }
+    suspend fun ready(hand: DemoHand) { while (face.isEmpty) hand.rest(16) }
     fun reset() { opened = null; clear() }
 }
 
@@ -234,7 +234,8 @@ private fun BoxScope.FolderDemoHome(state: HomeUiState, stage: FolderDemoState, 
         (own.take(FOLDER_APPS) + state.drawerApps).distinctBy { it.component }.take(FOLDER_APPS + BESIDE)
     }
     val items = remember(apps) { apps.mapIndexed { i, a -> AppItem(FOLDER_ID - 1 - i, AppKey(a.component.packageName, a.component.className), Cell(0, 0)) } }
-    val folder = remember(items) { FolderItem(FOLDER_ID, context.getString(R.string.sample_folder), items.take(FOLDER_APPS), Cell(0, 0)) }
+    val name = stringResource(R.string.sample_folder)
+    val folder = remember(items, name) { FolderItem(FOLDER_ID, name, items.take(FOLDER_APPS), Cell(0, 0)) }
     val beside = items.drop(FOLDER_APPS)
     val flight = remember { LaunchFlight() }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -337,7 +338,7 @@ private fun StackDemo(state: HomeUiState, clock: DemoClock, modifier: Modifier) 
     val k = LocalDensity.current.density * (CARD_HEIGHT / STACK_TALL)
     val stage = remember { StackDemoState() }
     DemoStage(
-        clock, stringResource(R.string.trick_stack_cd), modifier,
+        clock, stringResource(R.string.trick_stack_cd), modifier, scrolls = true,
         still = { stage.merged = true },
         script = {
             stage.merged = false; stage.over = false; stage.round++

@@ -42,6 +42,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.drawerBackdropRadius
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** ホームの UI 状態（不変。AGENTS.md 1）。 */
 @Immutable
@@ -98,9 +99,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 store.updateSettings { it.withLookOf(look) }
-                store.settings.first { it.withLookOf(look) == it }
+                withTimeoutOrNull(LOOK_ARRIVES_MS) { store.settings.first { it.withLookOf(look) == it } }
             } finally {
-                lookTrial.value = null
+                // 待っている間に次の試しが始まっていたら、そちらは消さない
+                lookTrial.compareAndSet(look, null)
             }
         }
     }
@@ -424,4 +426,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 /** 検索のピルの後ろとみなす、壁紙の一番下の割合。 */
 private const val BOTTOM_FRACTION = 0.12f
 /** ホームが見えなくなってから、状態を作るのをやめるまで（画面の回転などで作り直さない）。 */
+/** 決めた見た目が保存から届くのを待つ上限（届かなくても、試しを残さない）。 */
+private const val LOOK_ARRIVES_MS = 3_000L
 private const val STATE_KEEP_MS = 5_000L

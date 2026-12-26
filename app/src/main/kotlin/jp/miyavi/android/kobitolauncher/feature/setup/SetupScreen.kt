@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -104,7 +105,7 @@ import jp.miyavi.android.kobitolauncher.core.model.GlassKind
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
 import jp.miyavi.android.kobitolauncher.core.setup.SetupProgress
 import jp.miyavi.android.kobitolauncher.core.setup.SetupStep
-import jp.miyavi.android.kobitolauncher.core.wallpaper.BundledWallpaper
+import jp.miyavi.android.kobitolauncher.core.setup.SetupDraft
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperChoice
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget
 import jp.miyavi.android.kobitolauncher.feature.home.Faces
@@ -232,22 +233,27 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
     if (step != null) shown = step
 
     // ---- 壁紙と透過効果
-    var chosen by remember { mutableStateOf<WallpaperChoice?>(null) }
-    var kept by rememberSaveable { mutableStateOf<String?>(null) }
-    var touched by rememberSaveable { mutableStateOf(false) }
+    // 画面が作り直されても、アプリが終わっても、選んだところから続ける
+    val draft = app.setupDraft
+    var chosen by remember { mutableStateOf(draft.read().choice) }
+    var touched by remember { mutableStateOf(draft.read().touched) }
+    fun keep() { val now = SetupDraft.Kept(chosen, touched); app.scope.launch { draft.keep(now) } }
     var failed by remember { mutableStateOf(false) }
-    // 途中で画面が作り直されても、選んでいた付属の壁紙は残す
-    LaunchedEffect(Unit) { kept?.let { name -> BundledWallpaper.entries.firstOrNull { it.name == name } }?.let { w -> chosen = WallpaperChoice.Bundled(w); app.wallpaper.preview(chosen) } }
+    LaunchedEffect(Unit) {
+        val c = chosen
+        if (!app.wallpaper.preview(c) && chosen == c) { chosen = null; keep() }
+    }
     fun choose(c: WallpaperChoice) {
-        val before = chosen
+        if (step == null) return
         chosen = c; failed = false
-        kept = (c as? WallpaperChoice.Bundled)?.wallpaper?.name
         // 自分で透過効果を選ぶまでは、壁紙に合わせてぼかしをオンにする（FR-005）
         if (!touched) viewModel.updateSettings { it.copy(translucency = true, glassKind = GlassKind.Blur) }
-        scope.launch { if (!app.wallpaper.preview(c) && chosen == c) { chosen = before; failed = true } }
+        keep()
+        scope.launch { if (!app.wallpaper.preview(c) && chosen == c) { chosen = app.wallpaper.trying; failed = true; keep() } }
     }
     fun keepCurrent() {
-        chosen = null; kept = null
+        chosen = null
+        keep()
         if (!touched) viewModel.updateSettings { it.copy(translucency = false) }
         scope.launch { app.wallpaper.preview(null) }
     }
@@ -258,9 +264,21 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
         if (ended) return
         ended = true
         // 端末の壁紙を変えるのは、ここで 1 回だけ（FR-007）。画面を離れても最後まで設定する
-        if (chosen != null) app.scope.launch { if (!app.wallpaper.commit(WallpaperTarget.Home)) android.widget.Toast.makeText(context, R.string.wallpaper_pick_failed, android.widget.Toast.LENGTH_SHORT).show() }
+        val c = chosen
+        app.scope.launch {
+            if (c != null && !app.wallpaper.commit(c, WallpaperTarget.Home)) android.widget.Toast.makeText(app, R.string.wallpaper_pick_failed, android.widget.Toast.LENGTH_SHORT).show()
+            draft.clear()
+        }
         haptics.drop()
         setup.finish()
+    }
+    // 終わらせずに離れた（作り直しではない）: 試している壁紙をホームに残さない。次に開いたら、残したものから続ける
+    DisposableEffect(Unit) {
+        onDispose { if (!ended && (context as? Activity)?.isChangingConfigurations != true) {
+            draft.leave()
+            // 準備の途中でバックアップを戻すと、準備はそこで終わる
+            app.scope.launch { app.wallpaper.preview(null); if (setup.step.value == null) draft.clear() }
+        } }
     }
     fun go(by: Int) { if (!ended) SetupStep.entries.getOrNull(shown.ordinal + by)?.let(setup::go) }
     BackHandler(enabled = !ended) {
@@ -380,7 +398,7 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
                         SetupStep.Wallpaper -> {
                             WallpaperChoices(chosen, ::choose)
                             if (failed) Text(stringResource(R.string.wallpaper_pick_failed), style = MaterialTheme.typography.bodySmall, color = colors.error)
-                            TranslucencyChoice(settings.effect) { e -> touched = true; viewModel.updateSettings { it.withEffect(e) } }
+                            TranslucencyChoice(settings.effect) { e -> touched = true; keep(); viewModel.updateSettings { it.withEffect(e) } }
                         }
                         SetupStep.Calendar -> { Sample(R.string.setup_calendar_sample); Points(R.string.setup_calendar_point_views, R.string.setup_calendar_point_swipe); Promise(R.string.setup_calendar_privacy) }
                         SetupStep.Feed -> { Sample(R.string.setup_feed_sample); Points(R.string.setup_feed_point_rss, R.string.setup_feed_point_keep); Promise(R.string.setup_feed_privacy) }

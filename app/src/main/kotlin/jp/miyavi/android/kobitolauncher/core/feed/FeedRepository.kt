@@ -107,11 +107,11 @@ class FeedRepository(
         if (save) flush()
     }
 
-    /** まだ書いていない変化を書く。書けなければ画面にはそのまま出し、次の機会にまた書く。 */
-    private suspend fun flush() = withContext(NonCancellable) {
+    /** まだ書いていない変化を書く。書けなければ画面にはそのまま出し、次の機会にまた書く。全部書けていれば true。 */
+    private suspend fun flush(): Boolean = withContext(NonCancellable) {
         write.withLock {
-            if (!unsaved) return@withLock
-            unsaved = !file.write { _cache.value!! }
+            if (unsaved) unsaved = !file.write { _cache.value!! }
+            !unsaved
         }
     }
 
@@ -424,16 +424,16 @@ class FeedRepository(
         tidy()
     }
 
-    /** バックアップの保存した記事を、今ある記事に足す（消すことはない）。画像は、次にフィードを開いたときに取り直す。 */
-    suspend fun restoreSaved(articles: List<FeedArticle>) {
-        if (articles.isEmpty()) return
+    /** バックアップの保存した記事を、今ある記事に足す（消すことはない）。画像は、次にフィードを開いたときに取り直す。ファイルに書けたかを返す。 */
+    suspend fun restoreSaved(articles: List<FeedArticle>): Boolean {
+        if (articles.isEmpty()) return true
         val at = now()
-        update { c ->
+        update(save = false) { c ->
             val back = articles.associateBy { it.id }
             val here = c.articles.mapTo(HashSet()) { it.id }
             c.copy(articles = c.articles.map { if (it.id in back) it.copy(saved = true) else it } + articles.filter { it.id !in here }.map { it.copy(saved = true, time = minOf(it.time, at)) })
         }
-        tidy()
+        return flush().also { tidy() }
     }
 
     override suspend fun markRead(id: String) = update { c -> c.copy(articles = c.articles.map { if (it.id == id && !it.read) it.copy(read = true) else it }) }

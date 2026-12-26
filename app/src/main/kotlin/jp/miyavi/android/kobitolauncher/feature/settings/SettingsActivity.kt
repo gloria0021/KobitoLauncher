@@ -32,7 +32,9 @@ class SettingsActivity : ComponentActivity() {
      * （名指しで開くと、今のホームとは別にもう 1 つ作られる）。
      */
     private fun openWallpapers(defaultHome: Boolean) {
-        launcherApp.wallpaperRequest.value = true
+        // 準備がまだなら、準備の壁紙の画面へ（シートの頼みを残すと、準備が終わった後に急に開いた。コードレビュー 2026-12-26）
+        if (launcherApp.setup.step.value != null) launcherApp.setup.go(jp.miyavi.android.kobitolauncher.core.setup.SetupStep.Wallpaper)
+        else launcherApp.wallpaperRequest.value = true
         val home = if (defaultHome) android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)
         else android.content.Intent(this, jp.miyavi.android.kobitolauncher.LauncherActivity::class.java)
         startActivity(home.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))

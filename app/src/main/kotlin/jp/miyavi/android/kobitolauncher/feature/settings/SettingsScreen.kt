@@ -267,12 +267,22 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null, onWallpapers: (
             val (layout, hiddenSet, settings) = app.store.snapshot()
             // フィードを使っていない人に、記事の倉庫を作らせない
             val articles = if (jp.miyavi.android.kobitolauncher.core.feed.FeedRepository.hasAny(context)) app.feed.ready().articles else emptyList()
-            val ok = withContext(Dispatchers.IO) {
+            // 入りきらずに外した記事の数。書けなければ null
+            val left = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(BackupCodec.encode(layout, hiddenSet, settings, System.currentTimeMillis(), articles).toByteArray()) }
-                }.isSuccess
+                    val saved = BackupCodec.saved(articles)
+                    val bytes = BackupCodec.encode(layout, hiddenSet, settings, System.currentTimeMillis(), saved).toByteArray()
+                    // 自分で読み戻せないファイルは作らない
+                    check(bytes.size <= BackupCodec.MAX_BYTES) { "size" }
+                    checkNotNull(context.contentResolver.openOutputStream(uri)) { "open" }.use { it.write(bytes) }
+                    articles.count { it.saved } - saved.size
+                }.getOrNull()
             }
-            message = resources.getString(if (ok) R.string.backup_exported else R.string.backup_invalid)
+            message = when (left) {
+                null -> resources.getString(R.string.backup_export_failed)
+                0 -> resources.getString(R.string.backup_exported)
+                else -> resources.getString(R.string.backup_exported_left, left)
+            }
         }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -798,8 +808,9 @@ fun SettingsScreen(onBack: () -> Unit, start: StartPage? = null, onWallpapers: (
                         } else {
                             old.widgets()
                                 .forEach { if (!it.unbound) app.widgets.deleteId(it.appWidgetId) }
-                            if (result.saved.isNotEmpty()) app.feed.restoreSaved(result.saved)
-                            resources.getString(R.string.backup_import_done, result.skipped, result.widgets)
+                            val kept = result.saved.isEmpty() || app.feed.restoreSaved(result.saved)
+                            val done = resources.getString(R.string.backup_import_done, result.skipped, result.widgets)
+                            if (kept) done else done + "\n\n" + resources.getString(R.string.backup_import_saved_failed)
                         }
                     }
                 }) { Text(stringResource(R.string.ok)) }
@@ -1013,7 +1024,11 @@ internal fun <T> TextChoice(label: String, options: List<Pair<T, String>>, selec
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun <T> ConnectedChoice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+internal fun <T> ConnectedChoice(
+    options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier,
+    /** 選んでいないものの面の色。標準は surfaceContainer なので、同じ色のシートの上では一段濃い色を渡す（地に溶けて、別々のボタンに見えた。マスター指摘 2026-12-26）。 */
+    rest: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+) {
     val toggle = withToggleHaptics { }
     Row(
         modifier.fillMaxWidth().selectableGroup(),
@@ -1028,6 +1043,7 @@ internal fun <T> ConnectedChoice(options: List<Pair<T, String>>, selected: T, on
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
+                colors = androidx.compose.material3.ToggleButtonDefaults.toggleButtonColors(containerColor = rest),
                 modifier = Modifier.weight(1f).heightIn(min = Dimens.minTouchTarget).semantics { role = androidx.compose.ui.semantics.Role.RadioButton },
             ) { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }

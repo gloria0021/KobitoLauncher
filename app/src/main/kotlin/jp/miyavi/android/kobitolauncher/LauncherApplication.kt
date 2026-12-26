@@ -28,6 +28,8 @@ class LauncherApplication : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** はじめての起動の準備の進み。設定の保存（[store]）を作る前に決める。 */
     val setup by lazy { jp.miyavi.android.kobitolauncher.core.setup.SetupProgress.of(this) }
+    /** 準備で選んでいる途中の壁紙。準備の間だけ使う。 */
+    val setupDraft by lazy { jp.miyavi.android.kobitolauncher.core.setup.SetupDraft.of(this) }
     val store by lazy { LauncherStore(this, onReplaced = { setup.finish() }) }
     val apps by lazy { AppRepository(this, scope) }
     private val iconCache = lazy { IconCache(this) }

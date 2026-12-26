@@ -135,6 +135,18 @@ class BackupCodecTest {
         assertEquals(emptyList<FeedArticle>(), (BackupCodec.decode(old, 0) { _, _ -> true } as BackupCodec.Result.Ok).saved)
     }
 
+    /** 記事がどれだけ多くて長くても、書いたファイルは必ず読み戻せる大きさに収まる。新しいものから入る。 */
+    @Test fun keepsTheFileReadable() {
+        val long = FeedArticle(id = "", site = "https://a.example/feed", siteName = "a", title = "題".repeat(900), summary = "\"文\n".repeat(4000), link = "", time = 0, feedImage = "https://a.example/" + "x".repeat(9000), saved = true)
+        val many = List(1200) { long.copy(link = "https://a.example/$it", time = it.toLong()) } + long.copy(link = "https://a.example/" + "y".repeat(9000), time = 9999)
+        val saved = BackupCodec.saved(many)
+        assertTrue(saved.isNotEmpty() && saved.size < many.size)
+        assertEquals("https://a.example/1199", saved.first().link); assertEquals(null, saved.first().feedImage)
+        val text = BackupCodec.encode(HomeLayout(), emptySet(), LauncherSettings(), 1, saved)
+        assertTrue(text.toByteArray().size <= BackupCodec.MAX_BYTES)
+        assertEquals(saved, (BackupCodec.decode(text, 0) { _, _ -> true } as BackupCodec.Result.Ok).saved)
+    }
+
     /** 書き換えられたファイルの記事は、https の場所のものだけを受け付け、番号は場所から作り直す。 */
     @Test fun cleansSavedArticles() {
         val a = FeedArticle(id = "x", site = "file:///etc", siteName = "a", title = "一", link = "https://a.example/1?utm_source=z", time = -5, feedImage = "content://b/c", saved = true)

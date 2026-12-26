@@ -155,22 +155,29 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
         }
     }
 
-    /** 試している壁紙を、手元に保存して端末の壁紙にする。成功したら true。失敗したら元の壁紙に戻す。試していなければ何もしない。 */
-    suspend fun commit(target: WallpaperTarget): Boolean {
-        val chosen = trial.value ?: return true
-        return turn.withLock {
-            val bitmap = chosen.ready.bitmap.asAndroidBitmap()
-            val id = withContext(Dispatchers.IO) { runCatching { store(bitmap, chosen.choice, target) }.getOrNull() }
-            if (id != null) {
-                // 見えている絵をそのまま引き継ぐ（読み直すと、同じ絵がもう一度広がって出る）
-                job?.cancel()
-                checkedId = id
-                _state.value = WallpaperState.Ready(chosen.ready.bitmap, id)
-            }
-            if (trial.value === chosen) trial.value = null
-            if (id == null) refresh(force = true)
-            id != null
+    /** 今ホームに試しに見せている壁紙。読めなかったときに、選んだ印をここへ戻す。 */
+    val trying: WallpaperChoice? get() = trial.value?.choice
+
+    /**
+     * [choice] を、手元に保存して端末の壁紙にする。成功したら true。失敗したら元の壁紙に戻す。
+     * まだ読み込んでいる途中でも、読み終わりを待ってその絵を設定する（選んですぐ決めると、設定されない・前に試した絵が設定されることがあった。
+     * コードレビュー 2026-12-26）。
+     */
+    suspend fun commit(choice: WallpaperChoice, target: WallpaperTarget): Boolean = turn.withLock {
+        val image = trial.value?.takeIf { it.choice == choice }?.ready?.bitmap
+            ?: withContext(Dispatchers.IO) { runCatching { cut(choice).asImageBitmap() }.getOrNull() }
+        val id = image?.let { withContext(Dispatchers.IO) { runCatching { store(it.asAndroidBitmap(), choice, target) }.getOrNull() } }
+        if (id != null) {
+            // 見えている絵をそのまま引き継ぐ（読み直すと、同じ絵がもう一度広がって出る）
+            job?.cancel()
+            checkedId = id
+            _state.value = WallpaperState.Ready(image, id)
         }
+        // 順番を待っていた試しは、もう出さない
+        trials++
+        trial.value = null
+        if (id == null) refresh(force = true)
+        id != null
     }
 
     /**

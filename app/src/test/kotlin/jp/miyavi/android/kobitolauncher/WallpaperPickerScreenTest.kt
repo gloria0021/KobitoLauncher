@@ -2,6 +2,7 @@ package jp.miyavi.android.kobitolauncher
 
 import android.app.WallpaperManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.getOrNull
 import androidx.core.view.WindowCompat
 import jp.miyavi.android.kobitolauncher.core.model.AppItem
 import jp.miyavi.android.kobitolauncher.core.model.AppKey
@@ -9,6 +10,8 @@ import jp.miyavi.android.kobitolauncher.core.model.Cell
 import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
 import jp.miyavi.android.kobitolauncher.core.model.Page
+import jp.miyavi.android.kobitolauncher.core.wallpaper.BundledWallpaper
+import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperChoice
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -69,11 +72,51 @@ class WallpaperPickerScreenTest {
         s.choose("黒に光")
         s.shot("wp3_glow")
         val picture = (shown() as WallpaperState.Ready).bitmap
-        runBlocking { assertTrue(app.wallpaper.commit(jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
+        runBlocking { assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Glow), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
         // 見えていた絵をそのまま引き継ぐ（もう一度広がる演出を出さない）
         assertTrue((shown() as WallpaperState.Ready).bitmap === picture)
         assertTrue(app.filesDir.resolve("wallpaper/home.jpg").exists())
         assertEquals(manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM).toString(), app.filesDir.resolve("wallpaper/system-id").readText())
+    }
+
+    /** 読み込みを待たずに決めても、選んだ絵が設定される（前に試した絵や、何も設定されないままにならない）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.fast"]) fun setsWhatWasChosenLast() = home { s, _ ->
+        val home = jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home
+        runBlocking {
+            assertTrue(app.wallpaper.preview(WallpaperChoice.Bundled(BundledWallpaper.Olive)))
+            val tried = (shown() as WallpaperState.Ready).bitmap
+            assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Blue), home))
+            assertFalse((shown() as WallpaperState.Ready).bitmap === tried)
+            assertNull(app.wallpaper.trying)
+            // 読めない写真は、成功したことにしない
+            assertFalse(app.wallpaper.commit(WallpaperChoice.Photo(android.net.Uri.parse("content://none/1")), home))
+        }
+    }
+
+    /** 透過効果を変えて元に戻してから壁紙だけ決めても、試しの見た目が残らない。閉じかけをつかんでも、必ず閉じる。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.trace"]) fun leavesNoTrialBehind() = home { s, _ ->
+        s.open()
+        s.tap("ガラス"); s.pass(400); s.tap("ぼかし"); s.pass(400)
+        s.choose("黒に光")
+        s.tap("設定"); s.pass(400)
+        // 場所を聞く画面は別の窓なので、そこの指で押す
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val inside = ScreenDriver(dialog.window!!)
+        inside.tap("ホーム画面"); s.pass(2500)
+        assertNull(s.find("写真から選ぶ"))
+        runBlocking { app.store.updateSettings { it.copy(glassKind = jp.miyavi.android.kobitolauncher.core.model.GlassKind.Glass) } }
+        s.pass(600)
+        s.open()
+        s.shot("wp4_reopen")
+        // 今の保存（ガラス）が選ばれている
+        assertTrue(s.selected("ガラス"))
+        s.tapFast(s.find("閉じる")!!.boundsInRoot.center); s.pass(30)
+        s.swipe(s.at(0.5f, 0.75f), s.at(0.5f, 0.7f)); s.pass(1500)
+        assertNull(s.find("写真から選ぶ"))
+    }
+
+    private fun ScreenDriver.selected(text: String): Boolean = generateSequence(find(text)) { it.parent }.any { n ->
+        n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState) == androidx.compose.ui.state.ToggleableState.On || n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true
     }
 
     private companion object { const val SCREEN = "ja-w411dp-h914dp-night-420dpi" }

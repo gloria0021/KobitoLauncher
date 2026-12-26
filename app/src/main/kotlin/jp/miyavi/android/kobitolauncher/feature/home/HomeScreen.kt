@@ -718,7 +718,17 @@ fun HomeScreen(
             }
         }
     }
-    // システムの壁紙の位置も同じ値で合わせる（アプリの起動・戻りの間に見えるため。research R2）
+    // ランチャーで選んだ壁紙でも、ふだん画面に見せるのは端末の壁紙そのもの（同じ絵）。自分の絵は、透過効果が映す元としてだけ描く。
+    // アプリから戻る間、端末は壁紙を少しずつ広げ、どこまで広げるかは端末ごとに違って公開されていない。自分の絵に入れ替えると、どの時点でも
+    // 大きさの差が見えた（1.0 倍でも 1.1 倍でもずれた。マスター指摘 2026-12-26）。
+    // 端末の壁紙と絵が違うとき（試している・ぼかしている・準備の見本・広い画面）は自分の絵を見せ、見せたらホームを離れるまで戻さない
+    val ownNow = rememberUpdatedState(staged || two || settings.wallpaperBlur > 0 || ((state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id ?: 0) < 0)
+    var ownKept by remember { mutableStateOf(false) }
+    val ownShown = { ownNow.value || ownKept }
+    LaunchedEffect(homeOwner) {
+        homeOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { ownKept = ownNow.value; snapshotFlow { ownNow.value }.first { it }; ownKept = true }
+    }
+    // システムの壁紙の位置も同じ値で合わせる（research R2）
     val wallpaperScroll = settings.wallpaperScroll
     LaunchedEffect(pager, view, wallpaperScroll) {
         val wm = WallpaperManager.getInstance(context)
@@ -728,9 +738,9 @@ fun HomeScreen(
                 wm.setWallpaperOffsetSteps(if (wallpaperScroll && count > 1) 1f / (count - 1) else 1f, 1f)
             }
         }
-        // 壁紙を自分で描いているときは、後ろのシステムの壁紙は見えない。ページ送りの間は送らず、止まったら 1 回だけ合わせる
+        // 自分の絵を見せているときは、後ろのシステムの壁紙は見えない。ページ送りの間は送らず、止まったら 1 回だけ合わせる
         // （毎フレーム送ると、見えない壁紙のために OS とのやり取りが続いた。レビュー 2026-12-22）
-        snapshotFlow { if (stateRef.value.wallpaperImage != null && pager.isScrollInProgress) null else wallpaperFraction(pager, wallpaperScroll) }
+        snapshotFlow { if (stateRef.value.wallpaperImage != null && ownShown() && pager.isScrollInProgress) null else wallpaperFraction(pager, wallpaperScroll) }
             .filterNotNull().distinctUntilChanged().conflate().collect { fraction ->
             val token = view.windowToken ?: return@collect
             wm.setWallpaperOffsets(token, fraction, 0.5f)
@@ -819,22 +829,6 @@ fun HomeScreen(
     // ランチャーで選んだ壁紙を描けていないときは、壁紙のぼかしを OS に任せる（窓の後ろ全体。いつもは「壁紙をぼかす」の段、
     // アプリ一覧・フォルダを開くほど深く）。OS がぼかしを切っているとき（省電力モードなど）は、開く割合で暗くする
     val windowDepth = remember { WindowDepth() }
-    // アプリから戻る間は、端末が後ろの壁紙を少しずつ広げている。自分の絵は動かせないので、広がり終わるまで隠して端末の壁紙を見せ、
-    // 同じ大きさになってから入れ替える（毎回、壁紙の大きさが変わって見えた。マスター指摘 2026-12-26）。
-    // 端末の壁紙と絵が違うとき（試している・ぼかしている・準備の見本・広い画面）は隠さない
-    val ownWallpaper = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val ownAlways = rememberUpdatedState(staged || two || settings.wallpaperBlur > 0 || ((state.wallpaper as? jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState.Ready)?.id ?: 0) < 0)
-    val focusInfo = LocalWindowInfo.current
-    val ownSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    LaunchedEffect(homeOwner, focusInfo) {
-        homeOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (ownWallpaper.floatValue >= 1f) return@repeatOnLifecycle
-            withTimeoutOrNull(WALLPAPER_FOCUS_MS) { snapshotFlow { focusInfo.isWindowFocused }.first { it } }
-            // さわり始めたら待たない（ページ送りの間、端末の壁紙は動かない）
-            withTimeoutOrNull(WALLPAPER_SETTLE_MS) { snapshotFlow { pager.isScrollInProgress || drawer.progress.value > 0f || feedDepth() > 0f }.first { it } }
-            androidx.compose.animation.core.animate(ownWallpaper.floatValue, 1f, animationSpec = ownSpec) { v, _ -> ownWallpaper.floatValue = v.coerceIn(0f, 1f) }
-        }
-    }
     WindowBehindBlur(
         base = WALLPAPER_BLUR_STEP * settings.wallpaperBlur,
         // 透過効果を切っていたら、開いても深くしない（壁紙をぼかすの段だけ）
@@ -972,7 +966,6 @@ fun HomeScreen(
                     }
                     widgetTapId = null
                 }
-                Lifecycle.Event.ON_STOP -> ownWallpaper.floatValue = 0f
                 Lifecycle.Event.ON_RESUME -> if (launchDepth.value > 0f || launchDepth.targetValue > 0f || flight.itemId != null) {
                     flight.clear(scope)
                     scope.launch {
@@ -1313,9 +1306,9 @@ fun HomeScreen(
         ) {
             // 1 層目: ランチャーで選んだ壁紙（描けるときだけ。透かす元）。描けなければシステムの壁紙が窓の後ろに透ける
             if (wallpaperImage != null) {
-                // 端末の壁紙を見せている間も、暗さは同じにする（自分の絵が濃くなると、この下に隠れる）
+                // 端末の壁紙を見せている間も、暗さは同じにする（自分の絵を見せると、この下に隠れる）
                 if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (ownAlways.value) 1f else ownWallpaper.floatValue }) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (ownShown()) 1f else 0f }) {
                     WallpaperLayer(
                         wallpaperImage, pager, dim, scroll = settings.wallpaperScroll,
                         modifier = Modifier.glassSource(hazeState, HAZE_KEY_WALLPAPER, 0f).glassSource(original.haze, HAZE_KEY_WALLPAPER, 0f),
@@ -2614,7 +2607,3 @@ private const val LIGHT_BACK = 0.4f
 
 /** フォルダの列のアイコンの大きさ（設定のアイコンの大きさを掛ける）。 */
 internal val SLIDE_ICON = 52.dp
-
-/** ホームに戻ってから、端末の壁紙が広がり終わるまで待つ長さと、戻る動きが終わる（窓が前に出る）のを待つ上限。 */
-private const val WALLPAPER_SETTLE_MS = 900L
-private const val WALLPAPER_FOCUS_MS = 2000L

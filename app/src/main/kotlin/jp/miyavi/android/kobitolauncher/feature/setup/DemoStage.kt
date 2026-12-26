@@ -1,5 +1,11 @@
 package jp.miyavi.android.kobitolauncher.feature.setup
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -61,26 +67,42 @@ class DemoHand internal constructor(private val clock: DemoClock, private val vi
     internal var spent = 0f
 
     /** 始めてから [ms] たつまで待つ（並んだ見本の始まりをそろえる）。 */
-    suspend fun until(ms: Int) { if (ms > spent) run((ms - spent).toInt().coerceAtLeast(1)) }
+    suspend fun until(ms: Int) { if (ms > spent) rest((ms - spent).toInt().coerceAtLeast(1)) }
+
+    /** 見えていて、前に出ている（[DemoStage] が決める）。 */
+    internal var awake by mutableStateOf(true)
+    private val stopped get() = clock.paused || !awake
+
+    /** 止まっていれば、続くまで眠る（画面の書き換えを頼み続けない）。 */
+    private suspend fun going() { if (stopped) snapshotFlow { stopped }.first { !it } }
 
     /** [ms] の間、[onFrame] に進み具合（0〜1）を渡す。止めている間は進まない。 */
-    suspend fun run(ms: Int, onFrame: (Float) -> Unit = {}) {
+    private suspend fun run(ms: Int, onFrame: (Float) -> Unit) {
         var gone = 0f
         var last = withFrameNanos { it }
         while (gone < ms) {
+            if (stopped) { going(); last = withFrameNanos { it } }
             val now = withFrameNanos { it }
-            if (!clock.paused) {
-                val step = ((now - last) / 1e6f).coerceAtMost(LONG_FRAME_MS)
-                gone += step; spent += step
-                onFrame((gone / ms).coerceIn(0f, 1f))
-            }
+            val step = ((now - last) / 1e6f).coerceAtMost(LONG_FRAME_MS)
+            gone += step; spent += step
+            onFrame((gone / ms).coerceIn(0f, 1f))
             last = now
         }
     }
 
-    suspend fun rest(ms: Int) = run(ms)
+    /** 何も動かさずに [ms] 待つ。時計だけで待ち、画面は書き換えない。 */
+    suspend fun rest(ms: Int) {
+        var left = ms.toLong()
+        while (left > 0) {
+            going()
+            val from = System.nanoTime()
+            withTimeoutOrNull(left) { snapshotFlow { stopped }.first { it } }
+            val passed = ((System.nanoTime() - from) / 1_000_000).coerceIn(1, left)
+            left -= passed; spent += passed
+        }
+    }
 
-    suspend fun appear(to: Offset) { at = to; visible = true; run(APPEAR_MS) }
+    suspend fun appear(to: Offset) { at = to; visible = true; rest(APPEAR_MS) }
 
     /** 指を置く。[touch] が false なら絵だけ（中身には送らない）。 */
     suspend fun press(touch: Boolean = true) {
@@ -106,7 +128,7 @@ class DemoHand internal constructor(private val clock: DemoClock, private val vi
         withFrameNanos { }
     }
 
-    suspend fun vanish(after: Int = 120) { run(after); visible = false }
+    suspend fun vanish(after: Int = 120) { rest(after); visible = false }
 
     /** 途中で終わったとき、押したままにしない。 */
     internal fun drop() {
@@ -139,6 +161,8 @@ fun DemoStage(
     /** 指の丸の半径（見本は縮めて描くので、その分だけ大きくする）。 */
     finger: Dp = 20.dp,
     still: (suspend DemoHand.() -> Unit)? = null,
+    /** 送って画面の外へ出たら止める（層だけで動かす面の中では、場所の変化が届かないので使わない）。 */
+    scrolls: Boolean = false,
     script: suspend DemoHand.() -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -148,6 +172,9 @@ fun DemoStage(
     val body by rememberUpdatedState(content)
     val play by rememberUpdatedState(script)
     val pose by rememberUpdatedState(still)
+    var seen by remember { mutableStateOf(true) }
+    val front by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    androidx.compose.runtime.SideEffect { hand.awake = seen && front.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
     LaunchedEffect(host, hand, removed) {
         val view = host ?: return@LaunchedEffect
         try {
@@ -161,7 +188,7 @@ fun DemoStage(
     val down = animateFloatAsState(if (hand.pressed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "demoHandDown")
     val colors = MaterialTheme.colorScheme
     val face = colors.inverseSurface.takeIf { it.red + it.green + it.blue > 1.5f } ?: colors.inverseOnSurface
-    Box(modifier) {
+    Box(if (scrolls) modifier.onGloballyPositioned { seen = !it.boundsInWindow().isEmpty } else modifier) {
         AndroidView(
             factory = { context ->
                 ComposeView(context).apply {

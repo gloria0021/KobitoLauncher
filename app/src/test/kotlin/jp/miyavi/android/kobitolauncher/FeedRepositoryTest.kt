@@ -269,7 +269,7 @@ class FeedRepositoryTest {
         asked.clear()
         val one = r.cache.value!!.articles.first { it.title == "a 1" }
         val far = FeedArticle(id = "https://z.example/9", site = "https://z.example/feed", siteName = "z", title = "z 9", summary = "説明がある", link = "https://z.example/9", time = clock + 99, feedImage = "https://img.example/9.png")
-        r.restoreSaved(listOf(one.copy(read = false, picture = null), far))
+        assertTrue(r.restoreSaved(listOf(one.copy(read = false, picture = null), far)))
         val now = r.cache.value!!.articles
         assertEquals(setOf("a 1", "a 2", "z 9"), now.map { it.title }.toSet())
         assertEquals(setOf("a 1", "z 9"), now.filter { it.saved }.map { it.title }.toSet())

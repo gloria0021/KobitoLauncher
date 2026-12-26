@@ -25,8 +25,9 @@ import java.time.Duration
  * Compose の時計と設定の保存先はプロセスに 1 つで、同じ環境の 2 本目からは前の試験のものが残って動かない。
  * 使う試験は 1 本ごとに `@Config(instrumentedPackages = ["ほかと重ならない名前"])` を付け、別の環境（クラスローダー）で動かす。
  */
-class ScreenDriver(activity: Activity) {
-    val decor: View = activity.window.decorView
+class ScreenDriver(window: android.view.Window) {
+    constructor(activity: Activity) : this(activity.window)
+    val decor: View = window.decorView
 
     /** 画面の時計を進める。長押しの判定とお知らせの時間切れは実時間で待つので、同じだけ実際にも待つ。 */
     fun pass(ms: Long) = repeat((ms / 16).toInt().coerceAtLeast(1)) {

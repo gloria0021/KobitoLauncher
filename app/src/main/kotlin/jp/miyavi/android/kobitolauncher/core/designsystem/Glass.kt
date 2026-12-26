@@ -452,8 +452,8 @@ private fun Modifier.glassBevel(shape: androidx.compose.ui.graphics.Shape, scrim
 private const val WALLPAPER_TRAVEL = 0.5f
 
 /**
- * 止まっているホームで、端末が壁紙を描く倍率（画面の真ん中から広げる。AOSP の config_wallpaperMaxScale）。自分で描く絵も同じ大きさにする。
- * そろえないと、アプリから戻るたびに、後ろの端末の壁紙と大きさが違って見えた（マスター指摘 2026-12-26）。
+ * 端末が、止まっているホームの壁紙を描く倍率の目安（画面の真ん中から広げる。AOSP の値で、端末によって違う）。透過効果が映す絵の位置を、
+ * 後ろに見えている端末の壁紙に近づける。画面に見せるのは端末の壁紙なので、ここが少し違っても壁紙の大きさは変わらない。
  */
 private const val WALLPAPER_ZOOM = 1.1f
 

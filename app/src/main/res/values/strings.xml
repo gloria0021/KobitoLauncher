@@ -205,6 +205,9 @@
     <string name="backup_import_confirm_saved">Saved articles added to the ones you already have: %1$d.</string>
     <string name="backup_import_done">Imported. Apps and widgets not on this device skipped: %1$d. Widgets placed again when you return to Home: %2$d (you may be asked for permission).</string>
     <string name="backup_invalid">This file can’t be imported. Nothing was changed.</string>
+    <string name="backup_export_failed">Couldn’t export. Check the location and try again.</string>
+    <string name="backup_exported_left">Exported. Saved articles left out because they didn’t fit: %1$d.</string>
+    <string name="backup_import_saved_failed">Saved articles couldn’t be written to this device. Check free space and import again.</string>
     <string name="backup_exported">Exported</string>
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>

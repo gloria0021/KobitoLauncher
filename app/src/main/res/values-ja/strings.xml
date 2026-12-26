@@ -202,6 +202,9 @@
     <string name="backup_import_confirm_saved">保存した記事 %1$d 件は、今ある記事に足します。</string>
     <string name="backup_import_done">インポートしました。この端末に無いアプリ・ウィジェット %1$d 個を飛ばしました。ウィジェット %2$d 個はホームに戻ると置き直します（許可を求められることがあります）。</string>
     <string name="backup_invalid">このファイルはインポートできません。何も変えていません。</string>
+    <string name="backup_export_failed">エクスポートできませんでした。保存先を確かめて、もう一度試してください。</string>
+    <string name="backup_exported_left">エクスポートしました。保存した記事のうち %1$d 件は、入りきらないため入れていません。</string>
+    <string name="backup_import_saved_failed">保存した記事は、端末に書き込めませんでした。空き容量を確かめて、もう一度インポートしてください。</string>
     <string name="backup_exported">エクスポートしました</string>
     <string name="ok">OK</string>
     <string name="cancel">キャンセル</string>

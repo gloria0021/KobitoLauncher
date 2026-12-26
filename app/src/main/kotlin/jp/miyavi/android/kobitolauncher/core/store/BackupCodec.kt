@@ -42,8 +42,11 @@ object BackupCodec {
 
     /** 読めるファイルの上限（バイト）。誤って大きなファイルを選んでも、メモリを使い切らない。 */
     const val MAX_BYTES = 16 * 1024 * 1024
-    /** 入れる保存した記事の数の上限（新しい順。文が長くても [MAX_BYTES] に収まる数）。 */
+    /** 入れる保存した記事の数と、合わせた大きさの上限（新しい順。残りは配置と設定の分。書いたファイルは必ず読み戻せる）。 */
     internal const val MAX_SAVED = 1000
+    internal const val MAX_SAVED_BYTES = 12 * 1024 * 1024
+    /** 記事・画像の場所の長さの上限。 */
+    private const val MAX_LINK = 4096
     /** 1 つのファイルに入れてよい要素の数の上限。 */
     private const val MAX_ITEMS = 5000
     private const val MAX_PAGES = 100
@@ -105,14 +108,17 @@ object BackupCodec {
      * 保存した記事だけを、ほかの端末でも使える形にそろえる。画像の絵は手元のファイルなので外し、戻した先で取り直す。
      * 人が書き換えたファイルも来るので、場所は https だけを受け付け、番号は場所から作り直し、文は受け取るときと同じ長さに切る。
      */
-    private fun saved(articles: List<FeedArticle>): List<FeedArticle> = articles.asSequence().filter { it.saved }.mapNotNull { a ->
-        val link = FeedText.https(a.link) ?: return@mapNotNull null
+    fun saved(articles: List<FeedArticle>): List<FeedArticle> = articles.asSequence().filter { it.saved }.mapNotNull { a ->
+        val link = FeedText.https(a.link)?.takeIf { it.length <= MAX_LINK } ?: return@mapNotNull null
         a.copy(
-            id = FeedText.articleId(link), site = FeedText.https(a.site).orEmpty(), siteName = a.siteName.take(LauncherSettings.FEED_NAME_MAX),
+            id = FeedText.articleId(link), site = FeedText.https(a.site)?.takeIf { it.length <= MAX_LINK }.orEmpty(), siteName = a.siteName.take(LauncherSettings.FEED_NAME_MAX),
             title = a.title.take(FeedText.TITLE_MAX), summary = a.summary.take(FeedText.SUMMARY_MAX), link = link,
-            time = a.time.coerceAtLeast(0), feedImage = a.feedImage?.let(FeedText::https), picture = null,
+            time = a.time.coerceAtLeast(0), feedImage = a.feedImage?.let(FeedText::https)?.takeIf { it.length <= MAX_LINK }, picture = null,
         )
-    }.sortedByDescending { it.time }.distinctBy { it.id }.take(MAX_SAVED).toList()
+    }.sortedByDescending { it.time }.distinctBy { it.id }.take(MAX_SAVED).toList().let { list ->
+        var bytes = 0
+        list.takeWhile { bytes += LauncherJson.encodeToString(it).encodeToByteArray().size + 1; bytes <= MAX_SAVED_BYTES }
+    }
 
     /**
      * 読み込む。壊れたファイル・形式の違うファイルは Invalid（何も変えない）。

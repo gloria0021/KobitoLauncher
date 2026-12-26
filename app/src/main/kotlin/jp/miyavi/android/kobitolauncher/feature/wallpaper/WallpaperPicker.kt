@@ -203,7 +203,7 @@ fun LauncherSettings.withEffect(e: Translucency) = copy(
 @Composable
 fun TranslucencyChoice(selected: Translucency, onSelect: (Translucency) -> Unit) = ConnectedChoice(
     listOf(Translucency.Blur to stringResource(R.string.glass_kind_blur), Translucency.Glass to stringResource(R.string.glass_kind_glass), Translucency.None to stringResource(R.string.setup_effect_none)),
-    selected, onSelect,
+    selected, onSelect, rest = MaterialTheme.colorScheme.surfaceContainerHighest,
 )
 
 /**
@@ -250,7 +250,7 @@ fun WallpaperPickerSheet(
     val tryLook by rememberUpdatedState(onTry)
     val start = remember { settings }
     var look by remember { mutableStateOf(start) }
-    fun tune(next: LauncherSettings) { look = next; tryLook(next) }
+    fun tune(next: LauncherSettings) { if (closing) return; look = next; tryLook(next) }
     /** 決めた（片付けるときに、元の壁紙へ戻さない）。 */
     val decided = remember { booleanArrayOf(false) }
     DisposableEffect(app) { onDispose { if (!decided[0]) { tryLook(null); app.scope.launch { app.wallpaper.preview(null) } } } }
@@ -260,8 +260,8 @@ fun WallpaperPickerSheet(
         closing = true
         if (!decided[0]) { tryLook(null); app.scope.launch { app.wallpaper.preview(null) } }
         scope.launch {
-            if (removed) progress.snapTo(0f) else progress.animateTo(0f, spatial, initialVelocity = velocity)
-            done()
+            // 途中で動きが取り消されても、必ず片付ける（閉じかけをつかむと、閉じることも戻すこともできなくなった。コードレビュー 2026-12-26）
+            try { if (removed) progress.snapTo(0f) else progress.animateTo(0f, spatial, initialVelocity = velocity) } finally { done() }
         }
     }
     fun rest(low: Boolean, velocity: Float = 0f) {
@@ -284,9 +284,10 @@ fun WallpaperPickerSheet(
     fun decide(target: WallpaperTarget?) {
         if (closing) return
         decided[0] = true
-        if (look != start) onCommit(look)
+        if (look != start) onCommit(look) else tryLook(null)
         // 画面を離れても最後まで設定する（アプリの寿命のスコープ）
-        if (target != null) app.scope.launch { if (!app.wallpaper.commit(target)) failed() }
+        val c = chosen
+        if (target != null && c != null) app.scope.launch { if (!app.wallpaper.commit(c, target)) failed() }
         haptics.drop()
         close()
     }
@@ -312,12 +313,13 @@ fun WallpaperPickerSheet(
                 // シートの上は、後ろに指を渡さない。下へ引くと、持ち手と見出しを残して止まり、そこからさらに引くと閉じる
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 .draggable(
-                    rememberDraggableState { d -> scope.launch { progress.snapTo((progress.value - d / height).coerceIn(0f, 1f)) } }, Orientation.Vertical,
-                    onDragStarted = { progress.stop() },
+                    rememberDraggableState { d -> if (!closing) scope.launch { progress.snapTo((progress.value - d / height).coerceIn(0f, 1f)) } }, Orientation.Vertical, enabled = !closing,
+                    onDragStarted = { if (!closing) progress.stop() },
                     onDragStopped = { v ->
                         val low = low()
                         val p = progress.value
                         when {
+                            closing -> Unit
                             v < -fling -> rest(false, -v / height)
                             // 下げた所から下へ払う・半分より下まで引くと閉じる
                             p < low * CLOSE_SHARE || v > fling && lowered && p <= low -> close(-v / height)
@@ -356,9 +358,10 @@ fun WallpaperPickerSheet(
                 verticalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
                 WallpaperChoices(chosen, onChoose = { c ->
-                    val before = chosen
-                    chosen = c
-                    scope.launch { if (!app.wallpaper.preview(c)) { if (chosen == c) chosen = before; failed() } }
+                    if (!closing) {
+                        chosen = c
+                        scope.launch { if (!app.wallpaper.preview(c) && chosen == c) { chosen = app.wallpaper.trying; failed() } }
+                    }
                 })
                 val on = look.translucency
                 val glass = look.glassKind == GlassKind.Glass
