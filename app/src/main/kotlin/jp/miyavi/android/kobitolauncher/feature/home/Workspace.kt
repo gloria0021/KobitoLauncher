@@ -66,15 +66,14 @@ fun WallpaperLayer(image: ImageBitmap, pager: PagerState, dim: Float, scroll: Bo
     var shownKey by remember { mutableStateOf(revealKey) }
     val reveal = remember { Animatable(1f) }
     LaunchedEffect(image, revealKey) {
-        // ID が先に変わり、ぼかした絵が後から届く。絵が届くまで待つ（古い絵で広げない）
-        if (revealKey != shownKey && image === base && !removed) return@LaunchedEffect
-        if (revealKey == shownKey || removed) {
+        // 絵と ID は一組で届く。広がる途中で元の絵に戻ったら、途中の絵を片付ける（閉じた後も、円の中に残った。コードレビュー 2026-12-26）
+        if (revealKey == shownKey && incoming == null || image === base || removed) {
             shownKey = revealKey; base = image; incoming = null
             return@LaunchedEffect
         }
         shownKey = revealKey
-        incoming = image
-        reveal.snapTo(0f)
+        // 広がっている途中の絵のまま ID だけ変わった（決めた）なら、続きから広げる
+        if (image !== incoming) { incoming = image; reveal.snapTo(0f) }
         reveal.animateTo(1f, LargeMotionScheme.slowSpatialSpec())
         base = image
         incoming = null

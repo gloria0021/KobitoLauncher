@@ -62,6 +62,8 @@ data class HomeUiState(
     val wallpaper: WallpaperState = WallpaperState.Unknown,
     /** ランチャーで選んだ壁紙（調整＝ぼかし済み）。描けないときは null（システムの壁紙が窓の後ろに透ける）。 */
     val wallpaperImage: ImageBitmap? = null,
+    /** [wallpaperImage] の壁紙の ID。[wallpaper] の ID は絵より先に変わるので、絵と一組で届くこちらで入れ替わりを見分ける。 */
+    val wallpaperImageId: Int? = null,
     /** アプリ一覧の後ろに重ねる、ぼかし済みの壁紙（1/4 の大きさ）。 */
     val wallpaperDepth: ImageBitmap? = null,
     /** ランチャーで選んだ壁紙の一番下あたり（検索のピルの後ろ）の色。 */
@@ -122,17 +124,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun setVisible(value: Boolean) { visible.value = value }
 
     // 非表示中の変更は復帰時にまとめる。同じ入力なら保持している画像を再利用する。
-    private val blurredWallpaper = combine(
+    private val pictured = combine(
         app.wallpaper.shown,
         latestSettings.map { it.wallpaperBlur }.distinctUntilChanged(),
         visible,
     ) { state, blur, active -> if (active || state == WallpaperState.Unknown) state to blur else null }
         .filterNotNull().distinctUntilChanged().map { (state, blur) ->
-            (state as? WallpaperState.Ready)?.let { WallpaperSource.blurred(it.bitmap, blur) }
+            (state as? WallpaperState.Ready)?.let { WallpaperSource.blurred(it.bitmap, blur) to it.id }
         }.flowOn(Dispatchers.Default)
         // 1 回作ったものを、表示・奥行き・下の色の 3 か所で分け合う（別々に作っていて、約 45MB を 3 回使っていた。コードレビュー 2026-12-19）。
         // ホームが見えていない間も覚えておき、戻ったときに作り直さない
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /** 絵だけ（ID だけが変わったときは、下の色やぼけた絵を作り直さない）。 */
+    private val blurredWallpaper = pictured.map { it?.first }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val depthWallpaper = combine(
         blurredWallpaper,
@@ -201,8 +205,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val state: StateFlow<HomeUiState> = combine(
-        combine(base, app.wallpaper.shown, blurredWallpaper, depthWallpaper, app.powerSave.powerSave) { s, wp, img, depth, ps ->
-            s.copy(wallpaper = wp, wallpaperImage = img, wallpaperDepth = depth, powerSave = ps)
+        combine(base, app.wallpaper.shown, pictured, depthWallpaper, app.powerSave.powerSave) { s, wp, img, depth, ps ->
+            s.copy(wallpaper = wp, wallpaperImage = img?.first, wallpaperImageId = img?.second, wallpaperDepth = depth, powerSave = ps)
         },
         wallpaperBottom,
         wallpaperBands,

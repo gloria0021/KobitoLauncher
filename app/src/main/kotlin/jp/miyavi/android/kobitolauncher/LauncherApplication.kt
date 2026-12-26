@@ -30,7 +30,14 @@ class LauncherApplication : Application() {
     val setup by lazy { jp.miyavi.android.kobitolauncher.core.setup.SetupProgress.of(this) }
     /** 準備で選んでいる途中の壁紙。準備の間だけ使う。 */
     val setupDraft by lazy { jp.miyavi.android.kobitolauncher.core.setup.SetupDraft.of(this) }
-    val store by lazy { LauncherStore(this, onReplaced = { setup.finish() }) }
+    val store by lazy { LauncherStore(this, onReplaced = ::endSetup) }
+
+    /** バックアップを戻したら準備は終わり。準備の画面が開いていなくても、選びかけの壁紙と写真の写しを片付ける。 */
+    private fun endSetup() {
+        if (setup.step.value == null) return
+        setup.finish()
+        scope.launch { wallpaper.preview(null); setupDraft.clear() }
+    }
     val apps by lazy { AppRepository(this, scope) }
     private val iconCache = lazy { IconCache(this) }
     val icons by iconCache

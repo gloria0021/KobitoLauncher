@@ -14,6 +14,7 @@ import jp.miyavi.android.kobitolauncher.core.wallpaper.BundledWallpaper
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperChoice
 import jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperState
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,6 +92,37 @@ class WallpaperPickerScreenTest {
             // 読めない写真は、成功したことにしない
             assertFalse(app.wallpaper.commit(WallpaperChoice.Photo(android.net.Uri.parse("content://none/1")), home))
         }
+    }
+
+    /** 設定している途中に別の絵を試したら、終わってからその絵が出る。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.next"]) fun triesTheNextWhileSetting() = home { s, _ ->
+        val blue = WallpaperChoice.Bundled(BundledWallpaper.Blue)
+        var tried: Boolean? = null
+        app.scope.launch { app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Olive), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home) }
+        app.scope.launch { tried = app.wallpaper.preview(blue) }
+        repeat(60) { if (tried == null) s.pass(100) }
+        assertEquals(true, tried); assertEquals(blue, app.wallpaper.trying)
+        assertTrue(app.filesDir.resolve("wallpaper/home.jpg").exists())
+    }
+
+    /** 新しい絵が広がる途中で閉じたら、元の絵だけが残る。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.wp.half"]) fun halfShownPictureGoesAway() = home { s, _ ->
+        runBlocking { assertTrue(app.wallpaper.commit(WallpaperChoice.Bundled(BundledWallpaper.Olive), jp.miyavi.android.kobitolauncher.core.wallpaper.WallpaperTarget.Home)) }
+        s.pass(1500)
+        // 真ん中あたりの青み（青と白では大きく、オリーブでは無い）
+        fun blueness(): Int {
+            val b = android.graphics.Bitmap.createBitmap(s.decor.width, s.decor.height, android.graphics.Bitmap.Config.ARGB_8888)
+            s.decor.draw(android.graphics.Canvas(b))
+            return b.getPixel(b.width / 2, (b.height * 0.42f).toInt()).let { android.graphics.Color.blue(it) - android.graphics.Color.red(it) }
+        }
+        s.open()
+        s.touch(s.described("青と白")!!.boundsInRoot.center, 40)
+        var seen = false
+        for (i in 0 until 200) { if (blueness() > 60) { seen = true; break }; s.pass(16) }
+        assertTrue("広がり始めた", seen)
+        s.tapFast(s.find("閉じる")!!.boundsInRoot.center); s.pass(1500)
+        s.shot("wp5_back")
+        assertTrue("青い絵が残っていない: ${blueness()}", blueness() < 20)
     }
 
     /** 透過効果を変えて元に戻してから壁紙だけ決めても、試しの見た目が残らない。閉じかけをつかんでも、必ず閉じる。 */

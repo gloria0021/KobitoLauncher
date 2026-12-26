@@ -145,9 +145,10 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
     suspend fun preview(choice: WallpaperChoice?): Boolean {
         val mine = ++trials
         if (choice == null) { trial.value = null; return true }
-        if (trial.value?.choice == choice) return true
+        // 設定している途中（[commit]）の試しは終わると外れるので、終わってから見る
+        if (!committing && trial.value?.choice == choice) return true
         return turn.withLock {
-            if (mine != trials) return@withLock true
+            if (mine != trials || trial.value?.choice == choice) return@withLock true
             val image = withContext(Dispatchers.IO) { runCatching { cut(choice) }.getOrNull() } ?: return@withLock false
             // 番号は、端末の壁紙の番号と重ならない負の数（絵が替わったことの見分けにだけ使う）
             if (mine == trials) trial.value = Trial(choice, WallpaperState.Ready(image.asImageBitmap(), -mine))
@@ -163,7 +164,15 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
      * まだ読み込んでいる途中でも、読み終わりを待ってその絵を設定する（選んですぐ決めると、設定されない・前に試した絵が設定されることがあった。
      * コードレビュー 2026-12-26）。
      */
-    suspend fun commit(choice: WallpaperChoice, target: WallpaperTarget): Boolean = turn.withLock {
+    suspend fun commit(choice: WallpaperChoice, target: WallpaperTarget): Boolean {
+        // ここまでに頼まれた試しは、もう出さない。設定している間に頼まれた試しは、終わってから出す
+        trials++
+        return turn.withLock { committing = true; try { set(choice, target) } finally { committing = false } }
+    }
+
+    private var committing = false
+
+    private suspend fun set(choice: WallpaperChoice, target: WallpaperTarget): Boolean {
         val image = trial.value?.takeIf { it.choice == choice }?.ready?.bitmap
             ?: withContext(Dispatchers.IO) { runCatching { cut(choice).asImageBitmap() }.getOrNull() }
         val id = image?.let { withContext(Dispatchers.IO) { runCatching { store(it.asAndroidBitmap(), choice, target) }.getOrNull() } }
@@ -173,11 +182,9 @@ class WallpaperSource(private val context: Context, private val scope: Coroutine
             checkedId = id
             _state.value = WallpaperState.Ready(image, id)
         }
-        // 順番を待っていた試しは、もう出さない
-        trials++
         trial.value = null
         if (id == null) refresh(force = true)
-        id != null
+        return id != null
     }
 
     /**

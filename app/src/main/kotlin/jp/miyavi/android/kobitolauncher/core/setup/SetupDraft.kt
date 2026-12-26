@@ -22,9 +22,15 @@ class SetupDraft(private val dir: File, private val resolver: ContentResolver) {
     private val file = File(dir, NAME)
     private val turn = Mutex()
     private var now: Kept? = null
+    /** 頼まれた回と、書き終わった回。書き終わるまでは、離れても [now] を捨てない。 */
+    private var asked = 0
+    private var written = 0
+    private var left = false
 
-    /** 選んでいるもの。小さなファイルを 1 つ読むだけ。 */
-    fun read(): Kept = now ?: load().also { now = it }
+    /** 選んでいるもの。小さなファイルを 1 つ読むだけ。まだ書いている途中なら、その中身。 */
+    fun read(): Kept { left = false; return now ?: load().also { now = it } }
+
+    private fun forget() { if (left && written == asked) now = null }
 
     private fun load(): Kept {
         val lines = runCatching { file.readLines() }.getOrNull() ?: return Kept()
@@ -37,23 +43,25 @@ class SetupDraft(private val dir: File, private val resolver: ContentResolver) {
     }
 
     /** 残す。続けて呼んだら、最後のものだけを書く。 */
-    suspend fun keep(kept: Kept) {
+    suspend fun keep(kept: Kept) = last(kept) {
+        val name = when (val c = kept.choice) {
+            null -> ""
+            is WallpaperChoice.Bundled -> c.wallpaper.name
+            is WallpaperChoice.Photo -> copied(c.uri)
+        }
+        val next = File(dir, "$NAME.next")
+        next.writeText((if (kept.touched) TOUCHED else "") + "\n" + name)
+        check(next.renameTo(file)) { "rename" }
+        photos().forEach { if (it.name != name) it.delete() }
+    }
+
+    private suspend fun last(kept: Kept, write: () -> Unit) {
         now = kept
+        val mine = ++asked
         turn.withLock {
-            withContext(Dispatchers.IO) {
-                if (now !== kept) return@withContext
-                runCatching {
-                    val name = when (val c = kept.choice) {
-                        null -> ""
-                        is WallpaperChoice.Bundled -> c.wallpaper.name
-                        is WallpaperChoice.Photo -> copied(c.uri)
-                    }
-                    val next = File(dir, "$NAME.next")
-                    next.writeText((if (kept.touched) TOUCHED else "") + "\n" + name)
-                    check(next.renameTo(file)) { "rename" }
-                    photos().forEach { if (it.name != name) it.delete() }
-                }
-            }
+            if (mine != asked) return
+            if (withContext(Dispatchers.IO) { runCatching(write).isSuccess }) written = mine
+            forget()
         }
     }
 
@@ -74,15 +82,11 @@ class SetupDraft(private val dir: File, private val resolver: ContentResolver) {
         return to.name
     }
 
-    /** 準備から離れた。次に開いたときは、残したものから始める（写真は写しのほうを使う）。 */
-    fun leave() { now = null }
+    /** 準備から離れた。次に開いたときは、残したものから始める（写真は写しのほうを使う）。書いている途中なら、書き終わってから忘れる。 */
+    fun leave() { left = true; forget() }
 
     /** 準備が終わった。 */
-    suspend fun clear() {
-        val none = Kept()
-        now = none
-        turn.withLock { withContext(Dispatchers.IO) { if (now === none) { file.delete(); photos().forEach { it.delete() } } } }
-    }
+    suspend fun clear() = last(Kept()) { file.delete(); photos().forEach { it.delete() } }
 
     private fun photos() = dir.listFiles { f -> f.name.startsWith(PHOTO) }.orEmpty()
 

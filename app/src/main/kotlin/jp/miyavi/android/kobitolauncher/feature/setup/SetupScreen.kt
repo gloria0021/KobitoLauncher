@@ -237,7 +237,7 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
     val draft = app.setupDraft
     var chosen by remember { mutableStateOf(draft.read().choice) }
     var touched by remember { mutableStateOf(draft.read().touched) }
-    fun keep() { val now = SetupDraft.Kept(chosen, touched); app.scope.launch { draft.keep(now) } }
+    fun keep() { if (setup.step.value == null) return; val now = SetupDraft.Kept(chosen, touched); app.scope.launch { draft.keep(now) } }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val c = chosen
@@ -276,8 +276,7 @@ private fun SetupLayer(setup: SetupProgress, step: SetupStep?, viewModel: HomeVi
     DisposableEffect(Unit) {
         onDispose { if (!ended && (context as? Activity)?.isChangingConfigurations != true) {
             draft.leave()
-            // 準備の途中でバックアップを戻すと、準備はそこで終わる
-            app.scope.launch { app.wallpaper.preview(null); if (setup.step.value == null) draft.clear() }
+            app.scope.launch { app.wallpaper.preview(null) }
         } }
     }
     fun go(by: Int) { if (!ended) SetupStep.entries.getOrNull(shown.ordinal + by)?.let(setup::go) }
