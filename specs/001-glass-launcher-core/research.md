@@ -159,10 +159,13 @@
 
 - **決めたこと**:
   - 動きは `MotionScheme.expressive()` のトークンだけを使う。
-    - 位置・大きさ・形は spatial（`fast` / `default`）。シートの開閉とセルへの吸い込みは `defaultSpatialSpec()`、持ち上げは `fastSpatialSpec()`。
+    - 位置・大きさ・形は spatial（`fast` / `default`）。アプリ一覧の開閉とセルへの吸い込みは `defaultSpatialSpec()`、持ち上げと、フィード・カレンダーの開閉は `fastSpatialSpec()`（フィード・カレンダーは 2026-12-27 改訂。以前は `default`）。
     - 色・不透明度は effects（弾ませない）。
     - 画面全体が動くもの（ページ送りの止まり方）は弾ませない。
   - 指で動かすもの（シート・ページ・ドラッグ）は `Animatable` を指に `snapTo` で付け、離したら `VelocityTracker` の速さを `animateTo(initialVelocity = …)` に渡す。動いている途中でつかんだら `stop()` してその位置から続ける（FR-042）。
+  - 開くか戻るかの境は、つかんだ所と、そのとき向かっていた側から決める（`paneBorder`。FR-042a）。途中でつかんでそのまま離せば、元の行き先へ続く。
+  - 速さは、動いた量の積み上げで測る。つかんだ物そのものが動くので、その中の位置で測ると逆向きの速さになる（アプリ一覧の持ち手を素早く下へ払うと、閉じずに開き直していた。2026-12-27）。
+  - 続けて払ったときは、指をホームの一番外で受け、動いている面・ページは行き先まで進めて、指だけを次の面へ渡す（`pullPanel`・`swipePagesOutside`・`landOnFirstPage`。FR-042b）。ページの行き先は、途中の位置ではなく、向かっていたページから 1 つと数える。
   - ホームのアイコンは、開くアプリの起点として `ActivityOptions.makeScaleUpAnimation`（押したアイコンの位置と大きさ）を渡す（FR-043）。
   - 120Hz に乗せるため、次のことを守る。
     - 毎フレームの値は `graphicsLayer {}` / `Modifier.offset {}` のラムダで読む。
