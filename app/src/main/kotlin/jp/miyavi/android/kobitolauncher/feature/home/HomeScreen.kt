@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.windowInsetsStartWidth
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -124,7 +125,8 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperRect
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.zIndex
-import jp.miyavi.android.kobitolauncher.core.designsystem.FLING_VELOCITY_DP
+import jp.miyavi.android.kobitolauncher.core.designsystem.PANE_FLING_VELOCITY_DP
+import jp.miyavi.android.kobitolauncher.core.designsystem.PANE_PULL
 import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_HOME_FADE
 import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_HOME_SCALE
 import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_LAND
@@ -217,6 +219,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherSnackbarHost
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.DisposableEffect
 import android.os.SystemClock
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
@@ -299,7 +302,8 @@ fun HomeScreen(
     val iconSpec = rememberIconSpec(settings.iconShape, settings.effectiveIconStyle, iconWallpaper)
     // 適用範囲が「ホームのみ」なら、アプリ一覧の見た目は通常（形は同じ。マスター指定 2026-12-24）
     val drawerIconSpec = rememberIconSpec(settings.iconShape, settings.drawerIconStyle, iconWallpaper)
-    val flingPx = with(density) { FLING_VELOCITY_DP.dp.toPx() }
+    /** アプリ一覧の開閉と、ドック・検索欄からのページ送りが決まる払いの速さ（マスター指定 2026-12-27）。 */
+    val paneFlingPx = with(density) { PANE_FLING_VELOCITY_DP.dp.toPx() }
     /** ページの止まり方（行き過ぎない標準のスキーム。AGENTS.md 2.8 の 5）。 */
     val pageSettleSpec = LargeMotionScheme.defaultSpatialSpec<Float>()
 
@@ -1083,34 +1087,53 @@ fun HomeScreen(
      * ページの外（ドック・検索欄）からの横のスワイプでページを送る。指に付けて動かし（AGENTS.md 2.8 の 1）、離したら
      * 速さと位置で送り先を決めて、行き過ぎない標準のばねで止める。
      */
-    suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.swipePagesOutside(id: androidx.compose.ui.input.pointer.PointerId, first: Float, start: androidx.compose.ui.input.pointer.PointerInputChange) {
+    suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.swipePagesOutside(id: androidx.compose.ui.input.pointer.PointerId, first: Float, start: androidx.compose.ui.input.pointer.PointerInputChange, bound: Int = pager.targetPage) {
         val tracker = VelocityTracker()
         tracker.addPosition(start.uptimeMillis, start.position)
         // 右から左へ書く言語では、ページも逆に並ぶ
         val way = feedSideRef.value
-        pager.dispatchRawDelta(-first * way)
-        while (true) {
-            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
-            change.consume()
-            if (!change.pressed) break
-            tracker.addPosition(change.uptimeMillis, change.position)
-            pager.dispatchRawDelta(-change.positionChangeIgnoreConsumed().x * way)
+        val from = pager.currentPage + pager.currentPageOffsetFraction
+        // 動いているページは、中の部品も指をつかんでいる。こちらで動かす間は手を出させない
+        val hold = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { pager.scroll(androidx.compose.foundation.MutatePriority.PreventUserInput) { kotlinx.coroutines.awaitCancellation() } }
+        try {
+            pager.dispatchRawDelta(-first * way)
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
+                change.consume()
+                if (!change.pressed) break
+                tracker.addPosition(change.uptimeMillis, change.position)
+                pager.dispatchRawDelta(-change.positionChangeIgnoreConsumed().x * way)
+            }
+        } finally {
+            val v = tracker.calculateVelocity().x * way
+            val moved = pager.currentPage + pager.currentPageOffsetFraction - from
+            val step = if (v < -paneFlingPx) 1 else if (v > paneFlingPx) -1 else if (moved >= PANE_PULL) 1 else if (moved <= -PANE_PULL) -1 else 0
+            // 向かっていたページ [bound] から 1 つ送る（途中の位置から数えると、続けて払った 1 回が無駄になる）。動かしたのと逆へ払ったら、やめる
+            val target = (if (step * moved < 0f) bound else bound + step).coerceIn(0, (pager.pageCount - if (twoRef.value) 2 else 1).coerceAtLeast(0))
+            scope.launch {
+                hold.cancelAndJoin()
+                if (removed) pager.scrollToPage(target) else pager.animateScrollToPage(target, animationSpec = pageSettleSpec)
+            }
         }
-        val v = tracker.calculateVelocity().x * way
-        val position = pager.currentPage + pager.currentPageOffsetFraction
-        val target = when {
-            v < -flingPx -> kotlin.math.floor(position).toInt() + 1
-            v > flingPx -> kotlin.math.ceil(position).toInt() - 1
-            else -> kotlin.math.round(position).toInt()
-        }.coerceIn(0, (pager.pageCount - if (twoRef.value) 2 else 1).coerceAtLeast(0))
-        scope.launch { if (removed) pager.scrollToPage(target) else pager.animateScrollToPage(target, animationSpec = pageSettleSpec) }
     }
 
+    /** ホームの 1 ページ目へ着く途中で、指を隣の面に渡した。ページは、指に取られずに着くまで進める。 */
+    fun landOnFirstPage() {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            pager.scroll(androidx.compose.foundation.MutatePriority.PreventUserInput) {
+                with(pager) { updateTargetPage(0) }
+                val left = -(pager.currentPage + pager.currentPageOffsetFraction) * pager.layoutInfo.pageSize
+                var done = 0f
+                if (removed) scrollBy(left) else androidx.compose.animation.core.animate(0f, left, animationSpec = pageSettleSpec) { value, _ -> done += scrollBy(value - done) }
+            }
+            pager.scrollToPage(0)
+        }
+    }
 
-    /** 1 ページ目で止まっていて、[dx] が隣の面（カレンダー・フィード）を引き出す向きなら、その面。 */
-    fun pulls(dx: Float): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
+    /** 1 ページ目で止まっているか、そこへ着く途中（[landing] が 0）で、[dx] が隣の面（カレンダー・フィード）を引き出す向きなら、その面。 */
+    fun pulls(dx: Float, landing: Int?): jp.miyavi.android.kobitolauncher.core.feed.FeedSurface? =
         if (twoRef.value && openSides() > 0) { if (dx * feedSideRef.value > 0f) secondSide() else firstSide() }
-        else if (dx * feedSideRef.value > 0f && pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f) firstSide() else null
+        else if (dx * feedSideRef.value > 0f && (landing == 0 || pager.currentPage == 0 && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f)) firstSide() else null
 
     fun swipeTargetAt(p: Offset): Triple<AppEntry, Rect, Long>? {
         val st = stateRef.value
@@ -1237,37 +1260,58 @@ fun HomeScreen(
                 // ウィジェットの中の一覧などが先に指を取ると、ここでは消費済みになってジェスチャーが効かなかった（マスター指摘 2026-12-19）。
                 // 縦に動いたら、その下のウィジェットがその向きにまだスクロールできるときだけウィジェットに渡し、それ以外はこちらが取る
                 // （取った後はウィジェットに取り消しが届く。Pixel と同じ）
-                .pointerInput(drawer, flingPx) {
+                .pointerInput(drawer, paneFlingPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (drag.isActive || slide.held || slide.staying || drawer.progress.value > 0f || menu != null || folder != null || resizing != null || showPicker || showWallpapers || appSettings != null || stackEdit != null || standing.value) return@awaitEachGesture
+                        if (drag.isActive || slide.held || slide.staying || drawer.progress.value > 0f && !drawer.isClosing || menu != null || folder != null || resizing != null || showPicker || showWallpapers || appSettings != null || stackEdit != null || standing.value) return@awaitEachGesture
+                        // アプリ一覧が閉じきるのを待たずに、次のスワイプを受ける（閉じる途中は指を無視していて、隣の面へ行けなかった。マスター指摘 2026-12-27）
+                        val leaving = drawer.isClosing
+                        // まだ残っている一覧の上か（縦の動きは一覧がつかむ）
+                        val onSheet = leaving && down.position.y >= (1f - drawer.progress.value) * drawer.heightPx
+                        // 閉じる途中の面から返された動き
+                        var given: Offset? = null
+                        // 送っている途中のページの行き先（中の部品がつかむと変わるので、その前に見る）。止まっていれば null
+                        val landing = if (pager.isScrollInProgress) pager.targetPage else null
                         if (feedRef.value.progress > 0f || calendarPane.progress > 0f) {
                             // 開く・閉じる途中の面は、どこを触ってもその場でつかめる（FR-030）。両方が動いていれば、手前に見えている奥の面から
                             val moving = listOfNotNull(secondSide(), firstSide()).firstOrNull { it is jp.miyavi.android.kobitolauncher.feature.feed.SidePanel && it.progress > 0f && it.progress < 1f }
-                            if (moving != null) { down.consume(); pullPanel(moving, down.id, 0f, down.position.y, feedSideRef.value); return@awaitEachGesture }
+                            if (moving != null) {
+                                down.consume()
+                                // 同じ向きへ続けて払ったら、動いている面を待たずに次の面へ（ホーム → カレンダー → フィードと、その逆）
+                                given = pullPanel(moving, down.id, 0f, down.position.y, feedSideRef.value, yields = !twoRef.value) { opening ->
+                                    if (opening) secondSide()?.takeIf { it !== moving } else firstSide()?.takeIf {
+                                        // 手前の面ももう閉じる途中なら、その先（ホームのページ）へ
+                                        it !== moving && it.progress > 0f && (it as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.isOpenOrOpening != false
+                                    }
+                                }
+                                val rest = given ?: return@awaitEachGesture
+                                // カレンダー → ホーム 1 → ホーム 2 と、続けて払った
+                                if (rest.x != 0f) { swipePagesOutside(down.id, rest.x, down, landing ?: pager.currentPage); return@awaitEachGesture }
+                            }
                             // 広い画面で記事を開いている間は、一覧と記事で両方の面が埋まっている（記事のスクロールを、アプリ一覧や通知に取らない）
-                            if (twoRef.value && original.reading) return@awaitEachGesture
+                            if (given == null && twoRef.value && original.reading) return@awaitEachGesture
                             // 広い画面では、隣の面の上はその面に任せ、ホームの上はホームで受ける
-                            if (!twoRef.value || (if (fromStart(down.position.x) < paneRef.value) 1 else 2) <= openSides()) return@awaitEachGesture
+                            if (given == null && (!twoRef.value || (if (fromStart(down.position.x) < paneRef.value) 1 else 2) <= openSides())) return@awaitEachGesture
                         }
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
-                        val swipeTarget = swipeTargetAt(down.position)
+                        val swipeTarget = if (onSheet || given != null) null else swipeTargetAt(down.position)
                         val slop = viewConfiguration.touchSlop
                         var total = Offset.Zero
-                        var over = 0f
+                        var over = given?.y ?: 0f
                         // 縦の向きが決まるまで待つ（横が先ならページ送りに任せる）
-                        while (true) {
+                        while (given == null) {
                             val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                             if (!change.pressed) return@awaitEachGesture
                             // 長押しでドラッグが始まった・先に取った物がある（ドラッグの指）なら、こちらは手を引く
                             if (drag.isActive || change.isConsumed) return@awaitEachGesture
                             total += change.positionChangeIgnoreConsumed()
                             if (kotlin.math.abs(total.x) > slop && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) {
-                                val side = pulls(total.x)
+                                val side = pulls(total.x, landing)
                                 if (side != null) {
                                     change.consume()
+                                    if (landing != null) landOnFirstPage()
                                     pullPanel(side, down.id, total.x - slop * kotlin.math.sign(total.x), down.position.y, feedSideRef.value)
                                     return@awaitEachGesture
                                 }
@@ -1276,12 +1320,15 @@ fun HomeScreen(
                                 // ページの中はページ送りに任せる。ドック・検索欄など、ページの外からの横のスワイプは、こちらでページを送る
                                 // （ページの外では横のスワイプが効かなかった。Pixel と同じくドックの上でも送れる。マスター指摘 2026-12-19）
                                 val area = geometry.workspace
-                                if (area.isEmpty || down.position.y <= area.bottom) return@awaitEachGesture
+                                // 残っている一覧の上から払ったときも、指は一覧に載っていてページに届かないので、こちらで送る
+                                // 送っている途中に続けて払ったときも、こちらで次のページへ送る（部品に任せると、途中のページに止まり直した）
+                                if (landing == null && !onSheet && (area.isEmpty || down.position.y <= area.bottom)) return@awaitEachGesture
                                 change.consume()
-                                swipePagesOutside(down.id, total.x - slop * kotlin.math.sign(total.x), change)
+                                swipePagesOutside(down.id, total.x - slop * kotlin.math.sign(total.x), change, landing ?: pager.currentPage)
                                 return@awaitEachGesture
                             }
                             if (kotlin.math.abs(total.y) > slop) {
+                                if (onSheet || leaving && total.y > 0f) return@awaitEachGesture
                                 val direction = if (total.y < 0f) 1 else -1
                                 // スタックの上の縦のスワイプはスタックの切り替え（マスター指定 2026-12-20）
                                 if (jp.miyavi.android.kobitolauncher.core.widgets.LauncherAppWidgetHostView.anyScrollsAt(down.position.x, down.position.y, direction) ||
@@ -1297,7 +1344,7 @@ fun HomeScreen(
                         }
                         val opening = over < 0f
                         // ホームが 2 つ並んでいるときは、払った側の反対に出す（どちらのホームにも置けるように）
-                        if (opening && twoRef.value) drawerAtEnd = openSides() == 0 && fromStart(down.position.x) < paneRef.value
+                        if (opening && twoRef.value && !leaving) drawerAtEnd = openSides() == 0 && fromStart(down.position.x) < paneRef.value
                         if (opening && swipeTarget != null) {
                             swipeLaunch.value(swipeTarget.first, swipeTarget.second, swipeTarget.third)
                             consumeUntilUp(down.id)
@@ -1325,7 +1372,7 @@ fun HomeScreen(
                             step(change.positionChangeIgnoreConsumed().y)
                             change.consume()
                         }
-                        if (opening) drawer.settle(-tracker.calculateVelocity().y, flingPx)
+                        if (opening) drawer.settle(-tracker.calculateVelocity().y, paneFlingPx)
                     }
                 },
         ) {
@@ -1446,6 +1493,9 @@ fun HomeScreen(
                         userScrollEnabled = (!drag.isActive || drag.pending) && !(two && sidesOpen),
                         // 隣のページを捨てない（戻るたびにウィジェットを作り直さない。Pixel と同じく全部のページを保つ）
                         beyondViewportPageCount = if (prepared) layout.pages.size else 0,
+                        // 少し動かして離せば送る（既定の半分では重かった。マスター指定 2026-12-27）。この部品は、つかむまでの遊びも動いた量に
+                        // 数えるので、その分を足して、ドックからのページ送りや隣の面と同じ重さにする
+                        flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = (PANE_PULL + slop / paneW.toFloat().coerceAtLeast(1f)).coerceAtMost(0.5f)),
                     ) { index ->
                         val pageItems = layout.pages.getOrNull(index)?.items.orEmpty()
                         Box(
@@ -1758,7 +1808,7 @@ fun HomeScreen(
                     scrollerAtStart = two && !drawerAtEnd && tableTop == null,
                     columns = if (tableTop != null) settings.columns * 2 else settings.columns,
                     iconSpec = drawerIconSpec,
-                    flingPx = flingPx,
+                    flingPx = paneFlingPx,
                     onLaunch = { entry, bounds -> launchEntry(entry, bounds, spec = drawerIconSpec) },
                     onLongPress = { entry, bounds, pointer, pins ->
                         if (drag.settling) return@AppDrawerSheet

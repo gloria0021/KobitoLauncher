@@ -263,8 +263,8 @@ class FeedScreenTest {
         s.touch(s.at(0.4f, 0.17f), 700); s.pass(1200)
         assertNull(s.described(savedOnly))
         assertTrue(cards() > 1)
-        // 途中まで引いて戻すと、開いたまま
-        s.swipe(s.at(0.9f, 0.7f), s.at(0.7f, 0.7f), steps = 30); s.pass(700)
+        // 閉じるには足りないだけ引いて離すと、開いたまま（6% が境）
+        s.swipe(s.at(0.9f, 0.7f), s.at(0.82f, 0.7f), steps = 30); s.pass(700)
         assertEquals(1f, a.originalFeed.progress, 0.001f)
     }
 
@@ -285,8 +285,15 @@ class FeedScreenTest {
     }
 
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.feed.pull"]) fun halfWayAndCaught() = home { s, a ->
-        s.swipe(s.at(0.2f, 0.6f), s.at(0.5f, 0.6f), steps = 30); s.pass(700)
+        // 払わずにゆっくり動かす。6% が境（マスター指定 2026-12-27）。試験の画面では、つかむまでの遊びが幅の約 4% ある
+        s.swipe(s.at(0.2f, 0.6f), s.at(0.28f, 0.6f), steps = 40); s.pass(700)
         assertEquals("引き足りなければ戻る", 0f, a.originalFeed.progress, 0.001f)
+        s.swipe(s.at(0.2f, 0.6f), s.at(0.33f, 0.6f), steps = 40); s.pass(700)
+        assertEquals("少し引けば開く", 1f, a.originalFeed.progress, 0.001f)
+        s.swipe(s.at(0.8f, 0.6f), s.at(0.72f, 0.6f), steps = 40); s.pass(700)
+        assertEquals("戻し足りなければ開いたまま", 1f, a.originalFeed.progress, 0.001f)
+        s.swipe(s.at(0.8f, 0.6f), s.at(0.67f, 0.6f), steps = 40); s.pass(700)
+        assertEquals("閉じるのも同じ軽さ", 0f, a.originalFeed.progress, 0.001f)
         s.openFeed(a)
         assertTrue(a.originalFeed.ready)
     }
@@ -296,7 +303,8 @@ class FeedScreenTest {
         val feed = a.originalFeed
         val h = s.decor.height.toFloat()
         val name = which.name.lowercase()
-        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.15f, 0.6f), s.at(0.45f, 0.6f)) { s.pass(64); s.shot("k1_$name") }
+        // 6% が境（つかむまでの遊びは別に約 4%）。止めてから離すので、払ったことにはならない
+        s.drag(android.os.SystemClock.uptimeMillis(), s.at(0.15f, 0.6f), s.at(0.23f, 0.6f)) { s.pass(200); s.shot("k1_$name") }
         s.pass(900)
         assertEquals("引き足りなければ、止めて離すと戻る", 0f, feed.progress, 0.001f)
         s.shot("k2_${name}_back")

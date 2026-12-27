@@ -28,6 +28,13 @@ class FeedWaveTest {
         for (i in 0..10) assertEquals(0f, w.at(i / 10f, 0f), 0.001f)
     }
 
+    /** 離れた段だけが、いつまでも残らない（ぬるっと重く見えた。マスター指摘 2026-12-27）。 */
+    @Test fun farRowsDoNotLinger() {
+        val w = FeedWave().apply { grab(0.1f, resting = true) }
+        w.run(1f, 27) // 約 0.22 秒
+        for (i in 0..10) assertEquals(1f, w.at(i / 10f, 1f), 0.02f)
+    }
+
     /** 動いている途中で別の高さをつかんでも、段は飛ばない。 */
     @Test fun grabbingElsewhereDoesNotJump() {
         val w = FeedWave().apply { grab(0.1f, resting = true) }

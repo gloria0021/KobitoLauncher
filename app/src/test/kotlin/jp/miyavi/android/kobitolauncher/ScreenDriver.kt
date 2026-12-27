@@ -101,6 +101,14 @@ class ScreenDriver(window: android.view.Window) {
         send(down, MotionEvent.ACTION_UP, to); pass(600)
     }
 
+    /** 払ってすぐ離す（離した後の時間を進めない。続けて払う試験に）。 */
+    fun dash(from: Offset, to: Offset, steps: Int = 5) {
+        val down = SystemClock.uptimeMillis()
+        send(down, MotionEvent.ACTION_DOWN, from)
+        for (i in 1..steps) { pass(16); send(down, MotionEvent.ACTION_MOVE, from + (to - from) * (i / steps.toFloat())) }
+        send(down, MotionEvent.ACTION_UP, to)
+    }
+
     /** [from] から [to] へ動かし、指を置いたまま [held] をしてから離す。[atOnce] なら置いてすぐ動かす（[flick] と同じ理由）。 */
     fun drag(down: Long, from: Offset, to: Offset, steps: Int = 12, atOnce: Boolean = false, held: () -> Unit) {
         send(down, MotionEvent.ACTION_DOWN, from)

@@ -70,8 +70,21 @@ const val FOLDER_TARGET_SCALE = 1.15f
 /** 押したときに少し縮む大きさ。 */
 const val PRESS_SCALE = 0.94f
 
-/** アプリ一覧を離したとき、この割合より開いていれば開く（速さが小さいとき）。 */
+/** 開閉する面を、指を使わずに置いたとき、この割合より開いていれば「開いている」とみなす。 */
 const val SHEET_OPEN_THRESHOLD = 0.5f
+
+/** アプリ一覧・フィード・カレンダー・ホームのページは、つかんだ所からこの割合だけ動かして離せば、開く・閉じる・送る（半分・2 割・12% と軽くしてきた。マスター指定 2026-12-27）。 */
+const val PANE_PULL = 0.06f
+
+/** この速さ（dp/秒）より速く払えば、アプリ一覧と、ドックからのページ送りは、動かした量によらず払った向きへ。 */
+const val PANE_FLING_VELOCITY_DP = 200f
+
+/**
+ * 開くか戻るかの境（これ以上開いていれば開く）。[start] はつかんだときの開き具合、[opened] はそのとき開いていた・開く途中だったか。
+ * 動いている途中でつかんで、そのまま離したら元の行き先へ続く。端の近くでつかんだら、近い側へ。
+ */
+fun paneBorder(start: Float, opened: Boolean): Float =
+    if (opened) (start - PANE_PULL).coerceIn(PANE_PULL, 1f - PANE_PULL) else (start + PANE_PULL).coerceIn(PANE_PULL, 1f - PANE_PULL)
 
 /** ホームを出してから、アプリ一覧を画面の下に先に組んでおくまでの間（最初の表示・動きと重ねない）。 */
 const val DRAWER_PREPARE_DELAY_MS = 800L
@@ -105,14 +118,15 @@ val FEED_SINK_MIN = 120.dp
 /**
  * フィードとホームが段ごとに入れ替わる波（案 H。マスター選択 2026-12-24。FeedWave.kt）。
  * 指の高さから [FEED_WAVE_NEAR] までは指にぴったり付き、そこから [FEED_WAVE_REACH] まで離れるほど遅れて（最大で面の幅の [FEED_WAVE_DELAY]）、
- * 柔らかいばねで追いかける。距離は画面の高さに対する割合。[FEED_WAVE_LENS] は、つかみ直した高さへ寄る速さ。
+ * ばねで追いかける。遅れを大きく・ばねを柔らかくしすぎると、離した後に遠い段だけが長く残って重く見える（全部が止まるまで約 0.54 秒かかっていたのを
+ * 約 0.24 秒に。マスター指摘 2026-12-27）。距離は画面の高さに対する割合。[FEED_WAVE_LENS] は、つかみ直した高さへ寄る速さ。
  */
 const val FEED_WAVE_NEAR = 0.14f
 const val FEED_WAVE_REACH = 0.6f
-const val FEED_WAVE_DELAY = 0.2f
-const val FEED_WAVE_STIFF_NEAR = 1100f
-const val FEED_WAVE_STIFF_FAR = 240f
-const val FEED_WAVE_DAMPING = 0.74f
+const val FEED_WAVE_DELAY = 0.1f
+const val FEED_WAVE_STIFF_NEAR = 1800f
+const val FEED_WAVE_STIFF_FAR = 800f
+const val FEED_WAVE_DAMPING = 0.85f
 const val FEED_WAVE_LENS = 14f
 /** 決まる所を越えたときに、花びらと縁が弾むばねと、はじく強さ（1 秒あたり）。 */
 const val FEED_WOBBLE_STIFFNESS = 420f

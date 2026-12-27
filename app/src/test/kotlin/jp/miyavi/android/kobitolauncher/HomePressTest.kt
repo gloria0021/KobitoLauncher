@@ -9,6 +9,7 @@ import jp.miyavi.android.kobitolauncher.core.model.HomeLayout
 import jp.miyavi.android.kobitolauncher.core.model.LauncherSettings
 import jp.miyavi.android.kobitolauncher.core.model.Page
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,6 +49,77 @@ class HomePressTest {
             c.pressHome(); s.pass(800)
             assertFalse(s.isDrawerOpen())
         }
+    }
+
+    /** 払わずにゆっくり動かしても、6% で開く・閉じる（マスター指定 2026-12-27）。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.home.light"]) fun aLittleOpensAndClosesTheDrawer() = home { s, _ ->
+        // これより遅いと、つかむ前に長押しになってホームのメニューが開く
+        fun slowly(from: Offset, up: Float) { s.swipe(from, from - Offset(0f, s.decor.height * up), steps = 40); s.pass(900) }
+        slowly(s.at(0.5f, 0.75f), 0.04f); assertFalse("引き足りなければ戻る", s.isDrawerOpen())
+        slowly(s.at(0.5f, 0.75f), 0.1f); assertTrue("少し引けば開く", s.isDrawerOpen())
+        val handle = s.described("ドラッグ ハンドル")!!.boundsInRoot.center
+        slowly(handle, -0.04f); assertTrue("戻し足りなければ開いたまま", s.isDrawerOpen())
+        slowly(handle, -0.1f); assertFalse("閉じるのも同じ軽さ", s.isDrawerOpen())
+    }
+
+    /** ページの中からも、ドックからも、払わずに少し動かせば次のページへ送る。足りなければ戻る（マスター指定 2026-12-27）。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.home.pages"]) fun aLittleTurnsThePage() {
+        val app = RuntimeEnvironment.getApplication() as LauncherApplication
+        val names = listOf("ひとつめ", "ふたつめ")
+        FakeApps.install(app, names)
+        val pages = names.mapIndexed { i, n -> Page(i + 1L, listOf(AppItem(i + 1L, AppKey(FakeApps.packageOf(n), FakeApps.CLASS), Cell(1, 2)))) }
+        runBlocking { app.store.replaceAll(HomeLayout(pages = pages, nextId = 9), emptySet(), LauncherSettings.FRESH_INSTALL) }
+        val c = Robolectric.buildActivity(LauncherActivity::class.java).setup()
+        val s = ScreenDriver(c.get())
+        s.pass(2500)
+        fun page() = names.indexOfFirst { n -> s.find(n)?.boundsInRoot?.center?.x?.let { it > 0f && it < s.decor.width } == true }
+        for (y in listOf(0.6f, 0.93f)) {
+            fun slowly(by: Float) { s.swipe(s.at(0.5f, y), s.at(0.5f + by, y), steps = 40); s.pass(1200) }
+            slowly(-0.08f); assertEquals("足りなければ戻る（$y）", 0, page())
+            slowly(-0.13f); assertEquals("少し動かせば次へ（$y）", 1, page())
+            slowly(0.08f); assertEquals("足りなければ戻る（$y）", 1, page())
+            slowly(0.13f); assertEquals("少し動かせば前へ（$y）", 0, page())
+        }
+        c.pause().stop().destroy()
+    }
+
+    /** 持ち手を素早く下へ払うと閉じる（速さを逆向きに測り、開き直していた）。少し引いて止めて離したら、開いたまま。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.home.handle"]) fun flickingTheHandleClosesTheDrawer() {
+        ScreenDriver.paced()
+        home { s, _ ->
+            for ((by, steps) in listOf(0.3f to 5, 0.12f to 5, 0.3f to 12)) {
+                s.openDrawer(); s.pass(600)
+                val handle = s.described("ドラッグ ハンドル")!!.boundsInRoot.center
+                s.dash(handle, handle + Offset(0f, s.decor.height * by), steps); s.pass(1200)
+                assertFalse("閉じる（$by を $steps 回で）", s.isDrawerOpen())
+            }
+            s.openDrawer(); s.pass(600)
+            val handle = s.described("ドラッグ ハンドル")!!.boundsInRoot.center
+            s.drag(android.os.SystemClock.uptimeMillis(), handle, handle + Offset(0f, s.decor.height * 0.05f), steps = 3) { s.pass(200) }
+            s.pass(1200)
+            assertTrue("止めて離せば、開いたまま", s.isDrawerOpen())
+        }
+    }
+
+    /** アプリ一覧が閉じきる前に横へ払っても、次のページへ（マスター指摘 2026-12-27）。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.home.leaving"]) fun turnsThePageWhileTheDrawerCloses() {
+        ScreenDriver.paced()
+        val app = RuntimeEnvironment.getApplication() as LauncherApplication
+        FakeApps.install(app, listOf("ふたつめ"))
+        val second = AppItem(2, AppKey(FakeApps.packageOf("ふたつめ"), FakeApps.CLASS), Cell(1, 2))
+        runBlocking { app.store.replaceAll(HomeLayout(pages = listOf(Page(1, emptyList()), Page(2, listOf(second))), nextId = 9), emptySet(), LauncherSettings.FRESH_INSTALL) }
+        val c = Robolectric.buildActivity(LauncherActivity::class.java).setup()
+        val s = ScreenDriver(c.get())
+        s.pass(2500)
+        s.openDrawer(); s.pass(600)
+        val handle = s.described("ドラッグ ハンドル")!!.boundsInRoot.center
+        s.dash(handle, handle + Offset(0f, s.decor.height * 0.3f)); s.pass(48)
+        assertTrue("一覧はまだ閉じる途中（${s.drawerTop()}）", s.drawerTop() < s.decor.height)
+        s.dash(s.at(0.7f, 0.85f), s.at(0.3f, 0.85f)); s.pass(1500)
+        assertFalse("一覧は閉じた", s.isDrawerOpen())
+        s.shot("leaving_page")
+        assertTrue("2 ページ目のアプリが見える", s.all("ふたつめ").any { it.boundsInRoot.center.x in 1f..s.decor.width - 1f && it.boundsInRoot.center.y in 1f..s.decor.height * 0.8f })
+        c.pause().stop().destroy()
     }
 
     /** ページ送りの勢いが残っている間にホームを押すと、それ以後のホームが効かなくなっていた（マスター指摘 2026-12-23）。 */

@@ -42,6 +42,8 @@ object Dimens {
     /** 棚の左上の角に載せるピンの印（クッキーの大きさと、中のピン）。 */
     val pinTrayBadge = 28.dp
     val pinTrayBadgeGlyph = 16.dp
+    /** 印を棚の角から内へずらす量（角の真ん中では画面の端に寄りすぎた。マスター指摘 2026-12-27）。 */
+    val pinTrayBadgeInset = 6.dp
     /** 件数の文字はアイコンの大きさで変えない（AGENTS.md 2.9）。 */
     /** アプリ一覧の持ち手の上の余白。 */
     val sheetHandleArea = 24.dp

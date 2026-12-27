@@ -113,6 +113,74 @@ class CalendarScreenTest {
         assertEquals("もう一度で、ホームへ", false to false, a.open())
     }
 
+    /** 面が開ききる・閉じきる前に続けて払っても、その 1 回で次の面へ進む（カレンダーで引っかかっていた。マスター指摘 2026-12-27）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.rhythm"]) fun keepsUpWithQuickSwipes() = home { s, a ->
+        val l = s.at(0.3f, 0.62f); val r = s.at(0.7f, 0.62f)
+        s.dash(l, r); s.pass(48)
+        assertTrue("カレンダーはまだ動いている（${a.calendarPane.progress}）", a.calendarPane.progress in 0.01f..0.99f)
+        s.dash(l, r); s.pass(1500)
+        assertEquals("2 回でフィードまで", true to true, a.open())
+        s.dash(r, l); s.pass(48)
+        assertTrue("フィードはまだ動いている（${a.originalFeed.progress}）", a.originalFeed.progress in 0.01f..0.99f)
+        s.dash(r, l); s.pass(1500)
+        assertEquals("2 回でホームまで", false to false, a.open())
+        // 開く途中で逆へ払えば、その面をつかんで戻す
+        s.dash(l, r); s.pass(48)
+        s.dash(r, l); s.pass(1500)
+        assertEquals("逆へ払えば戻る", false to false, a.open())
+    }
+
+    /** ホーム 3 → 2 → 1 → カレンダー → フィードと、その逆を、同じ調子で払って止まらずに進む（ホーム 1 で 1 回止まっていた。マスター指摘 2026-12-27）。 */
+    private fun rhythm(gap: Long) { val names = listOf("ひとつめ", "ふたつめ", "みっつめ"); FakeApps.install(app, names); home { s, a ->
+        runBlocking {
+            app.store.replaceAll(HomeLayout(pages = names.mapIndexed { i, n -> Page(i + 1L, listOf(AppItem(50L + i, AppKey(FakeApps.packageOf(n), FakeApps.CLASS), Cell(1, 2)))) }, nextId = 90), emptySet(), app.store.settings.first())
+        }
+        s.pass(1500)
+        fun page() = names.indexOfFirst { n -> s.all(n).any { it.boundsInRoot.center.x in 1f..s.decor.width - 1f && it.boundsInRoot.center.y in 1f..s.decor.height * 0.8f } }
+        // 指はアイコンの無い高さに置く
+        val l = s.at(0.3f, 0.62f); val r = s.at(0.7f, 0.62f)
+        repeat(2) { s.dash(r, l); s.pass(1200) }
+        assertEquals("ホーム 3 から始める", 2, page())
+        repeat(4) { s.dash(l, r); s.pass(gap) }
+        s.pass(1500)
+        assertEquals("4 回でフィードまで", true to true, a.open())
+        repeat(4) { s.dash(r, l); s.pass(gap) }
+        s.pass(1500)
+        assertEquals("4 回で隣の面は閉じる", false to false, a.open())
+        assertEquals("ホーム 3 まで戻る", 2, page())
+    } }
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.beat1"]) fun keepsTheBeatFast() = rhythm(48)
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.beat2"]) fun keepsTheBeat() = rhythm(128)
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.beat3"]) fun keepsTheBeatSlowly() = rhythm(240)
+
+    /** アプリ一覧の持ち手の高さ（閉じている間は画面の下）。 */
+    private fun ScreenDriver.drawerTop() = described("ドラッグ ハンドル")?.boundsInRoot?.top ?: decor.height.toFloat()
+    private fun ScreenDriver.closeDrawerHalf() {
+        swipe(at(0.5f, 0.8f), at(0.5f, 0.3f)); pass(900)
+        assertTrue("一覧が開いた", drawerTop() < decor.height * 0.3f)
+        val h = described("ドラッグ ハンドル")!!.boundsInRoot.center
+        dash(h, h + Offset(0f, decor.height * 0.3f)); pass(48)
+        assertTrue("一覧はまだ閉じる途中（${drawerTop()}）", drawerTop() < decor.height)
+    }
+
+    /** アプリ一覧が閉じきる前に横へ払っても、カレンダーへ行く（マスター指摘 2026-12-27）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.fromdrawer"]) fun leavesTheClosingDrawerAtOnce() = home { s, a ->
+        s.closeDrawerHalf()
+        s.dash(s.at(0.3f, 0.85f), s.at(0.7f, 0.85f)); s.pass(1500)
+        assertEquals("カレンダーへ", true to false, a.open())
+        assertTrue("一覧は閉じた", s.drawerTop() >= s.decor.height)
+    }
+
+    /** カレンダーが閉じきる前に上へ払っても、アプリ一覧が開く。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.todrawer"]) fun opensTheDrawerFromTheClosingPane() = home { s, a ->
+        s.right(); assertEquals(true to false, a.open())
+        s.dash(s.at(0.7f, 0.62f), s.at(0.3f, 0.62f)); s.pass(48)
+        assertTrue("カレンダーはまだ動いている（${a.calendarPane.progress}）", a.calendarPane.progress in 0.01f..0.99f)
+        s.dash(s.at(0.5f, 0.75f), s.at(0.5f, 0.45f)); s.pass(1500)
+        assertEquals("カレンダーは閉じた", false to false, a.open())
+        assertTrue("一覧が開いた", s.drawerTop() < s.decor.height * 0.3f)
+    }
+
     /** ホーム → カレンダー → フィード。戻りは逆。上下でビューが替わる。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.walk"]) fun walksThroughAndSwitchesViews() = home { s, a ->
         s.shot("c1_home")

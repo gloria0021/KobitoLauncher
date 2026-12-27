@@ -99,6 +99,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -130,6 +131,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
 import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.SHEET_OPEN_THRESHOLD
+import jp.miyavi.android.kobitolauncher.core.designsystem.paneBorder
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
 import jp.miyavi.android.kobitolauncher.core.designsystem.DRAWER_OPACITY
@@ -162,20 +164,27 @@ class DrawerController(
     var focusSearch by mutableStateOf(false)
     private var dragging = false
     private var dragValue = 0f
+    /** 開くか戻るかの境。つかんだときに決める。 */
+    private var border = SHEET_OPEN_THRESHOLD
     private var openSide = false
 
     val isOpenOrOpening: Boolean get() = progress.targetValue > 0f || progress.value > 0f
+
+    /** 離した後、閉じきるまでの途中か。この間も、ホームは次のスワイプを受ける。 */
+    val isClosing: Boolean get() = !dragging && progress.value > 0f && progress.targetValue <= 0f
 
     /** [deltaPx] は開く向きが正。 */
     fun dragBy(deltaPx: Float) {
         if (!dragging) {
             dragging = true
             dragValue = progress.value
+            border = paneBorder(dragValue, opened = progress.targetValue >= SHEET_OPEN_THRESHOLD)
+            openSide = dragValue >= border
         }
         dragValue = (dragValue + deltaPx / heightPx).coerceIn(0f, 1f)
         val v = dragValue
         scope.launch { progress.snapTo(v) }
-        val side = v >= SHEET_OPEN_THRESHOLD
+        val side = v >= border
         if (side != openSide) {
             openSide = side
             haptics().threshold()
@@ -185,11 +194,12 @@ class DrawerController(
     /** 離した。[velocityPx] は開く向きが正（px/秒）。 */
     fun settle(velocityPx: Float, flingPx: Float) {
         val current = if (dragging) dragValue else progress.value
+        if (!dragging) border = paneBorder(current, opened = progress.targetValue >= SHEET_OPEN_THRESHOLD)
         dragging = false
         val open = when {
             velocityPx > flingPx -> true
             velocityPx < -flingPx -> false
-            else -> current >= SHEET_OPEN_THRESHOLD
+            else -> current >= border
         }
         if (open != openSide) {
             // 素早く払ったときは離した瞬間に鳴らす（AGENTS.md 2.11）
@@ -198,6 +208,9 @@ class DrawerController(
         }
         animate(if (open) 1f else 0f, velocityPx / heightPx)
     }
+
+    /** 開ききったまま指が離れた（一覧の中で下げてから戻したとき）。次に引くときは、そこから測り直す。 */
+    fun letGo() { dragging = false }
 
     fun open(focus: Boolean = false) {
         focusSearch = focus
@@ -346,6 +359,7 @@ fun AppDrawerSheet(
                     drawer.settle(-available.y, flingPx)
                     return available
                 }
+                drawer.letGo()
                 return Velocity.Zero
             }
         }
@@ -402,14 +416,21 @@ fun AppDrawerSheet(
             Column(
                 Modifier.fillMaxWidth().pointerInput(drawer, flingPx) {
                     val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    // 速さは動いた量の積み上げで測る。つかんだ持ち手そのものが動くので、その中の位置で測ると逆向きの速さになり、
+                    // 素早く下へ払うと閉じずに開き直していた（2026-12-27）
+                    var moved = 0f
+                    var last = 0L
                     detectVerticalDragGestures(
-                        onDragStart = { tracker.resetTracking() },
+                        onDragStart = { tracker.resetTracking(); moved = 0f },
                         onVerticalDrag = { change, dy ->
-                            tracker.addPosition(change.uptimeMillis, change.position)
+                            moved += dy
+                            last = change.uptimeMillis
+                            tracker.addPosition(last, Offset(0f, moved))
                             drawer.dragBy(-dy)
                             change.consume()
                         },
-                        onDragEnd = { drawer.settle(-tracker.calculateVelocity().y, flingPx) },
+                        // 止めてから離したら、払ったことにしない
+                        onDragEnd = { drawer.settle(if (android.os.SystemClock.uptimeMillis() - last > DRAG_STOPPED_MS) 0f else -tracker.calculateVelocity().y, flingPx) },
                         onDragCancel = { drawer.settle(0f, flingPx) },
                     )
                 },
@@ -879,7 +900,12 @@ private fun Modifier.pinnedTray(grid: LazyGridState, count: Int, columns: Int, f
     val plain = jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain
     val ink = drawerInk()
     val colors = MaterialTheme.colorScheme
-    val fill = if (plain) colors.surfaceContainerHigh else ink.copy(alpha = PIN_TRAY_FILL_ALPHA)
+    val fill = when {
+        plain -> colors.surfaceContainerHigh
+        // ダークでも白を重ねていて、白っぽく浮いていた（マスター指摘・選択 2026-12-27）
+        colors.surface.luminance() < 0.5f -> colors.scrim.copy(alpha = PIN_TRAY_FILL_DARK_ALPHA)
+        else -> ink.copy(alpha = PIN_TRAY_FILL_ALPHA)
+    }
     val rim = ink.copy(alpha = PIN_TRAY_RIM_ALPHA)
     val badgeFill = colors.secondaryContainer
     val badgeRim = colors.onSecondaryContainer.copy(alpha = PIN_BADGE_RIM_ALPHA)
@@ -911,7 +937,7 @@ private fun Modifier.pinnedTray(grid: LazyGridState, count: Int, columns: Int, f
             drawPath(path, rim, style = hair)
             drawContent()
             // 印は棚の左上の角の丸みに半分かけて載せる（アイコンより手前）
-            translate(left + corner * CORNER_MID - bs / 2, topY + corner * CORNER_MID - bs / 2) {
+            translate(left + corner * CORNER_MID - bs / 2 + Dimens.pinTrayBadgeInset.toPx(), topY + corner * CORNER_MID - bs / 2) {
                 drawOutline(badge, badgeFill)
                 drawOutline(badge, badgeRim, style = hair)
                 translate((bs - g) / 2, (bs - g) / 2) { with(pin) { draw(androidx.compose.ui.geometry.Size(g, g), colorFilter = glyphFilter) } }
@@ -1006,8 +1032,9 @@ private fun androidx.compose.ui.graphics.Path.trayOutline(form: Rect, columns: I
 /** 上の段が無いとみなす行の数。 */
 private const val TRAY_EPSILON = 0.02f
 
-/** 棚の面と縁の濃さ（文字の色を重ねる割合）、縁の太さ、印の縁の濃さ。 */
+/** 棚の面（ライトは文字の色、ダークは黒を重ねる割合）と縁の濃さ、縁の太さ、印の縁の濃さ。 */
 private const val PIN_TRAY_FILL_ALPHA = 0.09f
+private const val PIN_TRAY_FILL_DARK_ALPHA = 0.2f
 private const val PIN_TRAY_RIM_ALPHA = 0.14f
 private val PIN_TRAY_RIM = 1.dp
 private const val PIN_BADGE_RIM_ALPHA = 0.2f
@@ -1065,6 +1092,9 @@ private const val ARRIVAL_WAIT_MS = 1000L
 
 /** 広い画面で、暗さが折り目へ向かって晴れる幅（後ろのぼけと同じ）。 */
 private val DIM_CREASE_FADE = 72.dp
+
+/** 指がこれより長く止まってから離れたら、払ったことにしない。 */
+private const val DRAG_STOPPED_MS = 40L
 
 /** アプリ一覧の上端を消す幅。 */
 private val DRAWER_TOP_FADE = Spacing.l

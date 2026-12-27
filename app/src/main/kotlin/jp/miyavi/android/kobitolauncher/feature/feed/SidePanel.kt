@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
 import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.SHEET_OPEN_THRESHOLD
+import jp.miyavi.android.kobitolauncher.core.designsystem.paneBorder
 import jp.miyavi.android.kobitolauncher.core.feed.FeedSurface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -18,6 +19,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlin.math.abs
+import kotlin.math.sign
 
 /**
  * ホームの隣から引き出す面（フィード・カレンダー）の開き具合。アプリ一覧の DrawerController と同じ考え方の横版で、
@@ -48,8 +51,14 @@ open class SidePanel : FeedSurface {
     private var animationsRemoved: () -> Boolean = { false }
     private var start = 0f
     private var at = 0f
+    /** 開くか戻るかの境。つかんだときに決める。 */
+    private var border = SHEET_OPEN_THRESHOLD
     private var dragging = false
     private var openSide = false
+    /** つかむ前に、開く途中だったか・その速さ（面の幅 / 秒）。 */
+    var headingOpen = false
+        private set
+    private var caughtSpeed = 0f
 
     fun bind(scope: CoroutineScope, haptics: () -> LauncherHaptics, animationsRemoved: () -> Boolean) {
         this.scope = scope; this.haptics = haptics; this.animationsRemoved = animationsRemoved
@@ -65,7 +74,10 @@ open class SidePanel : FeedSurface {
         dragging = true
         start = open.value
         at = start
-        openSide = at >= SHEET_OPEN_THRESHOLD
+        headingOpen = open.targetValue >= SHEET_OPEN_THRESHOLD
+        caughtSpeed = open.velocity
+        border = paneBorder(start, opened = headingOpen)
+        openSide = at >= border
         scope?.launch { open.stop() }
     }
 
@@ -76,7 +88,7 @@ open class SidePanel : FeedSurface {
         at = (start + progress).coerceIn(HELD, 1f)
         val v = at
         scope?.launch { open.snapTo(v); follow() }
-        val side = v >= SHEET_OPEN_THRESHOLD
+        val side = v >= border
         if (side != openSide) { openSide = side; haptics().threshold(); wave.kick(side) }
     }
 
@@ -86,10 +98,17 @@ open class SidePanel : FeedSurface {
         val target = when {
             velocity > FLING -> true
             velocity < -FLING -> false
-            else -> at >= SHEET_OPEN_THRESHOLD
+            else -> at >= border
         }
         if (target != openSide) { openSide = target; haptics().threshold(); wave.kick(target) }
         settle(if (target) 1f else 0f, velocity)
+    }
+
+    /** つかんだが、指は次の面のものだった。つかむ前の行き先へ、そのときの速さで続ける。 */
+    fun letGoOn() {
+        dragging = false
+        openSide = headingOpen
+        settle(if (headingOpen) 1f else 0f, caughtSpeed)
     }
 
     override fun close(animate: Boolean): Boolean {
@@ -116,7 +135,8 @@ open class SidePanel : FeedSurface {
         scope?.launch {
             follow()
             if (animationsRemoved()) open.snapTo(target)
-            else open.animateTo(target, LargeMotionScheme.defaultSpatialSpec(), initialVelocity = velocity)
+            // ページやアプリ一覧より速いばね。軽く引いてすぐ次の面へ移れるように（マスター指摘 2026-12-27）
+            else open.animateTo(target, LargeMotionScheme.fastSpatialSpec(), initialVelocity = velocity)
         }
     }
 
@@ -136,8 +156,8 @@ open class SidePanel : FeedSurface {
     }
 
     private companion object {
-        /** これより速く払えば、位置によらず払った向きへ（面の幅 / 秒）。 */
-        const val FLING = 1.3f
+        /** これより速く払えば、動かした量によらず払った向きへ（面の幅 / 秒。1.3 でも 0.65 でも重かった。マスター指定 2026-12-27）。 */
+        const val FLING = 0.45f
         /** 指を置いている間の、開き具合の下限。 */
         const val HELD = 0.001f
         /** 波を進める 1 コマの長さ（秒）: 最初のコマと、遅れたときの上限。 */
@@ -157,8 +177,15 @@ internal object SideOrder {
 /**
  * [panel] を指に付けて引き出す・戻す。[first] は、つかむまでに動いた量（px）、[y] はつかんだ高さ、[side] は開く向き（右が正）。
  * 離した後にどちらへ止まるかは、速さと位置から面が決める。
+ *
+ * 開く・閉じる途中の面をつかんだときは [onward] を渡す。面が向かっているのと同じ向きへ払ったら、その面は行き先まで続け、指は [onward] が返す
+ * 次の面（true なら開く向きの奥、false なら閉じる向きの手前）に渡す。前は動いている面が指を取ったままで、同じ調子で続けて払うと
+ * 1 回が無駄になった（マスター指摘 2026-12-27）。
+ *
+ * [yields] なら、閉じる途中の面をつかんで、上へ払ったとき・次の面が無いのに閉じる向きへ続けて払ったとき、面は閉じるまで続け、指をホームに
+ * 返す（アプリ一覧・次のページへ）。そのとき、つかむまでの遊びを除いた量（px。縦か横のどちらかだけ）を返す。それ以外は null。
  */
-internal suspend fun AwaitPointerEventScope.pullPanel(panel: FeedSurface, id: PointerId, first: Float, y: Float, side: Float) {
+internal suspend fun AwaitPointerEventScope.pullPanel(panel: FeedSurface, id: PointerId, first: Float, y: Float, side: Float, yields: Boolean = false, onward: ((opening: Boolean) -> FeedSurface?)? = null): Offset? {
     val own = panel as? SidePanel
     // 触った高さの段が先に動く
     own?.grabAt(y)
@@ -166,13 +193,27 @@ internal suspend fun AwaitPointerEventScope.pullPanel(panel: FeedSurface, id: Po
     // 広い画面では、面は画面の半分
     val width = (own?.stage?.width ?: size.width.toFloat()).coerceAtLeast(1f)
     var x = first * side
+    var down = 0f
+    var asked = onward == null && !yields
+    var next: FeedSurface? = null
+    var given: Offset? = null
     panel.startScroll()
     try {
         panel.scrollTo(x / width)
         while (true) {
             val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
             change.consume()
-            if (change.pressed) x += change.positionChangeIgnoreConsumed().x * side
+            if (change.pressed) change.positionChangeIgnoreConsumed().let { x += it.x * side; down += it.y }
+            if (!asked && own != null && maxOf(abs(x), abs(down)) > viewConfiguration.touchSlop) {
+                // 向きは、動き始めに 1 回だけ見る
+                asked = true
+                if (abs(x) > abs(down) && (x > 0f) == own.headingOpen) next = onward?.invoke(own.headingOpen)
+                val slop = viewConfiguration.touchSlop
+                if (yields && !own.headingOpen && next == null) {
+                    if (-down > abs(x)) given = Offset(0f, down + slop) else if (-x > abs(down)) given = Offset((x + slop) * side, 0f)
+                }
+                if (next != null || given != null) break
+            }
             // 速さは動いた量の積み上げで測る。つかんだ面そのものが押し出されて動くので、面の中の位置で測ると逆向きの速さになる。
             // 離した時刻も入れる（止めてから離したら、払ったことにしない）
             tracker.addPosition(change.uptimeMillis, Offset(x, 0f))
@@ -181,6 +222,8 @@ internal suspend fun AwaitPointerEventScope.pullPanel(panel: FeedSurface, id: Po
             panel.scrollTo(x / width)
         }
     } finally {
-        panel.endScroll(tracker.calculateVelocity().x / width)
+        if (next != null || given != null) own?.letGoOn() else panel.endScroll(tracker.calculateVelocity().x / width)
     }
+    next?.let { pullPanel(it, id, (x - viewConfiguration.touchSlop * sign(x)) * side, y, side) }
+    return given
 }
