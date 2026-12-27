@@ -85,7 +85,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.semantics
@@ -125,6 +124,7 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.wallpaperRect
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.zIndex
+import jp.miyavi.android.kobitolauncher.core.designsystem.FlingSpeed
 import jp.miyavi.android.kobitolauncher.core.designsystem.PANE_FLING_VELOCITY_DP
 import jp.miyavi.android.kobitolauncher.core.designsystem.PANE_PULL
 import jp.miyavi.android.kobitolauncher.core.designsystem.FOLDER_SLIDE_HOME_FADE
@@ -1088,8 +1088,9 @@ fun HomeScreen(
      * 速さと位置で送り先を決めて、行き過ぎない標準のばねで止める。
      */
     suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.swipePagesOutside(id: androidx.compose.ui.input.pointer.PointerId, first: Float, start: androidx.compose.ui.input.pointer.PointerInputChange, bound: Int = pager.targetPage) {
-        val tracker = VelocityTracker()
-        tracker.addPosition(start.uptimeMillis, start.position)
+        val speed = FlingSpeed()
+        speed.add(start.uptimeMillis, start.position)
+        var released = start.uptimeMillis
         // 右から左へ書く言語では、ページも逆に並ぶ
         val way = feedSideRef.value
         val from = pager.currentPage + pager.currentPageOffsetFraction
@@ -1100,12 +1101,13 @@ fun HomeScreen(
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
                 change.consume()
+                released = change.uptimeMillis
                 if (!change.pressed) break
-                tracker.addPosition(change.uptimeMillis, change.position)
+                speed.add(change.uptimeMillis, change.position)
                 pager.dispatchRawDelta(-change.positionChangeIgnoreConsumed().x * way)
             }
         } finally {
-            val v = tracker.calculateVelocity().x * way
+            val v = speed.releasedAt(released).x * way
             val moved = pager.currentPage + pager.currentPageOffsetFraction - from
             val step = if (v < -paneFlingPx) 1 else if (v > paneFlingPx) -1 else if (moved >= PANE_PULL) 1 else if (moved <= -PANE_PULL) -1 else 0
             // 向かっていたページ [bound] から 1 つ送る（途中の位置から数えると、続けて払った 1 回が無駄になる）。動かしたのと逆へ払ったら、やめる
@@ -1278,7 +1280,9 @@ fun HomeScreen(
                             if (moving != null) {
                                 down.consume()
                                 // 同じ向きへ続けて払ったら、動いている面を待たずに次の面へ（ホーム → カレンダー → フィードと、その逆）
-                                given = pullPanel(moving, down.id, 0f, down.position.y, feedSideRef.value, yields = !twoRef.value) { opening ->
+                                // 手前の面が開いたまま残るなら、ホームには返さない（カレンダーの上にアプリ一覧が重なって開いた。コードレビュー 2026-12-27）
+                                val stays = (firstSide() as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.let { it !== moving && it.isOpenOrOpening } == true
+                                given = pullPanel(moving, down.id, 0f, down.position.y, feedSideRef.value, yields = !twoRef.value && !stays) { opening ->
                                     if (opening) secondSide()?.takeIf { it !== moving } else firstSide()?.takeIf {
                                         // 手前の面ももう閉じる途中なら、その先（ホームのページ）へ
                                         it !== moving && it.progress > 0f && (it as? jp.miyavi.android.kobitolauncher.feature.feed.SidePanel)?.isOpenOrOpening != false
@@ -1293,8 +1297,9 @@ fun HomeScreen(
                             // 広い画面では、隣の面の上はその面に任せ、ホームの上はホームで受ける
                             if (given == null && (!twoRef.value || (if (fromStart(down.position.x) < paneRef.value) 1 else 2) <= openSides())) return@awaitEachGesture
                         }
-                        val tracker = VelocityTracker()
-                        tracker.addPosition(down.uptimeMillis, down.position)
+                        val speed = FlingSpeed()
+                        speed.add(down.uptimeMillis, down.position)
+                        var released = down.uptimeMillis
                         // 割り当てのあるアイコンから上へ: アプリ一覧ではなく、そのアプリを開く
                         val swipeTarget = if (onSheet || given != null) null else swipeTargetAt(down.position)
                         val slop = viewConfiguration.touchSlop
@@ -1337,7 +1342,7 @@ fun HomeScreen(
                                     return@awaitEachGesture
                                 }
                                 change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
+                                speed.add(change.uptimeMillis, change.position)
                                 over = total.y - slop * kotlin.math.sign(total.y)
                                 break
                             }
@@ -1367,12 +1372,13 @@ fun HomeScreen(
                         step(over)
                         while (true) {
                             val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            released = change.uptimeMillis
                             if (!change.pressed) { change.consume(); break }
-                            tracker.addPosition(change.uptimeMillis, change.position)
+                            speed.add(change.uptimeMillis, change.position)
                             step(change.positionChangeIgnoreConsumed().y)
                             change.consume()
                         }
-                        if (opening) drawer.settle(-tracker.calculateVelocity().y, paneFlingPx)
+                        if (opening) drawer.settle(-speed.releasedAt(released).y, paneFlingPx)
                     }
                 },
         ) {

@@ -101,6 +101,27 @@ class HomePressTest {
         }
     }
 
+    /** 少し素早く動かしても、止めてから離したら払ったことにしない（コードレビュー 2026-12-27）。ホームから上へ・ドックから横へ。 */
+    @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.home.rest"]) fun restingBeforeLiftingIsNotAFling() {
+        ScreenDriver.paced()
+        val app = RuntimeEnvironment.getApplication() as LauncherApplication
+        FakeApps.install(app, listOf("ひとつめ"))
+        val first = AppItem(1, AppKey(FakeApps.packageOf("ひとつめ"), FakeApps.CLASS), Cell(1, 2))
+        runBlocking { app.store.replaceAll(HomeLayout(pages = listOf(Page(1, listOf(first)), Page(2, listOf(AppItem(2, AppKey("p2", "c2"), Cell(1, 2))))), nextId = 9), emptySet(), LauncherSettings.FRESH_INSTALL) }
+        val c = Robolectric.buildActivity(LauncherActivity::class.java).setup()
+        val s = ScreenDriver(c.get())
+        s.pass(2500)
+        fun firstPage() = s.all("ひとつめ").any { it.boundsInRoot.center.x in 1f..s.decor.width - 1f && it.boundsInRoot.center.y in 1f..s.decor.height * 0.8f }
+        fun rest(from: Offset, by: Offset, hold: Long) { s.drag(android.os.SystemClock.uptimeMillis(), from, from + by, steps = 4) { if (hold > 0) s.pass(hold) }; s.pass(1200) }
+        // つかむまでの遊び（試験の画面では 42px）の後に、6% に届かない量
+        val up = Offset(0f, -s.decor.height * 0.045f); val left = Offset(-s.decor.width * 0.08f, 0f)
+        rest(s.at(0.5f, 0.75f), up, 200); assertFalse("止めて離せば、一覧は開かない", s.isDrawerOpen())
+        rest(s.at(0.7f, 0.93f), left, 200); assertTrue("止めて離せば、ページは送らない", firstPage())
+        rest(s.at(0.7f, 0.93f), left, 0); assertFalse("同じ量でも、払えば送る", firstPage())
+        rest(s.at(0.5f, 0.75f), up, 0); assertTrue("同じ量でも、払えば開く", s.isDrawerOpen())
+        c.pause().stop().destroy()
+    }
+
     /** アプリ一覧が閉じきる前に横へ払っても、次のページへ（マスター指摘 2026-12-27）。 */
     @Test @Config(qualifiers = "ja-w411dp-h914dp-420dpi", instrumentedPackages = ["kobito.home.leaving"]) fun turnsThePageWhileTheDrawerCloses() {
         ScreenDriver.paced()

@@ -181,6 +181,22 @@ class CalendarScreenTest {
         assertTrue("一覧が開いた", s.drawerTop() < s.decor.height * 0.3f)
     }
 
+    /** 奥のフィードだけを閉じる途中に上へ払っても、カレンダーが開いているならアプリ一覧は重ねない（コードレビュー 2026-12-27）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.nostack"]) fun keepsTheDrawerAwayFromAnOpenPane() = home { s, a ->
+        s.right(); s.right(); assertEquals(true to true, a.open())
+        s.dash(s.at(0.7f, 0.62f), s.at(0.3f, 0.62f)); s.pass(48)
+        assertTrue("フィードはまだ動いている（${a.originalFeed.progress}）", a.originalFeed.progress in 0.01f..0.99f)
+        s.dash(s.at(0.5f, 0.75f), s.at(0.5f, 0.45f)); s.pass(1500)
+        assertTrue("一覧は開かない", s.drawerTop() >= s.decor.height)
+        assertEquals("フィードは閉じ、カレンダーは残る", true to false, a.open())
+        // 両方を続けて閉じる途中なら、待たずに開く
+        s.right(); assertEquals(true to true, a.open())
+        repeat(2) { s.dash(s.at(0.7f, 0.62f), s.at(0.3f, 0.62f)); s.pass(48) }
+        s.dash(s.at(0.5f, 0.75f), s.at(0.5f, 0.45f)); s.pass(1500)
+        assertEquals("両方とも閉じた", false to false, a.open())
+        assertTrue("一覧が開いた", s.drawerTop() < s.decor.height * 0.3f)
+    }
+
     /** ホーム → カレンダー → フィード。戻りは逆。上下でビューが替わる。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.cal.walk"]) fun walksThroughAndSwitchesViews() = home { s, a ->
         s.shot("c1_home")

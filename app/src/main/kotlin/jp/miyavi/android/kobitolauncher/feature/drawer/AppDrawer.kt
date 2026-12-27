@@ -415,22 +415,19 @@ fun AppDrawerSheet(
             // 持ち手と検索欄: ここを引いても開閉できる
             Column(
                 Modifier.fillMaxWidth().pointerInput(drawer, flingPx) {
-                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    val speed = jp.miyavi.android.kobitolauncher.core.designsystem.FlingSpeed()
                     // 速さは動いた量の積み上げで測る。つかんだ持ち手そのものが動くので、その中の位置で測ると逆向きの速さになり、
                     // 素早く下へ払うと閉じずに開き直していた（2026-12-27）
                     var moved = 0f
-                    var last = 0L
                     detectVerticalDragGestures(
-                        onDragStart = { tracker.resetTracking(); moved = 0f },
+                        onDragStart = { speed.reset(); moved = 0f },
                         onVerticalDrag = { change, dy ->
                             moved += dy
-                            last = change.uptimeMillis
-                            tracker.addPosition(last, Offset(0f, moved))
+                            speed.add(change.uptimeMillis, Offset(0f, moved))
                             drawer.dragBy(-dy)
                             change.consume()
                         },
-                        // 止めてから離したら、払ったことにしない
-                        onDragEnd = { drawer.settle(if (android.os.SystemClock.uptimeMillis() - last > DRAG_STOPPED_MS) 0f else -tracker.calculateVelocity().y, flingPx) },
+                        onDragEnd = { drawer.settle(-speed.releasedAt(android.os.SystemClock.uptimeMillis()).y, flingPx) },
                         onDragCancel = { drawer.settle(0f, flingPx) },
                     )
                 },
@@ -1092,9 +1089,6 @@ private const val ARRIVAL_WAIT_MS = 1000L
 
 /** 広い画面で、暗さが折り目へ向かって晴れる幅（後ろのぼけと同じ）。 */
 private val DIM_CREASE_FADE = 72.dp
-
-/** 指がこれより長く止まってから離れたら、払ったことにしない。 */
-private const val DRAG_STOPPED_MS = 40L
 
 /** アプリ一覧の上端を消す幅。 */
 private val DRAWER_TOP_FADE = Spacing.l
