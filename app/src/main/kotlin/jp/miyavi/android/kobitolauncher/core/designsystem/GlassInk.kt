@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextStyle
 import androidx.core.graphics.ColorUtils
 
@@ -136,6 +137,50 @@ class GlassBand {
 
 @Composable
 fun rememberGlassBand(): GlassBand = remember { GlassBand() }
+
+/**
+ * 動くシートの中の要素が、シートが止まったときにいる所（窓に対する割合）。開く途中の位置で決めると、色が毎フレーム変わる。
+ * シートに [restingSheet]、要素に [restsIn] を付ける。
+ */
+@Stable
+class RestingSpot {
+    val band = GlassBand()
+    /** 要素の左端と右端。 */
+    var left by mutableFloatStateOf(0f)
+    var right by mutableFloatStateOf(1f)
+    internal var sheet: androidx.compose.ui.layout.LayoutCoordinates? = null
+}
+
+fun Modifier.restingSheet(spot: RestingSpot): Modifier = onPlaced { spot.sheet = it }
+
+/** [top] は、止まったシートの上端（px）。 */
+fun Modifier.restsIn(spot: RestingSpot, top: Float): Modifier = onGloballyPositioned { c ->
+    val sheet = spot.sheet?.takeIf { it.isAttached } ?: return@onGloballyPositioned
+    val root = generateSequence(c) { it.parentLayoutCoordinates }.last()
+    val h = root.size.height.toFloat()
+    val w = root.size.width.toFloat()
+    if (h <= 0f || w <= 0f) return@onGloballyPositioned
+    val y = sheet.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).y + top
+    val x = root.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).x
+    spot.band.top = y / h
+    spot.band.bottom = (y + c.size.height) / h
+    spot.left = x / w
+    spot.right = (x + c.size.width) / w
+}
+
+/** 同じ高さの、横の位置 [x]（0〜1）に見える壁紙の色。 */
+internal fun WallpaperTone.beside(band: GlassBand, x: Float): Color =
+    across(band.top, band.bottom).let { it[(x * it.size).toInt().coerceIn(0, it.lastIndex)] }
+
+/** 壁紙 [wall] の上で、面の形が周りから見分けられる（明るさの比が [goal]）まで、[bar] を濃くする。[max] より濃くはしない。[under] は [bar] の下の面。 */
+internal fun standOut(bar: Color, under: Color, wall: Color, goal: Double = STAND_OUT, max: Float = STAND_OUT_MAX): Color {
+    var a = bar.alpha
+    while (a < max && contrast(bar.copy(alpha = a).compositeOver(under).compositeOver(wall), wall) < goal) a = (a + 0.02f).coerceAtMost(max)
+    return bar.copy(alpha = a)
+}
+/** 棚（黒 20%）よりはっきり見え、上に明るい G が載る差。 */
+private const val STAND_OUT = 2.3
+private const val STAND_OUT_MAX = 0.7f
 
 /** この要素の高さを [band] に知らせる（窓の高さに対する割合）。 */
 fun Modifier.glassBand(band: GlassBand): Modifier = onGloballyPositioned { c ->

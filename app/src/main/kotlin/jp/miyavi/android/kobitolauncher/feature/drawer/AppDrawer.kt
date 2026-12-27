@@ -131,7 +131,10 @@ import jp.miyavi.android.kobitolauncher.core.designsystem.LargeMotionScheme
 import jp.miyavi.android.kobitolauncher.core.designsystem.LauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.LocalLauncherHaptics
 import jp.miyavi.android.kobitolauncher.core.designsystem.SHEET_OPEN_THRESHOLD
+import jp.miyavi.android.kobitolauncher.core.designsystem.beside
 import jp.miyavi.android.kobitolauncher.core.designsystem.paneBorder
+import jp.miyavi.android.kobitolauncher.core.designsystem.restingSheet
+import jp.miyavi.android.kobitolauncher.core.designsystem.restsIn
 import jp.miyavi.android.kobitolauncher.core.designsystem.Spacing
 import jp.miyavi.android.kobitolauncher.core.designsystem.glassSurface
 import jp.miyavi.android.kobitolauncher.core.designsystem.DRAWER_OPACITY
@@ -269,6 +272,8 @@ fun AppDrawerSheet(
     scrollerAtStart: Boolean = false,
     /** 横に並べる数。 */
     columns: Int = state.settings.columns,
+    /** 開ききったときの、シートの上端（広い画面の卓上の形では、画面の途中から始まる）。 */
+    restTop: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val settings = state.settings
     var query by remember { mutableStateOf("") }
@@ -403,8 +408,11 @@ fun AppDrawerSheet(
             },
         )
     }
+    val spot = remember { jp.miyavi.android.kobitolauncher.core.designsystem.RestingSpot() }
+    val restTopPx = with(androidx.compose.ui.platform.LocalDensity.current) { restTop.toPx() }
     Column(
         modifier
+            .restingSheet(spot)
             .fillMaxSize()
             // ピン留めを並び替える間は置き場のためにステータスバーを隠すが、その間も高さは変えない（隠れた分だけ一覧がせり上がり、
             // 持ち上げた指とずれていた。ホームと同じ。マスター指摘 2026-12-22）
@@ -440,10 +448,11 @@ fun AppDrawerSheet(
                     onSubmit = {
                         results.firstOrNull()?.let { onLaunch(it, Rect.Zero) } ?: if (query.isNotBlank()) onWebSearch?.invoke(query) else Unit
                     },
-                    modifier = Modifier.padding(horizontal = Spacing.l).padding(bottom = Spacing.s),
+                    modifier = Modifier.padding(horizontal = Spacing.l).padding(bottom = Spacing.s).restsIn(spot, restTopPx),
                     googleMark = true,
-                    // アプリ一覧は面に色を塗らない（壁紙の上に直接載る）
-                    under = Color.Transparent,
+                    // アプリ一覧は面に色を塗らない（壁紙の上に直接載る）。ライトの薄い暗さだけが重なる
+                    under = MaterialTheme.colorScheme.scrim.copy(alpha = dim),
+                    spot = spot,
                 )
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -616,17 +625,39 @@ internal fun SearchField(
      * （マスター指摘 2026-12-19）。不透明な面の上（設定・ダイアログ）では null。
      */
     under: Color? = null,
+    /** 動くシートの中で、止まったときの所。渡すと、明暗・G・ダークの面の濃さを、そこの壁紙の色で決める（アプリ一覧だけ）。 */
+    spot: jp.miyavi.android.kobitolauncher.core.designsystem.RestingSpot? = null,
 ) {
-    val band = rememberGlassBand()
+    val moving = rememberGlassBand()
+    val band = spot?.band ?: moving
     var focused by remember { mutableStateOf(false) }
     // 入力中は面が濃くなるので、その色まで重ねて明暗を決める（反転した字の後ろに反転していない面が来ないように。コードレビュー 2026-12-19）
     val focusFill = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = SEARCH_FOCUS_FILL)
+    val tone = jp.miyavi.android.kobitolauncher.core.designsystem.LocalWallpaperTone.current
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val plain = jp.miyavi.android.kobitolauncher.core.designsystem.LocalGlass.current.plain
+    val base = searchBarColor()
+    // 下のガラスの色味は、文字の明暗を入れ替える前のテーマで決めて渡す（中で決めると入れ替わった側の色になり、判定した濃さと実際の濃さがずれた）
+    val glassSpec = commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly).let { if (spot != null && !plain) it.copy(tint = jp.miyavi.android.kobitolauncher.core.designsystem.glassTint()) else it }
+    val glass = glassSpec.effectiveColor()
+    // ダークでは、面が薄いと後ろの壁紙と混ざって、周りと同じ灰色になった（マスター指摘 2026-12-27）
+    val bar = if (spot == null || tone == null || !dark || plain) base else {
+        // 左右で明るさが違う壁紙では、いちばん明るい所でも窓の形が見えるように
+        val wall = tone.across(band.top, band.bottom).maxBy { it.luminance() }
+        remember(base, glass, wall) { jp.miyavi.android.kobitolauncher.core.designsystem.standOut(base, glass, wall) }
+    }
     val face = under?.let {
-        val idle = searchBarColor().compositeOver(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly).effectiveColor()).compositeOver(it)
+        val idle = bar.compositeOver(glass).compositeOver(it)
         if (focused) focusFill.compositeOver(idle) else idle
     }
+    // G の後ろに見える色。壁紙は左右でも明るさが違うので、G のある側で見る
+    val behind = if (spot == null || tone == null || face == null) null else {
+        val side = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) spot.right - MARK_SIDE else spot.left + MARK_SIDE
+        face.compositeOver(tone.beside(band, side))
+    }
+    val rim = if (spot != null && dark && !plain) jp.miyavi.android.kobitolauncher.core.designsystem.OnWallpaper.copy(alpha = PIN_TRAY_RIM_ALPHA) else Color.Transparent
     val body: @Composable () -> Unit = {
-        SearchFieldBody(query, onQuery, focus, onSubmit, if (face != null) modifier.glassBand(band) else modifier, hint, googleMark, focused) { focused = it }
+        SearchFieldBody(query, onQuery, focus, onSubmit, if (face != null && spot == null) modifier.glassBand(moving) else modifier, hint, googleMark, focused, bar, glassSpec, behind, rim) { focused = it }
     }
     // 包み方は入力中も変えない（変えると欄が作り直されてフォーカスを失う）
     if (face != null) GlassInk(face, band, body) else body()
@@ -642,6 +673,13 @@ private fun SearchFieldBody(
     hint: String?,
     googleMark: Boolean,
     focused: Boolean,
+    /** 面の色と、その下のガラス。 */
+    bar: Color,
+    glass: jp.miyavi.android.kobitolauncher.core.designsystem.SurfaceSpec,
+    /** G の後ろに見える色（分からなければ null）。 */
+    behind: Color?,
+    /** 面の縁の細い線（出さなければ透明）。 */
+    rim: Color,
     onFocused: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -678,12 +716,16 @@ private fun SearchFieldBody(
                     // 層の大きさで切れ、下へずらした暗い影が光を横切って、途切れて見えていた（マスター指摘 2026-12-19）
                     .glassLiftOnly(shape) { 1f - glow }
                     .outerShadow(shape, glowShadow) { glow }
-                    .searchBarSurface(shape, depth = false)
+                    .searchBarSurface(shape, depth = false, bar = bar, glass = glass)
                     .drawBehind {
                         if (glow > 0f) drawRoundRect(focusFill, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow * SEARCH_FOCUS_FILL)
                     }
                     .drawWithContent {
                         drawContent()
+                        if (glow < 1f && rim.alpha > 0f) {
+                            val hair = PIN_TRAY_RIM.toPx()
+                            drawRoundRect(rim, topLeft = androidx.compose.ui.geometry.Offset(hair / 2, hair / 2), size = androidx.compose.ui.geometry.Size(size.width - hair, size.height - hair), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = 1f - glow, style = androidx.compose.ui.graphics.drawscope.Stroke(hair))
+                        }
                         if (glow > 0f) {
                             val stroke = SEARCH_RIM.toPx()
                             drawRoundRect(rimBrush, topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2), size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = glow * SEARCH_RIM_ALPHA, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
@@ -693,7 +735,7 @@ private fun SearchFieldBody(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
-                if (googleMark) GoogleMark(SEARCH_MARK_SIZE, contentDescription = null, surface = searchBarColor())
+                if (googleMark) GoogleMark(SEARCH_MARK_SIZE, contentDescription = null, surface = bar, behind = behind)
                 else Icon(painterResource(R.drawable.ic_huge_search), contentDescription = null, tint = colors.primary)
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty() && hint != null) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge.onGlass(), maxLines = 1)
@@ -718,14 +760,16 @@ private const val SEARCH_GLOW_ALPHA = 0.45f
 private val SEARCH_RIM = 1.5.dp
 private const val SEARCH_RIM_ALPHA = 0.9f
 private const val SEARCH_FOCUS_FILL = 0.85f
+/** 検索欄の端から、G の真ん中までのおよその幅（画面の幅に対する割合）。 */
+private const val MARK_SIDE = 0.07f
 
 /** 検索欄の面（テーマの面の色。下にぼかし）。ホームのピル・アプリ一覧・ウィジェットの検索で共通。 */
 @Composable
-fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape, depth: Boolean = true): Modifier =
+fun Modifier.searchBarSurface(shape: androidx.compose.ui.graphics.Shape = CircleShape, depth: Boolean = true, bar: Color = searchBarColor(), glass: jp.miyavi.android.kobitolauncher.core.designsystem.SurfaceSpec = commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly)): Modifier =
     this
         // 検索欄は壁紙だけを映す（ページのアイコンが透けて文字とぶつからないように。マスター指摘 2026-12-18）
-        .glassSurface(commonSpec(CommonOpacity.searchPill, source = GlassSource.WallpaperOnly), CircleShape, depth)
-        .background(searchBarColor(), shape)
+        .glassSurface(glass, CircleShape, depth)
+        .background(bar, shape)
 
 /** 色相を [degrees] だけ回して少し明るくした相方（Zen の EnergyShift.lift と同じ考え方）。 */
 private fun hueShift(color: Color, degrees: Float): Color {

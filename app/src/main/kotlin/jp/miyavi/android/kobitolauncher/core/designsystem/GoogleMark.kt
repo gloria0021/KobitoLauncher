@@ -96,6 +96,8 @@ fun GoogleMark(
     modifier: Modifier = Modifier,
     /** G のすぐ後ろの面の色（不透明度込み）。null なら透過効果の色味。 */
     surface: Color? = null,
+    /** G の後ろに実際に見える色（壁紙まで重ねた色）が分かっていれば、それ。null なら [surface] をホームの一番下の壁紙の色に重ねる。 */
+    behind: Color? = null,
 ) {
     val context = LocalContext.current
     val mark by produceState(cachedMark, context) { if (value == null) value = withContext(Dispatchers.Default) { loadMark(context.applicationContext) } }
@@ -109,7 +111,7 @@ fun GoogleMark(
     // テーマの明暗では決めない（ライトでピルが薄いと後ろは暗い壁紙になり、濃い G が沈んだ。マスター指摘 2026-12-18）
     val wall = LocalWallpaperBackdrop.current
     val face = surface ?: glassTint()
-    val backdrop = if (wall == null) face.copy(alpha = 1f) else face.compositeOver(wall)
+    val backdrop = behind ?: if (wall == null) face.copy(alpha = 1f) else face.compositeOver(wall)
     val stops = remember(backdrop, colors) { googleMarkStops(MarkRoles.of(colors), backdrop) }
     Image(
         image,
@@ -143,13 +145,16 @@ internal data class MarkRoles(
 ) {
     companion object {
         fun of(c: androidx.compose.material3.ColorScheme): MarkRoles {
-            val themeDark = c.surface.luminance() < 0.5f
+            // 面（surface）の明るさでは見分けない。透過効果の面の上では文字のために面と文字の明暗だけが入れ替わり（GlassInk）、
+            // 深い側と明るい側を取り違えて灰色になった（2026-12-27）
+            val themeDark = c.primary.luminance() > c.inversePrimary.luminance()
+            val (deepInk, lightInk) = listOf(c.surface, c.onSurface).sortedBy { it.luminance() }
             return if (themeDark) MarkRoles(
-                c.primaryContainer, c.secondaryContainer, c.tertiaryContainer, c.surface,
-                c.primary, c.secondary, c.tertiary, c.onSurface,
+                c.primaryContainer, c.secondaryContainer, c.tertiaryContainer, deepInk,
+                c.primary, c.secondary, c.tertiary, lightInk,
             ) else MarkRoles(
-                c.primary, c.secondary, c.tertiary, c.onSurface,
-                c.inversePrimary, c.secondaryContainer, c.tertiaryContainer, c.surface,
+                c.primary, c.secondary, c.tertiary, deepInk,
+                c.inversePrimary, c.secondaryContainer, c.tertiaryContainer, lightInk,
             )
         }
     }

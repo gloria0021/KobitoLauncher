@@ -1813,6 +1813,7 @@ fun HomeScreen(
                     // 折り目ではなく、外側の端でつかむ
                     scrollerAtStart = two && !drawerAtEnd && tableTop == null,
                     columns = if (tableTop != null) settings.columns * 2 else settings.columns,
+                    restTop = tableTop ?: 0.dp,
                     iconSpec = drawerIconSpec,
                     flingPx = paneFlingPx,
                     onLaunch = { entry, bounds -> launchEntry(entry, bounds, spec = drawerIconSpec) },

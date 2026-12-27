@@ -3,6 +3,7 @@ package jp.miyavi.android.kobitolauncher.core.designsystem
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import org.junit.Assert.assertEquals
@@ -62,6 +63,24 @@ class GoogleMarkColorsTest {
         val behind = Color(0xFF1E2118)
         val (_, _, _, top) = parts(googleMarkStops(MarkRoles.of(dark), behind))
         assertEquals(dark.primary, top)
+    }
+
+    /** 透過効果の面の上で、文字のために面と文字の明暗だけが入れ替わっても、G の深い側と明るい側は変わらない（灰色になっていた。2026-12-27）。 */
+    @Test
+    fun flippedNeutralsKeepTheRoles() {
+        assertEquals(MarkRoles.of(dark), MarkRoles.of(dark.copy(surface = dark.onSurface, onSurface = dark.surface)))
+        assertEquals(MarkRoles.of(light), MarkRoles.of(light.copy(surface = light.onSurface, onSurface = light.surface)))
+    }
+
+    /** 薄い面は、周りの壁紙と見分けがつくまで濃くする。足りていれば変えない。上限より濃くはしない。 */
+    @Test
+    fun thinBarStandsOut() {
+        val bar = Color(0xFF2B2B28); val wall = Color(0xFFA7A9A4)
+        val out = standOut(bar.copy(alpha = 0.1f), Color.Transparent, wall)
+        assertTrue(contrast(out.compositeOver(wall), wall) >= 2.3)
+        assertTrue(out.alpha < 0.6f)
+        assertEquals(0.65f, standOut(bar.copy(alpha = 0.65f), Color.Transparent, wall).alpha, 0.01f)
+        assertEquals(0.7f, standOut(bar.copy(alpha = 0.1f), Color.Transparent, Color.Black).alpha, 0.01f)
     }
 
     @Test

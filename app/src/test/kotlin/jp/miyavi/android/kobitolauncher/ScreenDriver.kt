@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -44,6 +45,9 @@ class ScreenDriver(window: android.view.Window) {
     fun find(text: String): SemanticsNode? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.firstOrNull { n ->
         n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
     }
+
+    /** 文字を入れる欄。 */
+    fun editable(): SemanticsNode? = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.firstOrNull { it.config.getOrNull(SemanticsActions.SetText) != null }
 
     /** 同じ文字のものを全部、上から順に。 */
     fun all(text: String): List<SemanticsNode> = roots().flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }.filter { n ->
