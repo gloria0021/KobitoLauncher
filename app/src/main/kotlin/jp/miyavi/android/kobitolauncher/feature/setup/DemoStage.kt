@@ -174,7 +174,9 @@ fun DemoStage(
     val pose by rememberUpdatedState(still)
     var seen by remember { mutableStateOf(true) }
     val front by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    androidx.compose.runtime.SideEffect { hand.awake = seen && front.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
+    // 組み立ての中で読む（SideEffect の中だけで読むと、見えるようになっても伝わらず、眠ったままになる）
+    val awake = seen && front.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    androidx.compose.runtime.SideEffect { hand.awake = awake }
     LaunchedEffect(host, hand, removed) {
         val view = host ?: return@LaunchedEffect
         try {

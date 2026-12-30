@@ -197,6 +197,25 @@ class SetupScreenTest {
         s.tap("使わない"); s.pass(2000); s.shot("w4_tips")
     }
 
+    /** フィードの短いシートから、背の高い便利な機能へ進んでも、下の見本まで動く（隠れたままと取り違えて眠らない）。 */
+    @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.moving"]) fun bothTricksMoveAfterTheSheetGrows() = fresh { s, _ ->
+        s.tap("次へ"); s.pass(700); s.tap("使わない"); s.pass(1500); s.tap("使わない"); s.pass(1500)
+        assertEquals(SetupStep.Tips, step)
+        for (card in listOf(R.string.trick_folder_cd, R.string.trick_stack_cd)) {
+            val at = s.described(app.getString(card))!!.boundsInRoot
+            assertTrue("$at", at.height > 0f && at.bottom <= s.decor.height)
+            val looks = (0 until 8).map { s.pass(500); s.look(at) }
+            assertTrue("$card が動かない", looks.zipWithNext().count { (a, b) -> a != b } >= 2)
+        }
+    }
+
+    /** [at] に描かれているもの（変わったかどうかを比べる）。 */
+    private fun ScreenDriver.look(at: androidx.compose.ui.geometry.Rect): Int {
+        val bmp = android.graphics.Bitmap.createBitmap(at.width.toInt(), at.height.toInt(), android.graphics.Bitmap.Config.ARGB_8888)
+        decor.draw(android.graphics.Canvas(bmp).apply { translate(-at.left, -at.top) })
+        return IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }.contentHashCode()
+    }
+
     /** 「アニメーションを削除」では見本を動かさず、途中の形を見せる。 */
     @Test @Config(qualifiers = SCREEN, instrumentedPackages = ["kobito.setup.still"]) fun staysStillWithoutAnimations() {
         android.animation.ValueAnimator::class.java.getMethod("setDurationScale", Float::class.java).invoke(null, 0f)
