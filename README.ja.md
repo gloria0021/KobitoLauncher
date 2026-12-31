@@ -52,6 +52,8 @@ RSSフィードを表示できます。記事保存もOK。
 MLKitに対応した端末はローカル翻訳を使って海外記事をご自身の言語に自動翻訳もできます。
 
 https://github.com/user-attachments/assets/31f2e182-20fc-4fe2-875c-0f94394eef45
+https://github.com/user-attachments/assets/a7794c14-852b-4e73-acd9-d4d3a56bb8a3
+
 
 ### アプリのカスタム設定
 
