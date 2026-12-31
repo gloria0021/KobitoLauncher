@@ -4,7 +4,14 @@
 
 KobitoLauncher は Pixel Launcher をモチーフに、Material 3 Expressive と透過効果をふんだんに使い、エレガントさを意識したホームアプリです。通知ドット・ジェスチャー・カレンダー・フィード・非表示のアプリ・バックアップにも対応しています。
 
+<table>
+<tr>
+<td width="40%">
+
 https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
+
+</td>
+<td valign="top">
 
 ## インストール
 
@@ -15,6 +22,10 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 ### GitHub
 
 [最新リリースをダウンロード](https://github.com/gloria0021/KobitoLauncher/releases/latest)
+
+</td>
+</tr>
+</table>
 
 ## 対応バージョン
 
