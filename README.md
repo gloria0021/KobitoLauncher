@@ -52,7 +52,9 @@ Swipe right from the home screen to see today's events as a timeline or a day vi
 
 Show your RSS feeds, and save articles too. On devices that support ML Kit, articles in other languages can also be translated into your own automatically, using on-device translation.
 
-https://github.com/user-attachments/assets/31f2e182-20fc-4fe2-875c-0f94394eef45
+| Feed | On-device translation |
+| --- | --- |
+| https://github.com/user-attachments/assets/31f2e182-20fc-4fe2-875c-0f94394eef45 | https://github.com/user-attachments/assets/a7794c14-852b-4e73-acd9-d4d3a56bb8a3 |
 
 ### Custom app settings
 
