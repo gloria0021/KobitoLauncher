@@ -4,20 +4,25 @@ English | [日本語](README.ja.md)
 
 KobitoLauncher is a home screen app inspired by Pixel Launcher, designed for elegance with Material 3 Expressive and rich use of translucency. It also supports notification dots, gestures, a calendar, a feed, hidden apps and backup.
 
-<table>
+<table align="left">
 <tr>
-<td width="40%">
+<td>
 
 https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 
 </td>
-<td valign="top">
+</tr>
+</table>
+
+<table align="left">
+<tr>
+<td>
 
 ## Install
 
 ### Google Play
 
-<a href="https://play.google.com/store/apps/details?id=jp.miyavi.android.kobitolauncher"><img src="docs/store/play-card.png" width="560" alt="KobitoLauncher | Modern Design (Google Play)"></a>
+<a href="https://play.google.com/store/apps/details?id=jp.miyavi.android.kobitolauncher"><img src="docs/store/play-card.png" width="440" alt="KobitoLauncher | Modern Design (Google Play)"></a>
 
 ### GitHub
 
@@ -26,6 +31,8 @@ https://github.com/user-attachments/assets/fbd3969a-c5bd-4ace-9df3-52eaf9515fdb
 </td>
 </tr>
 </table>
+
+<br clear="all">
 
 ## Requirements
 
