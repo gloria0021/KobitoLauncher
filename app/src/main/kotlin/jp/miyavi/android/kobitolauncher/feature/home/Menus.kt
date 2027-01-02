@@ -98,7 +98,7 @@ data class MenuAction(val icon: Int, val label: String, val toggle: Boolean? = n
 
 /**
  * ガラスのメニュー（AGENTS.md 2.7。Pixel のランチャーと同じ形。マスター指定 2026-12-18）。長押しした所から出る（FR-043）。外を押すと閉じる。
- * 操作の面と、アプリ別の項目（ショートカット）の面を分け、ショートカットの面をアイコンの近くに置く。
+ * アプリの長押しは、操作とアプリ別の項目（ショートカット）を 1 枚の面に収める（[AppMenuPanel]。マスター選択 2027-01-02）。
  * ショートカットは押すと開き、「＋」でホームに置き、長押しでホームへドラッグできる（FR-050）。
  * [COLLAPSE_SHORTCUTS_OVER] より多いときは「ショートカット」の行に畳み、押すと開く。
  */
@@ -112,8 +112,10 @@ fun GlassMenu(
     quickActions: List<MenuAction> = emptyList(),
     /** 丸いボタンを一番上に出す（ウィジェットの「スタックを編集」。マスター指定 2026-12-20）。 */
     quickActionsOnTop: Boolean = false,
-    /** 一番上に、つながったボタンで並べるアプリの操作（アプリ設定・削除。マスター選択 2026-12-23、案 B）。 */
+    /** アプリの長押しの面（[AppMenuPanel]）の一番上の段（アプリ設定・削除。マスター選択 2026-12-23、案 B）。 */
     appActions: List<MenuAction> = emptyList(),
+    /** 同じ面の一番下の段（バブル・画面分割。マスター指定 2027-01-02）。 */
+    windowActions: List<MenuAction> = emptyList(),
     shortcuts: List<ShortcutInfo> = emptyList(),
     shortcutSpec: IconSpec? = null,
     onShortcut: (ShortcutInfo, Rect) -> Unit = { _, _ -> },
@@ -157,23 +159,19 @@ fun GlassMenu(
                     val quickRow: @Composable () -> Unit = {
                         if (quickActions.isNotEmpty()) {
                             // 中身に合わせた大きさで左に寄せる（マスター指定 2026-12-18）
-                            // アプリの操作のボタンと組むときは、間を広めに取って別の機能だと分かるようにする
-                            Row(
-                                Modifier.padding(top = if (appActions.isNotEmpty()) MENU_CARD_GAP else 0.dp),
-                                horizontalArrangement = Arrangement.spacedBy(QUICK_GAP),
-                            ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(QUICK_GAP)) {
                                 quickActions.forEach { QuickButton(it) }
                             }
                         }
                     }
-                    val shortcutCard: @Composable () -> Unit = {
-                        if (shortcuts.isNotEmpty()) {
-                            MenuCard(shape) { ShortcutSection(shortcuts, shortcutSpec, onShortcut, onShortcutLongPress, onShortcutAdd) }
-                        }
+                    val section: (@Composable () -> Unit)? = if (shortcuts.isEmpty()) null else {
+                        { ShortcutSection(shortcuts, shortcutSpec, onShortcut, onShortcutLongPress, onShortcutAdd) }
                     }
+                    val appMenu = appActions.isNotEmpty() || windowActions.isNotEmpty()
+                    val shortcutCard: @Composable () -> Unit = { if (!appMenu) section?.let { MenuCard(shape, it) } }
                     // ショートカットの面をアイコンの近くに（上に出すときは下、下に出すときは上）
                     Column(Modifier.width(MENU_WIDTH), verticalArrangement = Arrangement.spacedBy(MENU_CARD_GAP)) {
-                        if (appActions.isNotEmpty()) AppActionButtons(appActions)
+                        if (appMenu) AppMenuPanel(appActions, windowActions, section)
                         if (quickActionsOnTop) quickRow()
                         if (above) { actionCard(); shortcutCard() } else { shortcutCard(); actionCard() }
                         // 丸いボタンは、どちらに出すときもメニューの一番下（ショートカットの下。マスター指定 2026-12-18）
@@ -295,13 +293,42 @@ private fun QuickButton(action: MenuAction, modifier: Modifier = Modifier) {
 }
 
 /**
- * アプリの操作（アプリ設定・削除）のつながったボタン（案 B。マスター選択 2026-12-23。モック kobitolauncher-item-menu）。
- * 2 つで 1 組だと形で分かり、右端がメニューの面とそろう。幅は名前の長さに合わせて分け合う。1 つだけなら中身の幅のピル。
- * 文字が大きくて横に入らなければ縦に積む。
+ * アプリの長押しのメニューの面（案 A「1 枚の面にボタンを並べる」。マスター選択 2027-01-02。モック kobitolauncher-menu-one）。
+ * 上から、アプリの操作（アプリ設定・削除）、ショートカット、開き方（バブル・画面分割）。離れて浮く面だと、間から後ろのアイコンが
+ * のぞいて散らかって見えた。操作が 1 つだけでほかに何も無ければ（使えなくなったショートカットなど）、中身の幅のピル。
  */
 @Composable
-private fun AppActionButtons(actions: List<MenuAction>) {
-    if (actions.size == 1) return QuickButton(actions.single())
+private fun AppMenuPanel(top: List<MenuAction>, bottom: List<MenuAction>, shortcuts: (@Composable () -> Unit)?) {
+    if (shortcuts == null && top.size + bottom.size == 1) return QuickButton((top + bottom).single())
+    val spec = menuSpec()
+    val band = rememberGlassBand()
+    val topRows = actionRows(top)
+    val bottomRows = actionRows(bottom)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .glassPanel(spec, RoundedCornerShape(MENU_CORNER), band)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(PANEL_PADDING),
+    ) {
+        GlassInk(spec, band) {
+            Column(verticalArrangement = Arrangement.spacedBy(APP_ACTION_GAP)) {
+                topRows.forEachIndexed { i, row ->
+                    ActionButtonRow(row, atTop = i == 0, atBottom = shortcuts == null && bottomRows.isEmpty() && i == topRows.lastIndex)
+                }
+                if (shortcuts != null) Column(Modifier.fillMaxWidth()) { shortcuts() }
+                bottomRows.forEachIndexed { i, row ->
+                    ActionButtonRow(row, atTop = shortcuts == null && topRows.isEmpty() && i == 0, atBottom = i == bottomRows.lastIndex)
+                }
+            }
+        }
+    }
+}
+
+/** 段の中のボタンと、名前の長さから決めた幅の割合。文字が大きくて横に入らなければ、1 つずつの段に分ける。 */
+@Composable
+private fun actionRows(actions: List<MenuAction>): List<List<Pair<MenuAction, Float>>> {
+    if (actions.isEmpty()) return emptyList()
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val style = MaterialTheme.typography.labelLarge
@@ -310,26 +337,21 @@ private fun AppActionButtons(actions: List<MenuAction>) {
         remember(measurer, text, style, density) { with(density) { measurer.measure(text, style, maxLines = 1).size.width.toDp() } } +
             Dimens.actionIcon + APP_ACTION_ICON_GAP + APP_ACTION_PADDING * 2
     }
-    val spare = MENU_WIDTH - APP_ACTION_GAP * (actions.size - 1) - widths.fold(0.dp) { sum, w -> sum + w }
-    val outer = QUICK_HEIGHT / 2
-    if (spare < 0.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(APP_ACTION_GAP)) {
-            actions.forEachIndexed { i, a ->
-                AppActionButton(a, Modifier.fillMaxWidth()) { inner ->
-                    val top = if (i == 0) outer else inner
-                    val bottom = if (i == actions.lastIndex) outer else inner
-                    RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
-                }
-            }
-        }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(APP_ACTION_GAP)) {
-            actions.forEachIndexed { i, a ->
-                AppActionButton(a, Modifier.weight((widths[i] + spare / actions.size).value)) { inner ->
-                    val start = if (i == 0) outer else inner
-                    val end = if (i == actions.lastIndex) outer else inner
-                    RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)
-                }
+    val spare = MENU_WIDTH - PANEL_PADDING * 2 - APP_ACTION_GAP * (actions.size - 1) - widths.fold(0.dp) { sum, w -> sum + w }
+    return if (spare < 0.dp) actions.map { listOf(it to 1f) } else listOf(actions.mapIndexed { i, a -> a to (widths[i] + spare / actions.size).value })
+}
+
+/** つながったボタンの 1 段。丸い角は、面の外側の角に当たる所だけ。 */
+@Composable
+private fun ActionButtonRow(row: List<Pair<MenuAction, Float>>, atTop: Boolean, atBottom: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(APP_ACTION_GAP)) {
+        row.forEachIndexed { i, (action, weight) ->
+            AppActionButton(action, Modifier.weight(weight)) { inner ->
+                fun corner(outer: Boolean) = if (outer) PANEL_OUTER_CORNER else inner
+                RoundedCornerShape(
+                    topStart = corner(atTop && i == 0), topEnd = corner(atTop && i == row.lastIndex),
+                    bottomStart = corner(atBottom && i == 0), bottomEnd = corner(atBottom && i == row.lastIndex),
+                )
             }
         }
     }
@@ -338,27 +360,23 @@ private fun AppActionButtons(actions: List<MenuAction>) {
 /** つながったボタンの 1 つ。[shape] は内側の角の丸みから形を作る（押している間は内側も丸くなる。M3 Expressive）。 */
 @Composable
 private fun AppActionButton(action: MenuAction, modifier: Modifier, shape: (androidx.compose.ui.unit.Dp) -> RoundedCornerShape) {
-    val spec = menuSpec()
-    val band = rememberGlassBand()
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
-    val inner by animateDpAsState(if (pressed) QUICK_HEIGHT / 2 else APP_ACTION_INNER_CORNER, MaterialTheme.motionScheme.fastSpatialSpec(), label = "appActionCorner")
+    val inner by animateDpAsState(if (pressed) PANEL_OUTER_CORNER else APP_ACTION_INNER_CORNER, MaterialTheme.motionScheme.fastSpatialSpec(), label = "appActionCorner")
     val outline = shape(inner.coerceAtLeast(0.dp))
     Row(
         modifier
             .heightIn(min = QUICK_HEIGHT)
-            .glassPanel(spec, outline, band)
             .clip(outline)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = PANEL_BUTTON_ALPHA))
             .clickable(touch, LocalIndication.current, onClickLabel = action.label, role = androidx.compose.ui.semantics.Role.Button) { action.onClick() }
             .semantics(mergeDescendants = true) { contentDescription = action.label }
             .padding(horizontal = APP_ACTION_PADDING),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(APP_ACTION_ICON_GAP, androidx.compose.ui.Alignment.CenterHorizontally),
     ) {
-        GlassInk(spec, band) {
-            Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(Dimens.actionIcon))
-            Text(action.shortLabel ?: action.label, style = MaterialTheme.typography.labelLarge.onGlass(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(Dimens.actionIcon))
+        Text(action.shortLabel ?: action.label, style = MaterialTheme.typography.labelLarge.onGlass(), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -469,6 +487,10 @@ private val QUICK_HEIGHT = 48.dp
 private val APP_ACTION_GAP = 3.dp
 private val APP_ACTION_INNER_CORNER = 8.dp
 private val APP_ACTION_PADDING = 10.dp
+/** アプリの長押しの面の内側の余白と、その中のボタンの外側の角（面の角と同じ中心になる丸み）・面の濃さ（持ち上げたときの置き場と同じ）。 */
+private val PANEL_PADDING = 5.dp
+private val PANEL_OUTER_CORNER = MENU_CORNER - PANEL_PADDING
+private const val PANEL_BUTTON_ALPHA = 0.08f
 private val APP_ACTION_ICON_GAP = 7.dp
 /** これより多いショートカットは畳む。 */
 private const val COLLAPSE_SHORTCUTS_OVER = 3

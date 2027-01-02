@@ -283,6 +283,13 @@ fun AppDrawerSheet(
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
 
+    // 検索中に長押ししたら、キーボードを先に閉じる（上に出すメニューが隠れないように。打った文字と結果は残す）
+    val lift = { entry: AppEntry, bounds: Rect, pointer: Offset, pins: PinGeometry? ->
+        focusManager.clearFocus()
+        keyboard?.hide()
+        onLongPress(entry, bounds, pointer, pins)
+    }
+
     androidx.compose.runtime.DisposableEffect(drawer) {
         onDispose {
             focusManager.clearFocus()
@@ -515,7 +522,7 @@ fun AppDrawerSheet(
                                 entry, state, iconSpec, iconSize, style, cellH, onLaunch,
                                 onLongPress = { e, bounds, pointer ->
                                     val from = state.pinnedApps.indexOf(key)
-                                    onLongPress(e, bounds, pointer, if (from < 0) null else PinGeometry(key, from, pinnedCount, columns, bounds))
+                                    lift(e, bounds, pointer, if (from < 0) null else PinGeometry(key, from, pinnedCount, columns, bounds))
                                 },
                                 pinned = true,
                                 lifted = key == liftedKey || key == arrivingKey,
@@ -527,7 +534,7 @@ fun AppDrawerSheet(
                     items(if (pinnedCount > 0) showing.subList(pinnedCount, showing.size) else showing, key = { it.componentKey() }) { entry ->
                         DrawerTile(
                             entry, state, iconSpec, iconSize, style, cellH, onLaunch,
-                            onLongPress = { e, bounds, pointer -> onLongPress(e, bounds, pointer, null) },
+                            onLongPress = { e, bounds, pointer -> lift(e, bounds, pointer, null) },
                             // 検索の結果は棚に入れないので、ピン留めでも印は出さない（読み上げにだけ足す）
                             pinned = !browsing && state.isPinned(entry),
                             // ピン留めを外して置き場へ吸い込まれている間は、一覧の側では見せない（二重に見えないように）

@@ -31,6 +31,7 @@ import jp.miyavi.android.kobitolauncher.feature.home.HomeViewModel
 import jp.miyavi.android.kobitolauncher.feature.home.LauncherActions
 import jp.miyavi.android.kobitolauncher.feature.settings.SettingsActivity
 import jp.miyavi.android.kobitolauncher.feature.setup.SetupHost
+import jp.miyavi.android.kobitolauncher.feature.split.SplitPickerActivity
 import jp.miyavi.android.kobitolauncher.feature.widgets.spanFor
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -56,6 +57,8 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
     /** 見えている間（onStart〜onStop）。ホームのジェスチャーは onPause の後に届くので、resumed では判定できない。 */
     private var started = false
     private var restoring = false
+    /** 画面分割の 2 つ目を選ぶ画面を出すまでの待ち。 */
+    private var splitting: kotlinx.coroutines.Job? = null
 
     /** ウィジェットを置く途中の状態（許可・設定画面から戻るまで）。 */
     private var pendingWidget: PendingWidget? = null
@@ -271,6 +274,23 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         runCatching { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName"))) }
     }
 
+    override fun openSplit(entry: AppEntry) {
+        splitting?.cancel()
+        splitting = lifecycleScope.launch {
+            launchApp(entry, androidx.compose.ui.geometry.Rect.Zero, null, systemAnimation = false)
+            // アプリが前に出てから、その隣に選ぶ画面を出す（前に出る前に頼むと、組む相手がいない）
+            val covered = kotlinx.coroutines.withTimeoutOrNull(SPLIT_COVER_MS) { while (resumed) kotlinx.coroutines.delay(SPLIT_POLL_MS); true }
+            if (covered == null) {
+                // 開けなかった・すぐ戻ってきた
+                android.widget.Toast.makeText(applicationContext, jp.miyavi.android.kobitolauncher.R.string.split_failed, android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            kotlinx.coroutines.delay(SPLIT_SETTLE_MS)
+            // 待っている間にホームへ戻っていたら、やめる
+            if (!resumed) runCatching { startActivity(SplitPickerActivity.beside(this@LauncherActivity, entry.component)) }
+        }
+    }
+
     override fun reconfigureWidget(appWidgetId: Int) {
         // 置いた後の設定し直しなので、結果は待たない（取り消してもウィジェットはそのまま）
         runCatching { launcherApp.widgets.host.startAppWidgetConfigureActivityForResult(this, appWidgetId, 0, REQUEST_RECONFIGURE, null) }
@@ -445,5 +465,9 @@ class LauncherActivity : ComponentActivity(), LauncherActions {
         const val WEB_SEARCH_URL = "https://www.google.com/search"
         const val REQUEST_CONFIGURE = 41
         const val REQUEST_RECONFIGURE = 42
+        /** 画面分割: アプリが前に出るのを待つ長さ・見る間隔と、出てから隣を開くまでの間。 */
+        const val SPLIT_COVER_MS = 2000L
+        const val SPLIT_POLL_MS = 50L
+        const val SPLIT_SETTLE_MS = 600L
     }
 }

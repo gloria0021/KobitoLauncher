@@ -235,6 +235,8 @@ interface LauncherActions : jp.miyavi.android.kobitolauncher.feature.feed.FeedAc
     fun startShortcut(packageName: String, id: String, bounds: Rect): Boolean
     fun openAppInfo(entry: AppEntry, bounds: Rect)
     fun uninstall(packageName: String)
+    /** 画面分割で開く。もう半分で、並べるアプリを選ぶ（feature/split）。 */
+    fun openSplit(entry: AppEntry)
     /** ウィジェット側の設定画面を開く（あとから設定し直せるウィジェット）。 */
     fun reconfigureWidget(appWidgetId: Int)
     fun openSettings()
@@ -549,8 +551,6 @@ fun HomeScreen(
                             }
                             // 検索で出した非表示のアプリなら、表示に戻す（マスター指定 2026-12-22）
                             DragAction.Hide -> viewModel.setShown(entry.key, shown = entry.componentKey() in stateRef.value.hidden)
-                            // アプリ設定のシートを開く（アプリ情報はシートの中から。マスター指定 2026-12-20）
-                            DragAction.AppSettings -> { drawer.close(); appSettings = entry }
                             DragAction.Uninstall -> actions.uninstall(entry.component.packageName)
                             DragAction.Remove, DragAction.Cancel -> Unit
                         }
@@ -719,7 +719,8 @@ fun HomeScreen(
                 // 重なって開いていれば、両方いっぺんに閉じる
                 !twoRef.value && listOf(feedRef.value, calendarPane).count { it.close(animate = !removed) } > 0 -> Unit
                 slide.held || slide.staying -> slide.fold()
-                menu != null -> dismissMenu()
+                // アプリ一覧の上に出したメニューなら、一覧もいっぺんに閉じる
+                menu != null -> { dismissMenu(); if (drawer.isOpenOrOpening) drawer.close() }
                 folder != null -> folder = folder?.copy(open = false)
                 resizing != null -> resizing = null
                 showWallpapers -> showWallpapers = false
@@ -1794,6 +1795,7 @@ fun HomeScreen(
                 Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().windowInsetsEndWidth(WindowInsets.systemGestures).systemGestureExclusion())
             }
 
+            val drawerMenu = (menu as? MenuRequest.Item)?.origin == DragOrigin.Drawer
             // アプリ一覧のシート（位置は layout の段で動かし、ガラスの下の絵と一致させる）
             // 開くたびに一から組み立てない。ホームが落ち着いたら画面の下に先に組んでおき、閉じている間は描かない（[prepared]）
             if (drawerVisible || drawerOpen || prepared) Box(
@@ -1802,7 +1804,9 @@ fun HomeScreen(
                     .then(if (drawerVisible || drawerOpen) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false })
                     .then(paneAt(drawerAtEnd))
                     .offset { IntOffset(0, ((1f - drawer.progress.value) * drawer.heightPx).roundToInt()) }
-                    .drawWithContent { if (drawer.progress.value > 0f) drawContent() },
+                    .drawWithContent { if (drawer.progress.value > 0f) drawContent() }
+                    // 上に出したメニューが、一覧のアイコンをホームと同じようにぼかして映す（中の透過効果は壁紙だけを映すので、輪にならない）
+                    .then(if (drawerMenu) Modifier.glassSource(hazeState, HAZE_KEY_PAGE, 2f) else Modifier),
             ) {
                 AppDrawerSheet(
                     state = state,
@@ -1822,8 +1826,8 @@ fun HomeScreen(
                         val item = viewModel.newLeafFromApp(entry, layoutRef.value.nextId)
                         // ピン留めのアプリは、段の中で動かすと並び替え（マスター指定 2026-12-22）
                         geometry.pins = pins
-                        // アプリ一覧の長押しはドラッグだけ（メニューを出さない。マスター指定 2026-12-18）
-                        startItemDrag(item, entry, DragOrigin.Drawer, bounds, pointer, withMenu = false)
+                        // ホームと同じメニューを出し、動かしたら閉じてドラッグになる（マスター指定 2027-01-02。前はドラッグだけ）
+                        startItemDrag(item, entry, DragOrigin.Drawer, bounds, pointer)
                     },
                     onWebSearch = actions.webSearch,
                     liftedKey = geometry.pins?.key?.takeIf { drag.isActive && !drag.pending && drag.origin == DragOrigin.Drawer },
@@ -1945,8 +1949,11 @@ fun HomeScreen(
 
             // メニュー
             menu?.let { request ->
+                // アプリ一覧の上のメニューから: 結果が見えるように、一覧を閉じる（広い画面では隣に並ぶので、そのまま）
+                fun leaveDrawer() { if (!two && drawer.isOpenOrOpening) drawer.close() }
                 MenuOverlay(
-                    onBubble = { bubble = it },
+                    onBubble = { leaveDrawer(); bubble = it },
+                    onSplit = { leaveDrawer(); actions.openSplit(it) },
                     request = request,
                     visible = menuVisible,
                     state = state,
@@ -1964,9 +1971,9 @@ fun HomeScreen(
                         stackEdit = item.members.map { it.id }.toSet() to (WidgetStacks.area(item.id) ?: anchor)
                     },
                     onResize = { item -> dismissMenu(); resizing = item.id },
-                    onShortcutAdd = { info -> viewModel.addShortcut(info.`package`, info.id, pageHere()) },
+                    onShortcutAdd = { info -> leaveDrawer(); viewModel.addShortcut(info.`package`, info.id, pageHere()) },
                     onFolderRename = { id, name -> viewModel.renameFolder(id, name) },
-                    onAppSettings = { appSettings = it },
+                    onAppSettings = { leaveDrawer(); appSettings = it },
                     onRemove = { item, origin -> removeFromHome(item, origin) },
                     onFolderSize = { id, large ->
                         // 大にする所が空いていなければ、何も動かさずに知らせる（マスター指定 2026-12-22）
@@ -2035,7 +2042,7 @@ fun HomeScreen(
                 } }
             }
 
-            // 持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）。アプリ一覧からは隠す・アプリ設定・アンインストール、
+            // 持ち上げたときの上端の置き場（ドラッグ中の項目の下の層）。アプリ一覧からはピン留め・隠す・アンインストール、
             // ホーム・ドック・フォルダからは「ホームから外す」の ×（マスター指定 2026-12-18）
             DragActionBar(
                 drag = drag,
@@ -2448,6 +2455,7 @@ private fun DraggedItem(item: HomeItem, state: HomeUiState, spec: IconSpec, drag
 @Composable
 private fun MenuOverlay(
     onBubble: (AppEntry) -> Unit,
+    onSplit: (AppEntry) -> Unit,
     request: MenuRequest,
     visible: androidx.compose.animation.core.MutableTransitionState<Boolean>,
     state: HomeUiState,
@@ -2500,12 +2508,14 @@ private fun MenuOverlay(
                 if (entry != null) value = withContext(Dispatchers.IO) { context.launcherApp.shortcuts.forActivity(entry.component) }
             }
             // アプリの長押し（案 B の上下を入れ替えた形。マスター指定 2026-12-23）: 上から、アプリの操作の「アプリ設定」と「削除」の
-            // つながったボタン、ショートカット、独立した機能の「バブル」。スワイプ・名前・表示・アプリ情報はアプリ設定のシートにまとめる。
+            // つながったボタン、ショートカット、開き方の「バブル」と「画面分割」のつながったボタン。スワイプ・名前・表示・アプリ情報はアプリ設定のシートにまとめる。
             // 「削除」はホームから外す（上端の × へのドラッグと同じ。ドラッグで外せることに気づきにくいので戻した）
             val list = emptyList<MenuAction>()
-            val quick = buildList {
-                if (entry != null && entry.user == android.os.Process.myUserHandle() && entry.component.packageName != context.packageName) {
+            // バブルと画面分割は「開き方」の 1 組（マスター指定 2027-01-02）。ホームでもアプリ一覧でも同じ
+            val windows = buildList {
+                if (entry != null && entry.opensInWindow(context.packageName)) {
                     add(MenuAction(R.drawable.ic_huge_layers, stringResource(R.string.menu_bubble)) { onDismiss(); onBubble(entry) })
+                    add(MenuAction(R.drawable.ic_huge_layout_row, stringResource(R.string.menu_split)) { onDismiss(); onSplit(entry) })
                 }
             }
             val appActions = buildList {
@@ -2526,8 +2536,8 @@ private fun MenuOverlay(
                 visible = visible,
                 onDismiss = onDismiss,
                 actions = list,
-                quickActions = quick,
                 appActions = appActions,
+                windowActions = windows,
                 shortcuts = shortcuts,
                 shortcutSpec = iconSpec.copy(shape = jp.miyavi.android.kobitolauncher.core.model.IconShape.Circle, themed = false, glass = false, aiEra = false),
                 onShortcut = { info, bounds -> onDismiss(); actions.startShortcut(info.`package`, info.id, bounds) },

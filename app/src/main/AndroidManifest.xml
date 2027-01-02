@@ -100,6 +100,16 @@
             </intent-filter>
         </activity>
 
+        <!-- 画面分割の、もう 1 つのアプリを選ぶ画面（FR-006e）。選ぶ・離れると消えるので、履歴には残さない -->
+        <activity
+            android:name=".feature.split.SplitPickerActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|fontScale"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/split_title"
+            android:resizeableActivity="true"
+            android:taskAffinity="jp.miyavi.android.kobitolauncher.split" />
+
         <!-- 端末の中の AI（ML Kit。フィードの翻訳）: 起動のときに勝手に始めず、使うときに NanoModel が始める -->
         <provider
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"

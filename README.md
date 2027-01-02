@@ -93,9 +93,11 @@ Edit each app's label, icon, swipe-up shortcut and visibility.
   <img src="docs/media/app-settings-swipe.jpg" width="220" alt="Choosing the app that opens when you swipe up on an icon">
 </p>
 
-### Bubbles
+### Bubbles and split screen
 
 Long-press an app and tap Bubble to open it in a small floating window. It stays on top of the screen while you use other apps.
+
+Tap Split screen to choose another app for the other half (some apps don’t support it). Both work from Home and from All apps.
 
 <p>
   <img src="docs/media/app-menu.jpg" width="220" alt="App long-press menu with shortcuts, bubble and app settings">

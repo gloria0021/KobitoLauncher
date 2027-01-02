@@ -259,6 +259,10 @@
     <string name="font_status_available">Available</string>
     <string name="font_status_not_found">Not available on this device</string>
     <string name="font_status_unavailable">Unavailable right now</string>
+    <string name="menu_split">Split screen</string>
+    <string name="split_title">Choose another app</string>
+    <string name="split_refused">This app doesn’t support split screen</string>
+    <string name="split_failed">Couldn’t open split screen</string>
     <string name="menu_bubble">Bubble</string>
     <string name="bubble_notify">A notification is used to show the bubble. Notifications from other apps are never read.</string>
     <string name="bubble_enable">Turn on bubbles on your device and allow “All conversations” for this launcher.</string>

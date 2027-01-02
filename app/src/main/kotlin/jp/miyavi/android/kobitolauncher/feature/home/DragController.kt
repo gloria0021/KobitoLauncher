@@ -204,10 +204,10 @@ sealed interface DragOrigin {
 /** 上端の置き場で行うこと。[Remove] はホーム・ドック・フォルダから持ち上げたときの「ホームから外す」（× の置き場）。 */
 /** 上端の置き場。[Cancel] はアプリ一覧から持ち出して、何もせずにやめる（マスター指定 2026-12-20）。 */
 /** [Pin] はアプリ一覧の先頭へのピン留め（済みなら外す。マスター指定 2026-12-22）。 */
-enum class DragAction { Pin, Hide, AppSettings, Uninstall, Remove, Cancel }
+enum class DragAction { Pin, Hide, Uninstall, Remove, Cancel }
 
 sealed interface DropTarget {
-    /** 上端の置き場（隠す・アプリ設定・アンインストール）。 */
+    /** 上端の置き場（ピン留め・隠す・アンインストールなど）。 */
     data class Action(val action: DragAction) : DropTarget
     data class Grid(val page: Int, val cell: Cell, val displaced: Map<Long, Cell>) : DropTarget
     data class DockSlot(val index: Int) : DropTarget
