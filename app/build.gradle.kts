@@ -14,8 +14,8 @@ android {
         applicationId = "jp.miyavi.android.kobitolauncher"
         minSdk = 33
         targetSdk = 37
-        versionCode = 18
-        versionName = "1.2.3"
+        versionCode = 19
+        versionName = "1.2.4"
     }
 
     // ストアに出す版の鍵（アップロード鍵）は ~/.gradle/gradle.properties の KOBITO_* から読む（レポジトリには置かない）
